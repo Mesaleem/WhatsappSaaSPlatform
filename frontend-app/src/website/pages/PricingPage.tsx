@@ -6,7 +6,7 @@ import type { PublicPlan } from '../../types/site';
 import { useSiteContent } from '../SiteContentContext';
 import PerMessageRates from '../../components/common/PerMessageRates';
 import PlanCompareModal from '../../components/plans/PlanCompareModal';
-import PlanCard, { ENGINE_LABELS, formatRupees, messagesLine, periodLabel, planFeatureLines } from '../../components/plans/PlanCard';
+import PlanCard, { ENGINE_LABELS, SUPPORT_LINE, formatRupees, messagesLine, periodLabel, planFeatureLines } from '../../components/plans/PlanCard';
 import { ButtonLink, Container, FaqList, PageHero, SectionHeading, list } from '../ui';
 
 export { periodLabel, formatRupees };
@@ -175,7 +175,7 @@ function CustomPlanCard() {
         Contact sales
       </ButtonLink>
       <ul className="mt-7 space-y-2.5 border-t border-emerald-100 pt-6">
-        {['Pick only the features you need — CRM, journeys, ads, broadcasts', 'Your own number of users, templates and journeys', 'Meta API or WhatsApp by QR', 'One simple price, no hidden charges'].map((f) => (
+        {['Pick only the features you need — CRM, journeys, ads, broadcasts', 'Your own number of users, templates and journeys', 'Meta API or WhatsApp by QR', 'One simple price, no hidden charges', SUPPORT_LINE].map((f) => (
           <li key={f} className="flex items-start gap-2.5 text-sm text-slate-600">
             <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" strokeWidth={3} /> {f}
           </li>

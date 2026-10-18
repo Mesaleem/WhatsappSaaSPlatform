@@ -1,6 +1,7 @@
 import TourHost from '../../tours/TourHost';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import AppErrorBoundary from '../common/AppErrorBoundary';
 import {
   BarChart3,
   Bot,
@@ -629,7 +630,10 @@ function AppShell() {
         <Header pageTitle={pageTitle} onOpenMenu={() => setMobileOpen(true)} menuOpen={mobileOpen} onRefresh={refreshPage} />
 
         <main className="flex-1 overflow-y-auto">
-          <Outlet key={refreshKey} />
+          {/* A page that fails keeps the sidebar and header; another page clears the error (2026-10-18). */}
+          <AppErrorBoundary resetKey={`${location.pathname}:${refreshKey}`}>
+            <Outlet key={refreshKey} />
+          </AppErrorBoundary>
           {/* Product tours: welcome tour on first login (from the items this user can see), page tours on first visit. */}
           <TourHost visibleRoutes={visibleItems.map((item) => item.to)} />
         </main>

@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import AppErrorBoundary from './components/common/AppErrorBoundary';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './core/context/AuthContext';
 import { TenantProvider } from './core/context/TenantContext';
@@ -92,6 +93,8 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <TenantProvider>
+        {/* Never a blank screen: a page that cannot load reloads once, any other error shows Reload (2026-10-18). */}
+        <AppErrorBoundary fullScreen>
         <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
@@ -656,6 +659,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>
+        </AppErrorBoundary>
         </TenantProvider>
       </AuthProvider>
     </BrowserRouter>

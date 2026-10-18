@@ -30,6 +30,8 @@ export interface BotAnswer {
   plan?: PublicPlan;
   /** The built-in knowledge had no answer: the widget asks the AI fallback (POST /public/assistant). */
   unknown?: boolean;
+  /** Several plans to show side by side as compact cards (the "Plans & pricing" answer). */
+  plans?: PublicPlan[];
 }
 
 export type Need = 'bulk' | 'chatbot' | 'crm' | 'social' | 'ads' | 'groups' | 'official' | 'api' | 'ai';
@@ -117,6 +119,27 @@ export function planFor(plan: PublicPlan, need: Need): 'yes' | 'addon' | 'no' {
 function usersOk(plan: PublicPlan, users: number): boolean {
   const max = plan.limits?.max_users;
   return max === undefined || max === null || max >= users;
+}
+
+/** A plan in a few short tags for the chat's plan cards: connection, messages, key features, users. */
+export function planHighlights(plan: PublicPlan): string[] {
+  const f = plan.features ?? [];
+  const tags: string[] = [];
+  tags.push(plan.engine_type === 'meta' ? 'Official Meta API' : plan.engine_type === 'qr' ? 'WhatsApp by QR' : 'No WhatsApp');
+  if (plan.engine_type !== 'none') {
+    if (plan.sends_messages === false) tags.push('CRM documents on WhatsApp');
+    else if (plan.billing_model === 'wallet') tags.push('Pay per message');
+    else if (plan.billing_model === 'unlimited' || plan.total_allocated_messages === null) tags.push('Unlimited messages');
+    else tags.push(`${plan.total_allocated_messages.toLocaleString('en-IN')} messages`);
+  }
+  if (f.includes('Journey Automation')) tags.push('Chatbot & journeys');
+  if (f.includes('CRM')) tags.push('CRM');
+  if (f.includes('Social Media')) tags.push('Facebook & Instagram');
+  if (f.includes('Ads')) tags.push('Meta Ads');
+  if (f.includes('AI')) tags.push('AI');
+  const users = plan.limits?.max_users;
+  tags.push(users === null || users === undefined ? 'Unlimited users' : users === 1 ? '1 user' : `${users} users`);
+  return tags;
 }
 
 export function planSummary(plan: PublicPlan): string {
@@ -310,13 +333,10 @@ export function createBrain(site: SiteContent | null, plans: PublicPlan[], opts:
   });
 
   const pricing = (): BotAnswer => ({
-    text: plans.length > 0 ? `We have ${plans.length} plans. Every plan is monthly and you can start with a ${trialDays}-day free trial.` : 'Our plans are on the Pricing page.',
-    bullets: plans.map((p) => {
-      const lines = configured.find((c) => c.plan === p.key)?.features?.slice(0, 2) ?? [];
-      return `${planSummary(p)}${p.description ? ` — ${p.description}` : lines.length ? ` — ${lines.join(', ')}` : ''}`;
-    }),
-    links: [{ label: 'See pricing', to: '/pricing' }],
-    chips: ['Suggest a plan for me', ...plans.slice(0, 4).map((p) => p.label), 'How do I buy?'],
+    text: plans.length > 0 ? `We have ${plans.length} monthly plans — start with a ${trialDays}-day free trial. Tap a plan for details:` : 'Our plans are on the Pricing page.',
+    plans,
+    links: [{ label: 'Compare all plans', to: '/pricing' }],
+    chips: ['Suggest a plan for me', 'How do I buy?'],
   });
 
   const planDetail = (plan: PublicPlan): BotAnswer => {

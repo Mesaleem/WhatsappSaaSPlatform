@@ -11,11 +11,13 @@ const base: PlanCardPlan = {
 
 describe('PlanCard', () => {
   it('derives the same lines everywhere, with "1 team user" in the singular', () => {
-    expect(planFeatureLines(base)).toEqual(['Unlimited messages', 'WhatsApp via QR scan', '1 WhatsApp number included', '1 team user', 'External API Calls']);
+    expect(planFeatureLines(base)).toEqual(['Unlimited messages', 'WhatsApp via QR scan', '1 WhatsApp number included', '1 team user', 'External API Calls', 'Customer support 24×7']);
   });
 
   it('uses the Super Admin lines for a plan when they are set', () => {
-    expect(planFeatureLines(base, [{ plan: 'starter', features: ['Line A', ' ', 'Line B'] }])).toEqual(['Line A', 'Line B']);
+    expect(planFeatureLines(base, [{ plan: 'starter', features: ['Line A', ' ', 'Line B'] }])).toEqual(['Line A', 'Line B', 'Customer support 24×7']);
+    // A list that already promises support keeps its own wording, without a second support line.
+    expect(planFeatureLines(base, [{ plan: 'starter', features: ['Line A', 'Priority support 24x7'] }])).toEqual(['Line A', 'Priority support 24x7']);
   });
 
   it('shows a wallet plan as pay per message, with the rates box above the features and one button', () => {

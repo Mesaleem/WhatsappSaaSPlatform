@@ -57,6 +57,7 @@ export default function ComplaintForm({
 
   const input = `w-full rounded-lg border border-slate-300 bg-white px-3 ${compact ? 'py-2' : 'py-2.5'} text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100`;
   const label = 'mb-1 block text-xs font-medium text-slate-600';
+  const req = <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>;
   const err = (key: string) => (fieldErrors[key] ? <p className="mt-1 text-xs text-red-600">{fieldErrors[key]}</p> : null);
 
   return (
@@ -64,12 +65,12 @@ export default function ComplaintForm({
       {askContact && (
         <div className={compact ? 'space-y-2.5' : 'grid gap-4 sm:grid-cols-2'}>
           <div>
-            <label className={label} htmlFor="cf-name">Your name</label>
+            <label className={label} htmlFor="cf-name">Your name{req}</label>
             <input id="cf-name" className={input} value={form.name} onChange={(e) => set('name', e.target.value)} required autoComplete="name" />
             {err('name')}
           </div>
           <div>
-            <label className={label} htmlFor="cf-email">Email</label>
+            <label className={label} htmlFor="cf-email">Email{req}</label>
             <input id="cf-email" type="email" className={input} value={form.email} onChange={(e) => set('email', e.target.value)} required autoComplete="email" />
             {err('email')}
           </div>
@@ -81,7 +82,7 @@ export default function ComplaintForm({
         </div>
       )}
       <div>
-        <label className={label} htmlFor="cf-category">What is it about?</label>
+        <label className={label} htmlFor="cf-category">What is it about?{req}</label>
         <select id="cf-category" className={input} value={form.category} onChange={(e) => set('category', e.target.value as SupportCategory)}>
           {SUPPORT_CATEGORIES.map((c) => (
             <option key={c.value} value={c.value}>{c.label}</option>
@@ -90,12 +91,12 @@ export default function ComplaintForm({
         {err('category')}
       </div>
       <div>
-        <label className={label} htmlFor="cf-subject">Subject</label>
+        <label className={label} htmlFor="cf-subject">Subject{req}</label>
         <input id="cf-subject" className={input} value={form.subject} onChange={(e) => set('subject', e.target.value)} maxLength={150} required placeholder="e.g. Messages are not delivered" />
         {err('subject')}
       </div>
       <div>
-        <label className={label} htmlFor="cf-description">Describe the problem</label>
+        <label className={label} htmlFor="cf-description">Describe the problem{req}</label>
         <textarea
           id="cf-description"
           className={`${input} resize-none`}

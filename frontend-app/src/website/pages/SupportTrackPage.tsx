@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Clock, Loader2, MessageSquarePlus, Search } from 'lucide-react';
 import ComplaintForm from '../../components/support/ComplaintForm';
@@ -16,19 +16,15 @@ import { Container, PageHero } from '../ui';
  */
 export default function SupportTrackPage() {
   const [params] = useSearchParams();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated } = useAuth();
   const [tab, setTab] = useState<'track' | 'raise'>(params.get('new') ? 'raise' : 'track');
   const [code, setCode] = useState(params.get('code') ?? '');
-  const [email, setEmail] = useState(user?.email ?? '');
+  // Empty: the person checking a complaint types the email it was raised with (2026-10-18).
+  const [email, setEmail] = useState('');
   const [ticket, setTicket] = useState<SupportTicket | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [raised, setRaised] = useState<{ code: string; email: string } | null>(null);
-
-  useEffect(() => {
-    if (user?.email && !email) setEmail(user.email);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.email]);
 
   const find = (e?: FormEvent) => {
     e?.preventDefault();
@@ -132,7 +128,6 @@ export default function SupportTrackPage() {
             ) : (
               <ComplaintForm
                 askContact
-                defaults={isAuthenticated ? { name: user?.name, email: user?.email } : undefined}
                 onSubmit={(payload) => supportService.raisePublic(payload).then((res) => setRaised({ code: res.data.code, email: payload.email ?? '' }))}
               />
             )}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PublicPlan, SiteContent } from '../../types/site';
-import { createBrain, parseNeeds, suggestPlan } from './assistantBrain';
+import { createBrain, parseNeeds, planHighlights, suggestPlan } from './assistantBrain';
 
 const plan = (p: Partial<PublicPlan> & Pick<PublicPlan, 'key' | 'label' | 'total_amount' | 'engine_type'>): PublicPlan => ({
   description: null, billing_model: 'unlimited', total_allocated_messages: null, duration_days: 30, price: p.total_amount, tax_amount: '0',
@@ -40,7 +40,10 @@ describe('assistant brain', () => {
   });
 
   it('answers prices, a named plan and how to buy with a link to sign up', () => {
-    expect(brain.answer('plans ka price kitna hai').bullets?.[0]).toContain('Starter — ₹599 / month');
+    const prices = brain.answer('plans ka price kitna hai');
+    expect(prices.plans?.map((p) => p.key)).toEqual(['starter', 'crm', 'meta_growth', 'meta_pro']);
+    expect(planHighlights(PLANS[1])).toEqual(['WhatsApp by QR', 'CRM documents on WhatsApp', 'CRM', '3 users']);
+    expect(planHighlights(PLANS[3])).toEqual(['Official Meta API', 'Pay per message', 'Chatbot & journeys', 'CRM', 'Facebook & Instagram', 'Meta Ads', 'AI', '5 users']);
     const pro = brain.answer('Tell me about Meta Pro');
     expect(pro.plan?.key).toBe('meta_pro');
     expect(pro.links?.[0]).toEqual({ label: 'Start with Meta Pro', to: '/signup?plan=meta_pro' });

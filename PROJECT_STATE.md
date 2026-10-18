@@ -1541,6 +1541,20 @@ suspend the five clients). Test: `QaPlanTestUsersMigrationTest`. Applied locally
   (a website visitor has no account to bill).
 Open question for the owner: the "Custom Contact Groups" add-on (module `contact_groups`, units = native group count)
 overlaps the "Native WhatsApp Groups" add-on; both are still on sale on QR plans.
+
+### Follow-ups (2026-10-18, later)
+
+- **24×7 support on every plan card:** `PlanCard.planFeatureLines` ends every plan's lines with `SUPPORT_LINE`
+  ("Customer support 24×7") unless the list already mentions support; the Pricing page's Custom card too.
+- **Website assistant:** "Plans & pricing" answers with compact plan cards (`planHighlights`: connection, messages,
+  key features, users; tap = details); the complaint form starts empty (a signed-in visitor, e.g. the Super Admin,
+  is not prefilled) and marks required fields with *; the tracking email starts empty too.
+- **No blank page after a deploy:** each page's code is its own file renamed on every build, so a tab opened before a
+  deploy could fail to load a page and React unmounted the whole app (blank until a hard refresh).
+  `core/chunkReload.ts` reloads once (at most once a minute, no loop) on `vite:preloadError` and on a failed page
+  import; `AppErrorBoundary` wraps the routes (full screen) and the page area in `AppLayout` (sidebar stays; another
+  page clears it) and shows Reload for any other page error. Recommended on the host: serve `index.html` with
+  `Cache-Control: no-cache` so a reload always gets the new version. Tests: `AppErrorBoundary.test.tsx` 3.
 Tests: `SupportTicketTest` 6, `assistantBrain.test.ts` 14; `CriticalRouteAuthorizationSweepTest` (3 public routes on
 the allowlist; contact-groups routes skipped in the module sweep — free baseline for non-plan accounts), and
 `AccountEntitlementVisibilityTest` / `DatabasePlanCheckoutTest` / `GroupDispatchReliabilityTest` updated for today's

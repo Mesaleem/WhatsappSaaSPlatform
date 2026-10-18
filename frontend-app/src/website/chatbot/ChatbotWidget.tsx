@@ -12,7 +12,7 @@ import { describeApiError } from '../../utils/apiError';
 import { useSiteContent } from '../SiteContentContext';
 import { cachedPlans, loadPlans } from '../siteData';
 import { formatRupees, periodLabel } from '../../components/plans/PlanCard';
-import { createBrain, NEED_LABELS, suggestionAnswer, type BotAnswer, type BotFlow, type Need } from './assistantBrain';
+import { createBrain, planHighlights, NEED_LABELS, suggestionAnswer, type BotAnswer, type BotFlow, type Need } from './assistantBrain';
 
 /**
  * The website assistant (owner request 2026-10-18): a chat bubble on every website page that
@@ -44,7 +44,7 @@ function markSeen() {
 
 export default function ChatbotWidget() {
   const { content } = useSiteContent();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated } = useAuth();
   const [plans, setPlans] = useState<PublicPlan[]>(() => cachedPlans()?.data ?? []);
   const [open, setOpen] = useState(false);
   const [teaser, setTeaser] = useState(false);
@@ -257,8 +257,6 @@ export default function ChatbotWidget() {
                   key={m.id}
                   flow={m.flow}
                   plans={plans}
-                  signedIn={isAuthenticated}
-                  defaults={{ name: user?.name, email: user?.email }}
                   brainBuyLink={brain.buyLink}
                   onAnswer={(a) => reply(a)}
                   onLink={() => setOpen(false)}
@@ -312,12 +310,43 @@ function Avatar() {
 }
 
 function BotBubble({ answer, showChips, onChip, onLink }: { answer: BotAnswer; showChips: boolean; onChip: (t: string) => void; onLink: () => void }) {
+  const wide = (answer.plans?.length ?? 0) > 0;
   return (
     <div className="space-y-2">
       <div className="flex items-start gap-2">
         <Avatar />
-        <div className="max-w-[88%] space-y-2 rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 shadow-sm">
+        <div className={`${wide ? 'w-full' : 'max-w-[88%]'} space-y-2 rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 shadow-sm`}>
           <p className="whitespace-pre-wrap">{answer.text}</p>
+          {wide && (
+            <div className="space-y-2" aria-label="Plans">
+              {answer.plans!.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => onChip(`Tell me about ${p.label}`)}
+                  className="group block w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-left transition hover:border-emerald-300 hover:bg-emerald-50/60"
+                >
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="font-display text-sm font-bold text-slate-900">{p.label}</span>
+                    <span className="flex-shrink-0 text-sm">
+                      <span className="font-bold text-slate-900">{formatRupees(p.total_amount)}</span>
+                      <span className="text-xs text-slate-500"> / {periodLabel(p.duration_days)}</span>
+                    </span>
+                  </span>
+                  <span className="mt-1.5 flex flex-wrap gap-1">
+                    {planHighlights(p).map((t) => (
+                      <span key={t} className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
+                        {t}
+                      </span>
+                    ))}
+                  </span>
+                  <span className="mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-emerald-700 opacity-80 group-hover:opacity-100">
+                    View details <ArrowRight className="h-3 w-3" />
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
           {answer.bullets && answer.bullets.length > 0 && (
             <ul className="space-y-1.5">
               {answer.bullets.map((b, i) => (
@@ -389,16 +418,12 @@ function BotBubble({ answer, showChips, onChip, onLink }: { answer: BotAnswer; s
 function FlowCard({
   flow,
   plans,
-  signedIn,
-  defaults,
   brainBuyLink,
   onAnswer,
   onLink,
 }: {
   flow: BotFlow;
   plans: PublicPlan[];
-  signedIn: boolean;
-  defaults: { name?: string; email?: string };
   brainBuyLink: (p: PublicPlan) => { label: string; to: string };
   onAnswer: (a: BotAnswer) => void;
   onLink: () => void;
@@ -406,8 +431,8 @@ function FlowCard({
   const card = 'ml-9 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm';
 
   if (flow === 'suggest') return <PlanWizard className={card} plans={plans} buyLink={brainBuyLink} onAnswer={onAnswer} />;
-  if (flow === 'raise') return <RaiseCard className={card} signedIn={signedIn} defaults={defaults} onLink={onLink} />;
-  return <TrackCard className={card} defaultEmail={defaults.email} />;
+  if (flow === 'raise') return <RaiseCard className={card} onLink={onLink} />;
+  return <TrackCard className={card} />;
 }
 
 const NEEDS: Need[] = ['bulk', 'chatbot', 'crm', 'groups', 'official', 'social', 'ads', 'ai', 'api'];
@@ -474,7 +499,8 @@ function PlanWizard({ className, plans, buyLink, onAnswer }: { className: string
   );
 }
 
-function RaiseCard({ className, signedIn, defaults, onLink }: { className: string; signedIn: boolean; defaults: { name?: string; email?: string }; onLink: () => void }) {
+/** Starts empty, even for a signed-in visitor: whoever is browsing is not necessarily who is complaining (2026-10-18). */
+function RaiseCard({ className, onLink }: { className: string; onLink: () => void }) {
   const [result, setResult] = useState<{ code: string; email: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -511,7 +537,6 @@ function RaiseCard({ className, signedIn, defaults, onLink }: { className: strin
       <ComplaintForm
         compact
         askContact
-        defaults={signedIn ? defaults : undefined}
         onSubmit={(payload) => supportService.raisePublic(payload).then((res) => setResult({ code: res.data.code, email: payload.email ?? '' }))}
       />
     </div>

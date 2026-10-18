@@ -61,8 +61,19 @@ export function messagesLine(plan: PlanCardPlan): string | null {
 const clean = (lines: unknown): string[] =>
   Array.isArray(lines) ? lines.map((l) => String(l ?? '').trim()).filter((l) => l.length > 0) : [];
 
-/** The feature lines of a plan: the Super Admin's list when set, else derived from the plan itself. */
+/** Every plan includes it (owner request 2026-10-18) -- the last line of every plan card. */
+export const SUPPORT_LINE = 'Customer support 24×7';
+
+/**
+ * The feature lines of a plan: the Super Admin's list when set, else derived from the plan itself,
+ * and always ending with the 24×7 support line (unless the list already mentions support).
+ */
 export function planFeatureLines(plan: PlanCardPlan, configured: ConfiguredPlanFeatures = []): string[] {
+  const lines = baseFeatureLines(plan, configured);
+  return lines.some((l) => /support|24\s*[x×*]\s*7/i.test(l)) ? lines : [...lines, SUPPORT_LINE];
+}
+
+function baseFeatureLines(plan: PlanCardPlan, configured: ConfiguredPlanFeatures): string[] {
   const custom = configured.find((p) => p.plan === plan.key);
   if (custom && clean(custom.features).length > 0) return clean(custom.features);
 
