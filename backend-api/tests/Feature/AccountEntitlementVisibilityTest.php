@@ -185,7 +185,9 @@ class AccountEntitlementVisibilityTest extends TestCase
         // line-up: crm 1 + meta_growth 3 + meta_pro 6, and the QA fixes (2026-10-14):
         // AI in Meta Pro (+1) and the hidden trial with Starter's 4.
         // + the Developer API in the CRM plan (+1).
-        $this->assertSame(40, $before);
+        // - Facebook & Instagram (social) out of Starter and the trial that mirrors it (owner request 2026-10-17, -2).
+        // - Native WhatsApp groups out of Starter and the trial (a paid add-on since 2026-10-18, -2).
+        $this->assertSame(36, $before);
     }
 
     public function test_the_plan_table_stays_value_identical_to_the_plan_catalog(): void

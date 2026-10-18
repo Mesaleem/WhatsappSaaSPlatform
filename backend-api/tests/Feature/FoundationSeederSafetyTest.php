@@ -32,7 +32,7 @@ class FoundationSeederSafetyTest extends TestCase
 
     /** The confirmed baseline bundles (mirror of the seeder's PLAN_CAPABILITIES). */
     private const BASELINE = [
-        'starter' => ['external_api', 'social', 'whatsapp_groups', 'whatsapp_send'],
+        'starter' => ['external_api', 'whatsapp_send'], // no social since 2026-10-17, native groups an add-on since 2026-10-18
         'growth' => ['ai', 'crm', 'email', 'external_api', 'journey_automation', 'payments', 'social', 'whatsapp_groups', 'whatsapp_send'],
         'business' => ['ads', 'ai', 'commerce', 'crm', 'custom_code', 'email', 'external_api', 'journey_automation', 'payments', 'social', 'whatsapp_send'],
     ];
@@ -187,7 +187,7 @@ class FoundationSeederSafetyTest extends TestCase
         );
         $this->assertSame(self::BASELINE['starter'], $this->bundle('starter'));
         $this->assertSame(500, (int) $this->pivot('starter', 'whatsapp_send')->usage_limit);
-        $this->assertNull($this->pivot('starter', 'social')->usage_limit);
+        $this->assertNull($this->pivot('starter', 'external_api')->usage_limit);
 
         $now = collect($this->snapshot()['plans'])->keyBy('slug');
         $this->assertEquals($others['growth'], $now['growth']);

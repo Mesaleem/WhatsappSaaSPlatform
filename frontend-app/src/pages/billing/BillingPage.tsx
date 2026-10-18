@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   XCircle,
   Zap,
+  Columns3,
 } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import billingService from '../../services/billingService';
@@ -22,10 +23,16 @@ import { useOnlineInvoicePayment } from '../../components/billing/useOnlineInvoi
 import ClientBillingSummaryTable from '../../components/billing/ClientBillingSummaryTable';
 import PendingInvoicesCard from '../../components/billing/PendingInvoicesCard';
 import AmountsDueCard from '../../components/billing/AmountsDueCard';
+import MessageWalletCard from '../../components/billing/MessageWalletCard';
+import PlanCard, { type ConfiguredPlanFeatures } from '../../components/plans/PlanCard';
+import PlanCompareModal from '../../components/plans/PlanCompareModal';
+import type { MessageRates } from '../../components/common/PerMessageRates';
+import messageWalletService from '../../services/messageWalletService';
+import { loadSite } from '../../website/siteData';
+import MessageWalletAdminCard from '../../components/billing/MessageWalletAdminCard';
 import ContactSalesModal from '../../components/billing/ContactSalesModal';
 import CustomPlanRequestsCard from '../../components/billing/CustomPlanRequestsCard';
 import PlanUsageCard from '../../components/billing/PlanUsageCard';
-import { describePlanLimit, type PlanLimits } from '../../types/account';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import { PageHeader, PageShell } from '../../components/common/PageShell';
 import { TableSkeletonRows } from '../../components/common/Skeleton';
@@ -99,6 +106,30 @@ export default function BillingPage() {
   const { user, isSuperAdmin, hasRole } = useAuth();
   // Who may record a manual payment: Super Admin, or an Agent (for its own clients;
   // the server enforces that and refuses the rest).
+  // Re-mounts Amounts due when a wallet recharge invoice is created.
+  const [dueKey, setDueKey] = useState(0);
+  // 2026-10-17 -- the plan cards read exactly like the website's: the Super Admin's feature lines
+  // (Website Content -> Pricing) and the live per-message rates of the wallet (Meta) plans.
+  const [planLines, setPlanLines] = useState<ConfiguredPlanFeatures>([]);
+  const [showCompare, setShowCompare] = useState(false);
+  // A plan with the live wallet rates attached (Meta plans), for the cards and the comparison.
+  const withRates = (plan: Plan) => ({
+    ...plan,
+    message_rates: plan.billing_model === 'wallet' ? walletRates?.rates ?? null : null,
+    free_service_per_month: walletRates?.free ?? null,
+  });
+  const [walletRates, setWalletRates] = useState<{ rates: MessageRates; free: number } | null>(null);
+  useEffect(() => {
+    if (isSuperAdmin()) return;
+    loadSite()
+      .then((site) => setPlanLines(Array.isArray(site.pricing?.plan_features) ? site.pricing.plan_features : []))
+      .catch(() => setPlanLines([]));
+    messageWalletService
+      .get()
+      .then((w) => setWalletRates({ rates: w.rates, free: w.free_service_per_month }))
+      .catch(() => setWalletRates(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const canRecordPayment = isSuperAdmin() || hasRole('agent');
   const account = user?.account ?? null;
   // Wallet Visibility for Agents, disclosed: an Agent (Reseller) keeps its
@@ -362,6 +393,7 @@ export default function BillingPage() {
         <PageHeader title="Billing & Plans" subtitle="Platform-wide billing overview across every client." />
         <ClientBillingSummaryTable />
         <PendingInvoicesCard />
+        <MessageWalletAdminCard />
         <CustomPlanRequestsCard />
       </PageShell>
     );
@@ -531,6 +563,9 @@ export default function BillingPage() {
 
         {plansData?.plan_usage && <PlanUsageCard usage={plansData.plan_usage} />}
 
+        {/* Meta plans (2026-10-17): pay per message from the wallet. Renders nothing for other plans. */}
+        <MessageWalletCard onRechargeCreated={() => setDueKey((k) => k + 1)} />
+
         {/* Plan purchase rules: one request at a time — pay it or cancel it. */}
         {plansData?.plan_status?.pending_invoice && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3" data-testid="pending-plan-request">
@@ -569,7 +604,18 @@ export default function BillingPage() {
         {/* Plans */}
         <div>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold text-slate-900">Plans</h2>
+            <div className="flex items-center gap-3">
+              <h2 className="text-sm font-semibold text-slate-900">Plans</h2>
+              {plansData && plansData.plans.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setShowCompare(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+                >
+                  <Columns3 className="h-3.5 w-3.5" /> Compare plans
+                </button>
+              )}
+            </div>
             {plansData && plansData.available_gateways.length > 1 && (
               <div className="flex items-center gap-2 text-sm">
                 <span className="text-slate-500">Pay with:</span>
@@ -609,79 +655,73 @@ export default function BillingPage() {
               Loading plans…
             </div>
           ) : (
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {plansData?.plans.map((plan) => (
-                <div key={plan.key} className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center gap-2">
-                    <Zap className="h-4 w-4 text-emerald-700" />
-                    <h3 className="text-base font-semibold text-slate-900">{plan.label}</h3>
-                    {plan.is_custom && (
-                      <span className="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-700 ring-1 ring-inset ring-teal-200">Your custom plan</span>
-                    )}
-                    {plansData?.plan_status?.running && plansData.plan_status.plan_key === plan.key && (
-                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">Current plan</span>
-                    )}
-                  </div>
-                  <p className="mt-1 text-sm text-slate-500">{plan.description}</p>
-                  <p className="mt-4 text-2xl font-bold text-slate-900">
-                    {formatMoney(plan.total_amount)}
-                    <span className="text-sm font-normal text-slate-500"> / {plan.duration_days === 30 ? 'month' : `${plan.duration_days} days`}</span>
-                  </p>
-                  <ul className="mt-4 space-y-1 text-sm text-slate-600">
-                    {plan.engine_type !== 'none' && (
-                      <li>{plan.total_allocated_messages?.toLocaleString('en-IN') ?? 'Unlimited'} messages</li>
-                    )}
-                    <li>{plan.engine_type === 'meta' ? 'Official Meta WhatsApp API' : plan.engine_type === 'qr' ? 'WhatsApp by QR scan' : 'No WhatsApp sending'}</li>
-                    {plan.limits &&
-                      (Object.keys(plan.limits) as (keyof PlanLimits)[]).map((k) => {
-                        // The card lists what the plan gives; a limit of 0 ("No …") is noise here (QA fixes, 2026-10-14).
-                        if (plan.limits![k] === 0) return null;
-                        const text = describePlanLimit(k, plan.limits![k]);
-                        return text ? <li key={k}>{text.charAt(0).toUpperCase() + text.slice(1)}</li> : null;
-                      })}
-                    {plan.features?.map((f) => (
-                      <li key={f}>{f}</li>
-                    ))}
-                  </ul>
-                  {plan.purchase && !plan.purchase.allowed ? (
-                    <>
-                      <button
-                        type="button"
-                        disabled
-                        className="mt-5 flex cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-500"
-                      >
-                        {plan.purchase.action === 'renew_after_expiry'
-                          ? 'Current plan'
-                          : plan.purchase.action === 'pending'
-                            ? 'Request pending'
-                            : 'Available after your plan ends'}
-                      </button>
-                      {plan.purchase.message && <p className="mt-2 text-xs text-slate-500">{plan.purchase.message}</p>}
-                    </>
-                  ) : (
-                    <button
-                      onClick={() => startPurchase(plan)}
-                      disabled={(gatewayReady && !selectedGateway) || checkoutPlanKey === plan.key}
-                      className={
-                        gatewayReady
-                          ? 'mt-5 flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60'
-                          : 'mt-5 flex items-center justify-center gap-2 rounded-lg border border-emerald-600 bg-white px-4 py-2 text-sm font-semibold text-emerald-800 shadow-sm hover:bg-emerald-50 disabled:opacity-60'
-                      }
-                    >
-                      {checkoutPlanKey === plan.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
-                      {plan.purchase?.action === 'upgrade'
-                        ? // Moving to a plan without WhatsApp sending is a switch, not an upgrade (QA fixes, 2026-10-14).
-                          plan.engine_type === 'none' && currentEngine !== 'none'
-                          ? 'Switch to this plan'
-                          : 'Upgrade'
-                        : plan.purchase?.action === 'renew'
-                          ? gatewayReady ? 'Renew plan' : 'Request renewal invoice'
-                          : gatewayReady ? 'Buy plan' : 'Request invoice'}
-                    </button>
-                  )}
-                </div>
-              ))}
+            <>
+            <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+              {plansData?.plans.map((plan) => {
+                const current = Boolean(plansData?.plan_status?.running && plansData.plan_status.plan_key === plan.key);
+                return (
+                  <PlanCard
+                    key={plan.key}
+                    plan={withRates(plan)}
+                    configured={planLines}
+                    highlight={current}
+                    badge={current ? 'Current plan' : undefined}
+                    tag={plan.is_custom ? 'Your custom plan' : undefined}
+                    testId={`billing-plan-${plan.key}`}
+                    action={
+                      <>
+                        {plan.purchase && !plan.purchase.allowed ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled
+                              className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-500"
+                            >
+                              {plan.purchase.action === 'renew_after_expiry'
+                                ? 'Current plan'
+                                : plan.purchase.action === 'pending'
+                                  ? 'Request pending'
+                                  : 'Available after your plan ends'}
+                            </button>
+                            {plan.purchase.message && <p className="mt-2 text-xs text-slate-500">{plan.purchase.message}</p>}
+                          </>
+                        ) : (
+                          <button
+                            onClick={() => startPurchase(plan)}
+                            disabled={(gatewayReady && !selectedGateway) || checkoutPlanKey === plan.key}
+                            className={
+                              gatewayReady
+                                ? 'flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60'
+                                : 'flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-600 bg-white px-4 py-2 text-sm font-semibold text-emerald-800 shadow-sm hover:bg-emerald-50 disabled:opacity-60'
+                            }
+                          >
+                            {checkoutPlanKey === plan.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
+                            {plan.purchase?.action === 'upgrade'
+                              ? // Moving to a plan without WhatsApp sending is a switch, not an upgrade (QA fixes, 2026-10-14).
+                                plan.engine_type === 'none' && currentEngine !== 'none'
+                                ? 'Switch to this plan'
+                                : 'Upgrade'
+                              : plan.purchase?.action === 'renew'
+                                ? gatewayReady ? 'Renew plan' : 'Request renewal invoice'
+                                : gatewayReady ? 'Buy plan' : 'Request invoice'}
+                          </button>
+                        )}
+                      </>
+                    }
+                  />
+                );
+              })}
             </div>
+
+            {/* Compare plans (2026-10-18): the same table as the website, in a modal. */}
+            {showCompare && plansData && (
+              <PlanCompareModal
+                plans={plansData.plans.map(withRates)}
+                highlightKey={plansData.plan_status?.running ? plansData.plan_status.plan_key : null}
+                onClose={() => setShowCompare(false)}
+              />
+            )}
+            </>
           )}
         </div>
 
@@ -695,7 +735,7 @@ export default function BillingPage() {
           </button>
         </div>
 
-        <AmountsDueCard />
+        <AmountsDueCard key={dueKey} />
 
         {canRecordPayment && <PendingInvoicesCard />}
 

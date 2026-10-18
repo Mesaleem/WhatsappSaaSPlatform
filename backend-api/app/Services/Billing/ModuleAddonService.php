@@ -72,9 +72,27 @@ class ModuleAddonService
         return ModuleAddonOffer::query()->where('is_active', true)->orderBy('id')->get();
     }
 
+    /** Add-ons that need a QR (Baileys) number: WhatsApp group chats do not exist on the official Meta API. */
+    public const QR_ONLY_MODULES = ['whatsapp_groups', 'contact_groups'];
+
+    /**
+     * The offers this account's plan can use (2026-10-18): group add-ons only with a QR engine --
+     * a Meta-plan client is never sold native groups it could not use.
+     */
+    public function offersFor(Account $account): \Illuminate\Support\Collection
+    {
+        $engine = $account->currentSubscription?->engine_type;
+
+        return $this->offers()->filter(fn (ModuleAddonOffer $o) => $engine === 'qr' || ! in_array($o->module, self::QR_ONLY_MODULES, true))->values();
+    }
+
     public function request(Account $account, User $actor, string $module, ?string $reason, ?int $units = null): ModuleAddonRequest
     {
         $this->offer($module);
+
+        if (in_array($module, self::QR_ONLY_MODULES, true) && $account->currentSubscription?->engine_type !== 'qr') {
+            throw new WhatsAppNumberException('WhatsApp groups need a QR-scan number. Your plan uses the official Meta API, which does not support groups.', 'not_for_your_plan', 422);
+        }
 
         if ($this->isFree($module)) {
             throw new WhatsAppNumberException('This is currently free -- nothing to request.', 'module_is_free', 422);
@@ -349,6 +367,129 @@ class ModuleAddonService
         $this->notifyRequester($request, 'Request not approved', 'Your request for '.$this->label($request->module).' was not approved.'.($note ? ' Note: '.$note : ''));
 
         return $request->refresh();
+    }
+
+    /**
+     * Cancels a request that is not paid yet (waiting for approval, or invoiced and unpaid); its
+     * unpaid invoice is closed too. Allowed for a user of the client's own account, the client's
+     * agent and the Super Admin. A paid request cannot be cancelled. If the client already opened
+     * an online checkout and pays after this, the gateway callback still activates the add-on --
+     * the money was taken.
+     */
+    public function cancel(ModuleAddonRequest $request, User $actor): ModuleAddonRequest
+    {
+        $account = $this->accountOf($request);
+        $byClient = ! $actor->hasRole('super_admin') && (int) $actor->account_id === (int) $account->id;
+        if (! $byClient) {
+            $this->assertCanManage($account, $actor);
+        }
+
+        return DB::transaction(function () use ($request, $actor, $byClient): ModuleAddonRequest {
+            $locked = ModuleAddonRequest::query()->lockForUpdate()->whereKey($request->id)->firstOrFail();
+
+            if (! in_array($locked->status, [ModuleAddonRequest::REQUESTED, ModuleAddonRequest::INVOICED], true)) {
+                throw new WhatsAppNumberException('Only a request that is not paid yet can be cancelled.', 'not_cancellable', 409);
+            }
+
+            if ($locked->invoice_id !== null) {
+                $invoice = Invoice::query()->lockForUpdate()->whereKey($locked->invoice_id)->first();
+                if ($invoice !== null && $invoice->status === 'paid') {
+                    throw new WhatsAppNumberException('This add-on is already paid, so it cannot be cancelled.', 'already_paid', 409);
+                }
+                if ($invoice !== null && $invoice->status === 'pending') {
+                    $invoice->forceFill(['status' => 'failed'])->save();
+                }
+            }
+
+            $locked->forceFill([
+                'status' => ModuleAddonRequest::CANCELLED,
+                'decided_by_user_id' => $actor->id,
+                'decision_note' => 'Cancelled by '.$actor->name.'.',
+                'decided_at' => now(),
+            ])->save();
+
+            // The client is told when someone else cancelled its request.
+            if (! $byClient) {
+                $this->notifyRequester($locked, 'Add-on request cancelled', 'Your request for '.$this->label($locked->module).' was cancelled by '.$actor->name.'.');
+            }
+
+            return $locked->refresh();
+        });
+    }
+
+    /**
+     * Changes how many units an unpaid request is for. A request waiting for approval just takes
+     * the new number. An invoiced (unpaid) one: its invoice is closed; edited by the client it goes
+     * back to waiting for approval (the approver approved the old quantity), edited by the Super
+     * Admin or agent a new invoice at the new price is issued at once. Same unit rules as a request.
+     */
+    public function updateUnits(ModuleAddonRequest $request, User $actor, int $units): ModuleAddonRequest
+    {
+        $account = $this->accountOf($request);
+        $byClient = ! $actor->hasRole('super_admin') && (int) $actor->account_id === (int) $account->id;
+        if (! $byClient) {
+            $this->assertCanManage($account, $actor);
+        }
+
+        if ($this->tiers($request->module)->isEmpty()) {
+            throw new WhatsAppNumberException('This add-on has no quantity to change.', 'no_units', 422);
+        }
+        if ($units < 1) {
+            throw new WhatsAppNumberException('Tell us how many units you need.', 'units_required', 422);
+        }
+        $this->priceFor($request->module, $units);
+
+        $runningUnits = ModuleAddonRequest::query()
+            ->where('account_id', $account->id)
+            ->where('module', $request->module)
+            ->where('status', ModuleAddonRequest::PAID)
+            ->where('term_ends_at', '>', now())
+            ->max('units');
+        if ($runningUnits !== null && $units <= (int) $runningUnits) {
+            throw new WhatsAppNumberException(
+                "Your current term includes {$runningUnits} groups. Choose more than that, or a smaller plan when this term ends.",
+                'downgrade_after_term',
+                422,
+            );
+        }
+
+        return DB::transaction(function () use ($request, $actor, $account, $units, $byClient): ModuleAddonRequest {
+            $locked = ModuleAddonRequest::query()->lockForUpdate()->whereKey($request->id)->firstOrFail();
+
+            if (! in_array($locked->status, [ModuleAddonRequest::REQUESTED, ModuleAddonRequest::INVOICED], true)) {
+                throw new WhatsAppNumberException('Only a request that is not paid yet can be changed.', 'not_editable', 409);
+            }
+
+            if ($locked->status === ModuleAddonRequest::REQUESTED) {
+                $locked->forceFill(['units' => $units])->save();
+
+                return $locked->refresh();
+            }
+
+            $invoice = $locked->invoice_id !== null ? Invoice::query()->lockForUpdate()->whereKey($locked->invoice_id)->first() : null;
+            if ($invoice !== null && $invoice->status === 'paid') {
+                throw new WhatsAppNumberException('This add-on is already paid, so it cannot be changed.', 'already_paid', 409);
+            }
+            if ($invoice !== null && $invoice->status === 'pending') {
+                $invoice->forceFill(['status' => 'failed'])->save();
+            }
+
+            if ($byClient) {
+                $locked->forceFill([
+                    'units' => $units,
+                    'status' => ModuleAddonRequest::REQUESTED,
+                    'invoice_id' => null,
+                    'decided_by_user_id' => null,
+                    'decided_at' => null,
+                ])->save();
+
+                return $locked->refresh();
+            }
+
+            $locked->forceFill(['units' => $units])->save();
+
+            return $this->issueInvoice($locked, $account, $actor->id);
+        });
     }
 
     /** Records a cash or manual payment for the request's invoice. Same details and rules as the WhatsApp add-ons. */

@@ -142,7 +142,8 @@ class DatabasePlanCheckoutTest extends TestCase
         $slugs = $this->repository()->purchasable()->pluck('slug')->all();
 
         // Plan restructure (2026-10-15): the seeded line-up includes crm, meta_growth and meta_pro.
-        $this->assertSame(['starter', 'crm', 'meta_growth', 'business', 'meta_pro'], $slugs);
+        // Meta Pro ₹2,999 since 2026-10-18, below Business.
+        $this->assertSame(['starter', 'crm', 'meta_growth', 'meta_pro', 'business'], $slugs);
     }
 
     // =================================================================

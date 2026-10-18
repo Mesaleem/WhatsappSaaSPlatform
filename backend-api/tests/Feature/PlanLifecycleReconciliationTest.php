@@ -413,7 +413,8 @@ class PlanLifecycleReconciliationTest extends TestCase
         $this->reconciler()->reconcile($account);
 
         $this->assertContains('whatsapp_send', $this->heldBy($account));
-        $this->assertContains('whatsapp_groups', $this->heldBy($account));
+        // Native WhatsApp groups are a paid add-on on Starter (2026-10-18), not part of the plan.
+        $this->assertNotContains('whatsapp_groups', $this->heldBy($account));
     }
 
     public function test_meta_only_capabilities_are_unaffected_for_meta_accounts(): void
@@ -626,7 +627,7 @@ class PlanLifecycleReconciliationTest extends TestCase
         // An Agent may resell to its own sub-clients — that is a
         // different dimension and is untouched here.
         $this->assertSame(
-            ['external_api', 'social', 'whatsapp_groups', 'whatsapp_send'],
+            ['external_api', 'whatsapp_send'],
             Plan::where('slug', 'starter')->firstOrFail()->capabilities->pluck('slug')->sort()->values()->all(),
         );
     }

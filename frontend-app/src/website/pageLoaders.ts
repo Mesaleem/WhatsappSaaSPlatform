@@ -9,6 +9,7 @@ export const loadAboutPage = () => import('./pages/AboutPage');
 export const loadContactPage = () => import('./pages/ContactPage');
 export const loadLegalPage = () => import('./pages/LegalPage');
 export const loadSignupPage = () => import('./pages/SignupPage');
+export const loadSupportTrackPage = () => import('./pages/SupportTrackPage');
 
 const BY_PATH: Record<string, () => Promise<unknown>> = {
   '/': loadHomePage,
@@ -21,6 +22,7 @@ const BY_PATH: Record<string, () => Promise<unknown>> = {
   '/terms': loadLegalPage,
   '/data-deletion': loadLegalPage,
   '/signup': loadSignupPage,
+  '/support/track': loadSupportTrackPage,
 };
 
 /** Starts downloading the page for this path now (called before React renders). */

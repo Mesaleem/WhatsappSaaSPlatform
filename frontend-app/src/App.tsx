@@ -7,7 +7,7 @@ import AppLayout from './components/layout/AppLayout';
 import { IndustryModuleRoute } from './core/guards/IndustryModuleRoute';
 import WebsiteLayout from './website/WebsiteLayout';
 import { SiteContentProvider } from './website/SiteContentContext';
-import { loadAboutPage, loadContactPage, loadFeaturesPage, loadHomePage, loadLegalPage, loadPricingPage, loadSignupPage } from './website/pageLoaders';
+import { loadAboutPage, loadContactPage, loadFeaturesPage, loadHomePage, loadLegalPage, loadPricingPage, loadSignupPage, loadSupportTrackPage } from './website/pageLoaders';
 
 // Every page is its own chunk: a visitor downloads only the code of the page it opens
 // (the public website no longer pulls in the whole dashboard). See RouteFallback below.
@@ -37,6 +37,8 @@ const UsersPage = lazy(() => import('./pages/users/UsersPage'));
 const TeamPermissionsPage = lazy(() => import('./pages/team/TeamPermissionsPage'));
 const AuditLogsPage = lazy(() => import('./pages/audit/AuditLogsPage'));
 const NotificationsPage = lazy(() => import('./pages/notifications/NotificationsPage'));
+const SupportPage = lazy(() => import('./pages/support/SupportPage'));
+const SupportTicketsPage = lazy(() => import('./pages/admin/SupportTicketsPage'));
 const SocialAccountsPage = lazy(() => import('./pages/social/SocialAccountsPage'));
 const MetaAdsPage = lazy(() => import('./pages/social/MetaAdsPage'));
 const AdsDashboardPage = lazy(() => import('./pages/social/AdsDashboardPage'));
@@ -81,6 +83,7 @@ const FeaturesPage = lazy(loadFeaturesPage);
 const PricingPage = lazy(loadPricingPage);
 const AboutPage = lazy(loadAboutPage);
 const ContactPage = lazy(loadContactPage);
+const SupportTrackPage = lazy(loadSupportTrackPage);
 const LegalPage = lazy(loadLegalPage);
 const SignupPage = lazy(loadSignupPage);
 
@@ -106,6 +109,7 @@ export default function App() {
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="/contact" element={<ContactPage />} />
+            <Route path="/support/track" element={<SupportTrackPage />} />
             <Route path="/privacy" element={<LegalPage page="privacy" />} />
             <Route path="/terms" element={<LegalPage page="terms" />} />
             <Route path="/data-deletion" element={<LegalPage page="data_deletion" />} />
@@ -400,6 +404,16 @@ export default function App() {
               element={
                 <ProtectedRoute permission="view-audit-logs">
                   <AuditLogsPage />
+                </ProtectedRoute>
+              }
+            />
+            {/* Customer support (2026-10-18): every signed-in user's Help & Support; the Super Admin's queue. */}
+            <Route path="/support" element={<SupportPage />} />
+            <Route
+              path="/admin/support"
+              element={
+                <ProtectedRoute strictRole="super_admin">
+                  <SupportTicketsPage />
                 </ProtectedRoute>
               }
             />

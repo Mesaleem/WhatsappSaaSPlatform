@@ -64,6 +64,7 @@ const BILLING_OPTIONS: { value: PlanBillingModel; label: string }[] = [
   { value: 'flat_quota', label: 'Flat quota' },
   { value: 'per_message', label: 'Per message' },
   { value: 'unlimited', label: 'Unlimited' },
+  { value: 'wallet', label: 'Wallet — pay per message (Meta)' },
 ];
 
 /**

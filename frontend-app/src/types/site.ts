@@ -118,6 +118,11 @@ export interface SiteContent {
 export type SiteContentKey = keyof SiteContent;
 
 export interface PublicPlan {
+  /** Meta plans (2026-10-17): per-message rates in rupees when the plan is paid from a wallet. */
+  message_rates?: { marketing: number; utility: number; authentication: number; service: number } | null;
+  free_service_per_month?: number | null;
+  /** General WhatsApp sending (whatsapp_send); false on the CRM plan (2026-10-18). */
+  sends_messages?: boolean;
   key: string;
   label: string;
   description: string | null;

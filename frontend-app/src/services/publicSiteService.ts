@@ -25,6 +25,13 @@ const publicSiteService = {
       .then((res) => res.data);
   },
 
+  /** The website assistant's AI answer (null when AI is off, not set up or today's limit is reached). */
+  assistant(question: string, history: { role: 'user' | 'assistant'; text: string }[] = []) {
+    return axiosInstance
+      .post<{ data: { answer: string; plan_key: string | null; action: 'none' | 'raise' | 'track' | 'suggest' } | null }>('/public/assistant', { question, history })
+      .then((res) => res.data.data);
+  },
+
   contact(payload: ContactPayload) {
     return axiosInstance.post<{ message: string }>('/public/contact', payload).then((res) => res.data);
   },

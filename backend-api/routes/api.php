@@ -104,6 +104,12 @@ Route::prefix('public')->group(function () {
     Route::get('/site', [PublicSiteController::class, 'site'])->middleware('throttle:120,1');
     Route::get('/plans', [PublicSiteController::class, 'plans'])->middleware('throttle:120,1');
     Route::post('/contact', [PublicSiteController::class, 'contact'])->middleware('throttle:5,10');
+    // The website assistant's AI answer (2026-10-18): per-visitor limit here, a daily site-wide cap in WebsiteAssistant.
+    Route::post('/assistant', [PublicSiteController::class, 'assistant'])->middleware('throttle:20,10');
+    // Customer support (2026-10-18): raise a complaint from the website chatbot, follow it by complaint ID + email.
+    Route::post('/support-tickets', [\App\Http\Controllers\Api\SupportTicketController::class, 'publicStore'])->middleware('throttle:5,10');
+    Route::post('/support-tickets/track', [\App\Http\Controllers\Api\SupportTicketController::class, 'publicTrack'])->middleware('throttle:20,1');
+    Route::post('/support-tickets/reply', [\App\Http\Controllers\Api\SupportTicketController::class, 'publicReply'])->middleware('throttle:10,10');
     // Website visitor analytics — the public site's page-view / time-on-page tracker (write-only, always 204).
     Route::post('/site-events', [\App\Http\Controllers\Api\SiteAnalyticsController::class, 'track'])->middleware('throttle:120,1');
     // CRM Sales Phases 3–4 — a customer opens / pays a document from its unguessable link (no login).
@@ -290,6 +296,22 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/read-all', [InAppNotificationController::class, 'markAllRead']);
     });
 
+    // Help & Support (2026-10-18): a user's complaints. Outside tenant.isolation / subscription.guard on
+    // purpose -- a client whose plan lapsed, or who cannot send, is exactly who needs to reach support.
+    Route::prefix('support/tickets')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Api\SupportTicketController::class, 'index']);
+        Route::post('/', [\App\Http\Controllers\Api\SupportTicketController::class, 'store'])->middleware('throttle:10,10');
+        Route::get('/{code}', [\App\Http\Controllers\Api\SupportTicketController::class, 'show']);
+        Route::post('/{code}/replies', [\App\Http\Controllers\Api\SupportTicketController::class, 'reply'])->middleware('throttle:30,10');
+    });
+    Route::middleware(['role:super_admin'])->prefix('admin/support-tickets')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Api\SupportTicketController::class, 'adminIndex']);
+        Route::get('/summary', [\App\Http\Controllers\Api\SupportTicketController::class, 'summary']);
+        Route::get('/{id}', [\App\Http\Controllers\Api\SupportTicketController::class, 'adminShow'])->whereNumber('id');
+        Route::post('/{id}/replies', [\App\Http\Controllers\Api\SupportTicketController::class, 'adminReply'])->whereNumber('id');
+        Route::patch('/{id}', [\App\Http\Controllers\Api\SupportTicketController::class, 'adminUpdate'])->whereNumber('id');
+    });
+
     // Module 8: self-service billing & checkout. Deliberately under
     // tenant.isolation ONLY — NOT subscription.guard. subscription.guard
     // 403s any tenant whose subscription is expired/inactive, which is
@@ -309,6 +331,9 @@ Route::middleware('auth:sanctum')->group(function () {
         // Plan purchase rules (owner, 2026-10-14): withdraw an unpaid plan request; ask sales for a custom plan.
         Route::post('/invoices/{id}/cancel', [BillingPaymentController::class, 'cancelInvoice'])->whereNumber('id');
         Route::post('/custom-plan-requests', [\App\Http\Controllers\Api\CustomPlanRequestController::class, 'store'])->middleware('throttle:5,60');
+        // Message wallet of the Meta plans (2026-10-17): balance, history, recharge invoice.
+        Route::get('/message-wallet', [\App\Http\Controllers\Api\MessageWalletController::class, 'show']);
+        Route::post('/message-wallet/recharge', [\App\Http\Controllers\Api\MessageWalletController::class, 'recharge'])->middleware('throttle:10,1');
         Route::get('/invoices', [BillingController::class, 'index']);
         // Phase 8 Task 1 — the resolved account's OWN credits (read-only;
         // credits change only through CreditService). See CreditController.
@@ -404,6 +429,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/history', [ModuleAddonController::class, 'history']);
         Route::post('/request', [ModuleAddonController::class, 'request']);
         Route::post('/invoices/{id}/pay', [ModuleAddonController::class, 'payInvoice'])->whereNumber('id');
+        Route::post('/{id}/cancel', [ModuleAddonController::class, 'cancel'])->whereNumber('id');
+        Route::patch('/{id}', [ModuleAddonController::class, 'update'])->whereNumber('id');
     });
     // Offers (price, term, units, on sale) are shown to everyone who can act on requests.
     // Only a Super Admin changes them; a change applies to new requests, not to issued invoices.
@@ -424,6 +451,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/history', [ModuleAddonController::class, 'history']);
         Route::post('/{id}/approve', [ModuleAddonController::class, 'approve'])->whereNumber('id');
         Route::post('/{id}/reject', [ModuleAddonController::class, 'reject'])->whereNumber('id');
+        Route::post('/{id}/cancel', [ModuleAddonController::class, 'cancel'])->whereNumber('id');
+        Route::patch('/{id}', [ModuleAddonController::class, 'update'])->whereNumber('id');
         Route::post('/{id}/record-payment', [ModuleAddonController::class, 'recordPayment'])->whereNumber('id');
     });
 
@@ -451,6 +480,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/ai/credit-status', [\App\Http\Controllers\Api\AiCreditStatusController::class, 'status']);
     Route::middleware(['role:super_admin'])->get('/admin/ai/free-daily-credits', [\App\Http\Controllers\Api\AiCreditStatusController::class, 'settings']);
     Route::middleware(['role:super_admin'])->put('/admin/ai/free-daily-credits', [\App\Http\Controllers\Api\AiCreditStatusController::class, 'saveSettings']);
+    // Message wallet (2026-10-17): per-message rates, free service messages, manual credit/debit.
+    Route::middleware(['role:super_admin'])->prefix('admin/message-wallet')->group(function () {
+        Route::get('/settings', [\App\Http\Controllers\Api\MessageWalletController::class, 'settings']);
+        Route::put('/settings', [\App\Http\Controllers\Api\MessageWalletController::class, 'saveSettings']);
+        Route::post('/accounts/{id}/adjust', [\App\Http\Controllers\Api\MessageWalletController::class, 'adjust'])->whereNumber('id');
+    });
     // Number change requests: a Super Admin, or the agent for its own client, approves or rejects.
     Route::middleware(['tenant.isolation', 'role:super_admin|agent'])->prefix('admin/whatsapp/number-change-requests')->group(function () {
         Route::get('/', [WhatsAppNumberChangeController::class, 'pending']);
@@ -1388,7 +1423,10 @@ Route::middleware('auth:sanctum')->group(function () {
         // gate at all); a native_wa_group remains gated, but separately, by `whatsapp_groups`
         // (capability.guard below) and a numeric term allowance checked inline in the controller --
         // see ContactGroupController's own re-scoping docblock.
-        Route::middleware(['permission:send-messages'])->prefix('groups')->group(function () {
+        // 2026-10-18 -- module.guard:contact_groups back: a plan-based client has the module only
+        // with WhatsApp sending or the native-groups add-on (Account::planModules); every other
+        // account keeps it as the free baseline, so for them nothing changes.
+        Route::middleware(['permission:send-messages', 'module.guard:contact_groups'])->prefix('groups')->group(function () {
             // After a downgrade: the client chooses which of its Native WhatsApp Groups stay open for the term.
             Route::post('/keep', [ContactGroupController::class, 'keep']);
             Route::get('/', [ContactGroupController::class, 'index']);

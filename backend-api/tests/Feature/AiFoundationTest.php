@@ -583,10 +583,11 @@ class AiFoundationTest extends TestCase
 
     public function test_ai_can_be_assigned_to_and_removed_from_a_plan_and_entitlements_follow(): void
     {
+        // Starter has no chatbot since 2026-10-17, so AI is checked where Starter uses it: Send Notification.
         $customer = $this->tenant('starter');
         $customerUser = $this->user($customer);
         $superAdmin = $this->user(null, 'super_admin');
-        $this->assertAiError(AiException::CAPABILITY_UNAVAILABLE, fn () => $this->allow($customerUser));
+        $this->assertAiError(AiException::CAPABILITY_UNAVAILABLE, fn () => $this->allow($customerUser, module: 'send_alert', permission: 'send-messages'));
 
         $starterBundle = Plan::where('slug', 'starter')->firstOrFail()->capabilities->pluck('slug')->all();
 
@@ -614,14 +615,14 @@ class AiFoundationTest extends TestCase
             'capabilities' => [...$starterBundle, 'ai'],
             'capability_limits' => ['api_installations' => 5],
         ])->assertOk()->assertJsonPath('data.added', ['ai']);
-        $this->assertInstanceOf(AiAuthorization::class, $this->allow($customerUser->fresh()), 'entitlement granted to the plan\'s accounts');
+        $this->assertInstanceOf(AiAuthorization::class, $this->allow($customerUser->fresh(), module: 'send_alert', permission: 'send-messages'), 'entitlement granted to the plan\'s accounts');
 
         // Remove it again.
         $this->actingAs($superAdmin)->putJson('/api/admin/plans-management/starter', [
             'capabilities' => $starterBundle,
             'capability_limits' => ['api_installations' => 5],
         ])->assertOk()->assertJsonPath('data.removed', ['ai']);
-        $this->assertAiError(AiException::CAPABILITY_UNAVAILABLE, fn () => $this->allow($customerUser->fresh()));
+        $this->assertAiError(AiException::CAPABILITY_UNAVAILABLE, fn () => $this->allow($customerUser->fresh(), module: 'send_alert', permission: 'send-messages'));
 
         // A price-only edit leaves the bundle (and AI access) untouched.
         $growthUser = $this->user($this->tenant('growth'));

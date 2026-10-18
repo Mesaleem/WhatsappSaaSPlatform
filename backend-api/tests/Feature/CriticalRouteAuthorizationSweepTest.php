@@ -44,6 +44,11 @@ class CriticalRouteAuthorizationSweepTest extends TestCase
         'GET api/public/plans' => 'read-only, PlanRepository::toPublicArray() projection',
         'POST api/public/contact' => 'throttle 5/10min + honeypot, write-only',
         'POST api/public/site-events' => 'throttle 120/min, write-only website analytics (always 204, reads nothing back)',
+        // Customer support (2026-10-18): raise a complaint; read / answer one only with its ID AND the email it was raised with.
+        'POST api/public/support-tickets' => 'throttle 5/10min + honeypot',
+        'POST api/public/assistant' => 'throttle 20/10min + daily site-wide cap; answers only from the public website facts',
+        'POST api/public/support-tickets/track' => 'throttle 20/min, needs complaint ID + email',
+        'POST api/public/support-tickets/reply' => 'throttle 10/10min, needs complaint ID + email',
         'POST api/auth/forgot-password' => 'throttle 5/15min, same answer for every email',
         'POST api/auth/reset-password' => 'throttle 10/15min + hashed, expiring broker token',
         'POST api/internal/whatsapp-inbound' => 'internal.secret',
@@ -267,6 +272,12 @@ class CriticalRouteAuthorizationSweepTest extends TestCase
         $checked = 0;
         foreach ($this->apiRoutes() as $r) {
             if (! in_array('auth:sanctum', $r['names'], true) || ! collect($r['names'])->contains(fn ($n) => str_starts_with($n, 'module.guard:'))) {
+                continue;
+            }
+            // Contact groups are a free baseline for an account that is not on a plan (since 2026-10-07), so
+            // switching modules off cannot refuse them here; a plan without sending is refused instead
+            // (PlanRouteAccessTest::test_a_crm_client_gets_contact_groups_only_with_the_native_groups_add_on).
+            if (in_array('module.guard:contact_groups', $r['names'], true)) {
                 continue;
             }
             $res = $this->as($admin, $r['method'], $r['uri']);

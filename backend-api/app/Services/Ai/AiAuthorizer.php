@@ -117,6 +117,17 @@ class AiAuthorizer
         return new AiAuthorization($account, null, $module, null, $source);
     }
 
+    /**
+     * The public website assistant (owner request 2026-10-18): a visitor has no account, so the
+     * call runs on WapHub's own Platform account and WapHub pays its own AI provider -- no tenant
+     * plan, capability or credits are involved (none of a client's credits can be spent here).
+     * Only WebsiteAssistant uses this; its endpoint is rate-limited and has a daily cap.
+     */
+    public function forWebsiteAssistant(Account $platform): AiAuthorization
+    {
+        return new AiAuthorization($platform, null, 'website_assistant', null, 'website_assistant', false);
+    }
+
     private function resolveTarget(User $actor, ?int $targetAccountId, string $module, ?string $permission, string $source): Account
     {
         if ($actor->isSuperAdmin()) {

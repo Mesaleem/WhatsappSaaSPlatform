@@ -49,18 +49,50 @@ class PublicSiteController extends Controller
     /** GET /api/public/plans — active plans with the features each includes. */
     public function plans(): JsonResponse
     {
-        $plans = Cache::remember(self::PLANS_CACHE_KEY, self::PLANS_TTL_SECONDS, fn () => $this->plans->purchasable()
+        return response()->json([
+            'data' => $this->planList(),
+            'tax_rate' => PaymentGatewayController::TAX_RATE,
+        ]);
+    }
+
+    /**
+     * The plans on sale as the website shows them (also what the website assistant answers from).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function planList(): array
+    {
+        return Cache::remember(self::PLANS_CACHE_KEY, self::PLANS_TTL_SECONDS, fn () => $this->plans->purchasable()
             ->load('capabilities:id,slug,label')
             ->map(fn (Plan $plan) => $this->plans->toPublicArray($plan, PaymentGatewayController::TAX_RATE) + [
                 'features' => $plan->capabilities->pluck('label')->filter()->values()->all(),
+                // Meta plans (2026-10-17): pay per message from the wallet -- the live rates.
+                'message_rates' => $plan->billing_model === 'wallet'
+                    ? array_map(fn (int $milli) => $milli / 1000, app(\App\Services\Billing\MessageWalletService::class)->rates())
+                    : null,
+                'free_service_per_month' => $plan->billing_model === 'wallet'
+                    ? app(\App\Services\Billing\MessageWalletService::class)->freeServicePerMonth()
+                    : null,
             ])
             ->values()
             ->all());
+    }
 
-        return response()->json([
-            'data' => $plans,
-            'tax_rate' => PaymentGatewayController::TAX_RATE,
+    /**
+     * POST /api/public/assistant {question, history?} -- the website assistant's AI answer, for a
+     * question its built-in knowledge could not answer (owner request 2026-10-18). `answer` is null
+     * when AI is not set up or today's limit is reached; the widget then offers its menu instead.
+     */
+    public function assistant(Request $request, \App\Services\Support\WebsiteAssistant $assistant): JsonResponse
+    {
+        $data = $request->validate([
+            'question' => ['required', 'string', 'min:2', 'max:500'],
+            'history' => ['nullable', 'array', 'max:6'],
+            'history.*.role' => ['required_with:history', 'in:user,assistant'],
+            'history.*.text' => ['required_with:history', 'string', 'max:800'],
         ]);
+
+        return response()->json(['data' => $assistant->answer($data['question'], $data['history'] ?? [])]);
     }
 
     /** POST /api/public/contact — a contact-form message for the Super Admin's inbox. */

@@ -33,6 +33,9 @@ class InvoiceCreditService
     /** Invoices issued for an approved quota top-up (QuotaRequestController::approve). */
     public const QUOTA_TOPUP_KEY = 'quota_topup';
 
+    /** 2026-10-17 -- an invoice that recharges the message wallet (Meta plans). */
+    public const MESSAGE_WALLET_KEY = 'message_wallet';
+
     public function __construct(
         private readonly ProviderCapabilityService $providerCapabilities,
         // Phase 5 Task 10 — the one canonical plan reconciliation.
@@ -96,6 +99,11 @@ class InvoiceCreditService
             // PAID (it used to be credited at approval and could then be cancelled).
             if ($invoice->plan_key === self::QUOTA_TOPUP_KEY) {
                 return $this->fulfilQuotaTopUp($invoice, $gatewayPaymentId, $rawResponse);
+            }
+
+            // A message wallet recharge: the amount paid goes into the wallet (once per invoice).
+            if ($invoice->plan_key === self::MESSAGE_WALLET_KEY) {
+                return $this->fulfilWalletRecharge($invoice, $gatewayPaymentId, $rawResponse);
             }
 
             $terms = $invoice->purchasedPlanTerms();
@@ -227,7 +235,8 @@ class InvoiceCreditService
             $subscription->engine_type = $terms['engine_type'];
             $subscription->billing_model = $terms['billing_model'];
             $subscription->rate_per_message = $terms['rate_per_message'];
-            $subscription->total_allocated_messages = $terms['billing_model'] === 'unlimited'
+            // A wallet plan (Meta, 2026-10-17) has no message cap either: the wallet pays per message.
+            $subscription->total_allocated_messages = in_array($terms['billing_model'], ['unlimited', 'wallet'], true)
                 ? null
                 : ($subscription->total_allocated_messages ?? 0) + (int) $terms['total_allocated_messages'];
             $subscription->price_paid = (float) ($subscription->price_paid ?? 0) + (float) $invoice->total_amount;
@@ -397,6 +406,27 @@ class InvoiceCreditService
      * engine_type can't actually support (e.g. a bundled Meta-only
      * capability on a QR-engine plan) is silently skipped, not granted.
      */
+    /** 2026-10-17 -- a paid message wallet recharge: the invoice is paid and its amount credited (once). */
+    private function fulfilWalletRecharge(Invoice $invoice, string $gatewayPaymentId, ?array $rawResponse): bool
+    {
+        $invoice->forceFill([
+            'status' => 'paid',
+            'gateway_payment_id' => $gatewayPaymentId,
+            'paid_at' => now(),
+            'gateway_raw_response' => $rawResponse,
+        ])->save();
+
+        app(MessageWalletService::class)->credit(
+            (int) $invoice->account_id,
+            (int) round((float) $invoice->amount * 1000),
+            \App\Models\MessageWalletEntry::TYPE_RECHARGE,
+            (int) $invoice->id,
+            'Recharge '.$invoice->invoice_number,
+        );
+
+        return true;
+    }
+
     private function reconcilePlanEntitlements(Account $account): void
     {
         /*

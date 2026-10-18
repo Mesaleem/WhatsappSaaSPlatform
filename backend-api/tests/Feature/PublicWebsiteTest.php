@@ -130,7 +130,8 @@ class PublicWebsiteTest extends TestCase
 
         $subscription = $account->currentSubscription;
         $this->assertSame(50, $subscription->total_allocated_messages);
-        $this->assertTrue($subscription->expires_at->between(now()->addDays(7)->subMinute(), now()->addDays(7)->addMinute()));
+        // A 14-day trial since 2026-10-17.
+        $this->assertTrue($subscription->expires_at->between(now()->addDays(14)->subMinute(), now()->addDays(14)->addMinute()));
         $this->assertTrue($account->hasActiveSubscription());
 
         // The token from signup works straight away.

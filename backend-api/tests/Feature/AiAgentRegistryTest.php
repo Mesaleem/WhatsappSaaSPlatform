@@ -198,7 +198,7 @@ class AiAgentRegistryTest extends TestCase
         $this->actingAs($chatbotOnly->fresh())->postJson(self::API, $this->body(['tools' => [CrmCaptureCurrentLeadTool::NAME]]))->assertForbidden()->assertJsonPath('error_code', 'AI_AGENT_TOOL_NOT_PERMITTED');
         $this->actingAs($chatbotOnly->fresh())->postJson(self::API, $this->body(['tools' => [JourneyVariableTool::NAME]]))->assertCreated();
 
-        $noCrm = $this->tenant('starter', grants: ['ai']); // starter bundles no crm
+        $noCrm = $this->tenant('starter', grants: ['ai', 'journey_automation']); // starter bundles no crm (nor the chatbot, since 2026-10-17)
         $this->actingAs($this->user($noCrm))->postJson(self::API, $this->body(['tools' => [CrmFindCurrentLeadTool::NAME]]))->assertStatus(422)->assertJsonPath('error_code', 'AI_AGENT_TOOL_UNAVAILABLE');
 
         $tools = collect($this->actingAs($this->user($noCrm))->getJson(self::API.'/tools')->assertOk()->json('data'))->keyBy('name');

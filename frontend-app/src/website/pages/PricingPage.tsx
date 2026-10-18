@@ -1,57 +1,25 @@
 import { useEffect, useState } from 'react';
-import { BadgeCheck, Check, Info, Loader2, ShieldCheck, Sparkles, SlidersHorizontal, Zap } from 'lucide-react';
-import { describePlanLimit, type PlanLimits } from '../../types/account';
+import { BadgeCheck, Check, Columns3, Info, Loader2, ShieldCheck, Sparkles, SlidersHorizontal, Zap } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { cachedPlans, loadPlans } from '../siteData';
 import type { PublicPlan } from '../../types/site';
 import { useSiteContent } from '../SiteContentContext';
+import PerMessageRates from '../../components/common/PerMessageRates';
+import PlanCompareModal from '../../components/plans/PlanCompareModal';
+import PlanCard, { ENGINE_LABELS, formatRupees, messagesLine, periodLabel, planFeatureLines } from '../../components/plans/PlanCard';
 import { ButtonLink, Container, FaqList, PageHero, SectionHeading, list } from '../ui';
 
-const ENGINE_LABELS: Record<string, string> = {
-  qr: 'WhatsApp via QR scan',
-  meta: 'Official Meta Cloud API',
-  none: 'CRM only (no WhatsApp sending)',
-};
+export { periodLabel, formatRupees };
 
-export function periodLabel(days: number): string {
-  if (days === 30 || days === 31) return 'month';
-  if (days === 90) return '3 months';
-  if (days === 180) return '6 months';
-  if (days === 365 || days === 366) return 'year';
-  return `${days} days`;
+/** Meta plans (2026-10-17): the per-message rates in their own box, at the live rates. */
+function RatesBox({ plan }: { plan: PublicPlan }) {
+  if (plan.billing_model !== 'wallet' || !plan.message_rates) return null;
+  return <PerMessageRates rates={plan.message_rates} freeServicePerMonth={plan.free_service_per_month ?? 0} testId={`rates-${plan.key}`} />;
 }
 
-export function formatRupees(amount: string): string {
-  const n = Number(amount);
-  if (!Number.isFinite(n)) return amount;
-  return `₹${n.toLocaleString('en-IN', { maximumFractionDigits: n % 1 === 0 ? 0 : 2 })}`;
-}
-
-function messagesLine(plan: PublicPlan): string | null {
-  if (plan.billing_model === 'unlimited') return 'Unlimited messages';
-  if (plan.total_allocated_messages) return `${plan.total_allocated_messages.toLocaleString('en-IN')} messages`;
-  return null;
-}
-
-/** Feature lines for a plan: the Super Admin's list from Website Content, else derived from the plan itself. */
+/** Feature lines for a plan -- the same function the app's Billing page uses (PlanCard). */
 function featuresFor(plan: PublicPlan, configured: { plan: string; features: string[] }[]): string[] {
-  const custom = configured.find((p) => p.plan === plan.key);
-  if (custom && list(custom.features).length > 0) return list(custom.features);
-  const messages = plan.engine_type === 'none' ? null : messagesLine(plan);
-  // Plan restructure (2026-10-15): the plan's limits (team users, templates, journeys, broadcasts, marketing).
-  const limits = plan.limits
-    ? (Object.keys(plan.limits) as (keyof PlanLimits)[])
-        .map((k) => describePlanLimit(k, plan.limits![k]))
-        .filter((t): t is string => t !== null && !t.startsWith('No '))
-        .map((t) => t.charAt(0).toUpperCase() + t.slice(1))
-    : [];
-  return [
-    ...(messages ? [messages] : []),
-    ENGINE_LABELS[plan.engine_type] ?? plan.engine_type,
-    ...(plan.engine_type === 'none' ? [] : ['1 WhatsApp number included']),
-    ...limits,
-    ...plan.features,
-  ];
+  return planFeatureLines(plan, configured);
 }
 
 function PriceBlock({ plan, taxRate, large }: { plan: PublicPlan; taxRate: number; large?: boolean }) {
@@ -78,6 +46,7 @@ export default function PricingPage() {
   const [plans, setPlans] = useState<PublicPlan[] | null>(() => cachedPlans()?.data ?? null);
   const [taxRate, setTaxRate] = useState(() => cachedPlans()?.tax_rate ?? 0);
   const [error, setError] = useState(false);
+  const [comparing, setComparing] = useState(false);
 
   useEffect(() => {
     loadPlans()
@@ -106,6 +75,17 @@ export default function PricingPage() {
             <Sparkles className="h-4 w-4" /> Start with a {trialDays}-day free trial — no card needed
           </p>
         )}
+        {plans && plans.length > 1 && (
+          <p className="mt-5">
+            <button
+              type="button"
+              onClick={() => setComparing(true)}
+              className="inline-flex items-center gap-2 rounded-full border border-emerald-600 bg-white px-5 py-2 text-sm font-semibold text-emerald-800 shadow-sm hover:bg-emerald-50"
+            >
+              <Columns3 className="h-4 w-4" /> Compare plans
+            </button>
+          </p>
+        )}
       </PageHero>
 
       <section className="pb-16">
@@ -129,37 +109,27 @@ export default function PricingPage() {
               {plans.map((plan) => {
                 const featured = pricing.featured_plan === plan.key;
                 return (
-                  <div
+                  <PlanCard
                     key={plan.key}
-                    data-testid={`plan-${plan.key}`}
-                    className={`relative flex flex-col rounded-3xl border bg-white p-7 transition hover:-translate-y-1 hover:shadow-xl hover:shadow-emerald-900/5 ${
-                      featured ? 'border-emerald-500 shadow-xl shadow-emerald-600/10 ring-4 ring-emerald-100' : 'border-slate-200 shadow-sm hover:border-emerald-300'
-                    }`}
-                  >
-                    {featured && (
-                      <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white shadow">Recommended</span>
-                    )}
-                    <h3 className="font-display text-xl font-bold text-slate-900">{plan.label}</h3>
-                    {plan.description && <p className="mt-2 text-sm text-slate-600">{plan.description}</p>}
-                    <div className="mt-6">
-                      <PriceBlock plan={plan} taxRate={taxRate} />
-                    </div>
-                    <ButtonLink to={ctaFor(plan)} variant={featured ? 'primary' : 'secondary'} className="mt-6 w-full">
-                      {ctaLabel}
-                    </ButtonLink>
-                    <ul className="mt-7 space-y-2.5 border-t border-slate-100 pt-6">
-                      {featuresFor(plan, configured).map((f, i) => (
-                        <li key={i} className="flex items-start gap-2.5 text-sm text-slate-600">
-                          <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" strokeWidth={3} /> {f}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                    plan={plan}
+                    configured={configured}
+                    highlight={featured}
+                    badge={featured ? 'Recommended' : undefined}
+                    taxRate={taxRate}
+                    action={
+                      <ButtonLink to={ctaFor(plan)} variant={featured ? 'primary' : 'secondary'} className="w-full">
+                        {ctaLabel}
+                      </ButtonLink>
+                    }
+                  />
                 );
               })}
               <CustomPlanCard />
             </div>
           )}
+
+          {/* Compare plans (2026-10-18): every plan side by side, in a modal. */}
+          {comparing && plans && <PlanCompareModal plans={plans} highlightKey={pricing.featured_plan} onClose={() => setComparing(false)} />}
 
           {list(pricing.notes).length > 0 && (
             <div className="mx-auto mt-10 max-w-3xl space-y-2">
@@ -232,6 +202,7 @@ function Spotlight({ plan, features, taxRate, cta, ctaLabel }: { plan: PublicPla
           <div className="mt-8 rounded-2xl bg-white p-6 text-slate-900 shadow-xl">
             <PriceBlock plan={plan} taxRate={taxRate} large />
             <ButtonLink to={cta} className="mt-6 w-full py-3.5 text-base">{ctaLabel}</ButtonLink>
+            <RatesBox plan={plan} />
             <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate-500">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> Secure online payment · valid for {plan.duration_days} days
             </p>

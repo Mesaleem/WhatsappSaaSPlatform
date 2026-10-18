@@ -608,7 +608,7 @@ class AiCreditMeteringTest extends TestCase
         $plan = app(PlanManagementService::class)->create('ai-pro', [
             'label' => 'AI Pro', 'price' => 999, 'duration_days' => 30, 'engine_type' => 'qr',
             'billing_model' => 'flat_quota', 'total_allocated_messages' => 100, 'included_credits' => 7, 'is_active' => true,
-        ], ['whatsapp_send', 'ai']);
+        ], ['whatsapp_send', 'journey_automation', 'ai']); // the chatbot (where AI runs) comes with automation
         $account = Account::factory()->create();
         $invoice = new Invoice([
             'account_id' => $account->id, 'invoice_number' => 'INV-AI-'.uniqid(), 'plan_key' => 'ai-pro', 'plan_label' => 'AI Pro',
@@ -649,7 +649,11 @@ class AiCreditMeteringTest extends TestCase
                 $callers[] = basename($file->getPathname());
             }
         }
-        $this->assertSame(['MeteredAiService.php'], $callers, 'billable AI goes through MeteredAiService');
+        sort($callers);
+        // The one deliberate exception (2026-10-18): the public website assistant answers visitors who
+        // have no account to bill -- it runs on the Platform account through
+        // AiAuthorizer::forWebsiteAssistant(), rate-limited and capped per day (WebsiteAssistantTest).
+        $this->assertSame(['MeteredAiService.php', 'WebsiteAssistant.php'], $callers, 'billable AI goes through MeteredAiService');
     }
 
     public function test_the_credit_price_lives_in_one_place(): void

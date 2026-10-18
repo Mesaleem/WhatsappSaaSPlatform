@@ -67,7 +67,10 @@ class PlanLimitsTest extends TestCase
 
     public function test_the_template_limit_counts_live_templates_only(): void
     {
-        $account = $this->clientOn('meta_growth'); // 10 templates
+        // A custom plan can still sell a number of templates; the Meta plans are unlimited since 2026-10-18.
+        $account = $this->clientOn('meta_growth');
+        $account->currentSubscription->forceFill(['max_meta_templates' => 10])->save();
+        $account = $account->fresh();
         foreach (range(1, 9) as $i) {
             $this->template($account);
         }
@@ -77,6 +80,18 @@ class PlanLimitsTest extends TestCase
         $this->template($account, 'pending_admin_review');
         $this->expectException(PlanLimitException::class);
         $this->limits()->assertCanAddTemplate($account->fresh());
+    }
+
+    public function test_the_meta_plans_have_unlimited_templates(): void
+    {
+        $account = $this->clientOn('meta_growth');
+        $this->assertNull($account->currentSubscription->max_meta_templates);
+        foreach (range(1, 40) as $i) {
+            $this->template($account);
+        }
+
+        $this->limits()->assertCanAddTemplate($account->fresh()); // no exception: each one is paid when sent
+        $this->assertNull(\App\Models\Plan::where('slug', 'meta_pro')->value('max_meta_templates'));
     }
 
     public function test_the_journey_limit_and_a_plan_without_journeys(): void
@@ -160,7 +175,8 @@ class PlanLimitsTest extends TestCase
             ->assertJsonPath('plan_usage.max_broadcasts_per_month.limit', 20)
             ->assertJsonPath('plan_usage.max_broadcasts_per_month.used', 1)
             ->assertJsonPath('plan_usage.max_users.limit', 5)
-            ->assertJsonPath('plan_usage.marketing_message_limit.limit', 4000);
+            // No marketing cap since 2026-10-17: Meta plans pay per message from the wallet.
+            ->assertJsonPath('plan_usage.marketing_message_limit.limit', null);
     }
 
     // ---- marketing cap ---------------------------------------------------------------------

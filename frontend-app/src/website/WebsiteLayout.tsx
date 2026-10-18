@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Mail, MapPin, Menu, Phone, RefreshCw, X } from 'lucide-react';
 import { useAuth } from '../core/context/AuthContext';
@@ -8,6 +8,9 @@ import { ButtonLink, Container, list } from './ui';
 import { usePageTitle } from '../utils/usePageTitle';
 import { useSiteTracking } from './siteTracking';
 import { prefetchWebsitePages } from './pageLoaders';
+
+// The website assistant (2026-10-18): its own chunk, so it never slows the first paint of a page.
+const ChatbotWidget = lazy(() => import('./chatbot/ChatbotWidget'));
 
 /** Tab title per website page: "WapHub | Home", "WapHub | Contact", ... */
 const PAGE_TITLES: Record<string, string> = {
@@ -19,6 +22,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/privacy': 'Privacy Policy',
   '/terms': 'Terms of Service',
   '/data-deletion': 'Data Deletion',
+  '/support/track': 'Track a complaint',
 };
 
 const NAV = [
@@ -201,6 +205,7 @@ function WebsiteShell() {
             links={[
               { label: 'About', to: '/about' },
               { label: 'Contact', to: '/contact' },
+              { label: 'Support & complaints', to: '/support/track' },
               { label: 'Privacy Policy', to: '/privacy' },
               { label: 'Terms of Service', to: '/terms' },
               { label: 'Data Deletion', to: '/data-deletion' },
@@ -241,6 +246,9 @@ function WebsiteShell() {
           </Container>
         </div>
       </footer>
+      <Suspense fallback={null}>
+        <ChatbotWidget />
+      </Suspense>
     </div>
   );
 }

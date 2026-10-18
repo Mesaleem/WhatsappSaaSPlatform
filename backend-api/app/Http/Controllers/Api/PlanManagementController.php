@@ -250,7 +250,7 @@ class PlanManagementController extends Controller
             'duration_days' => ['required', 'integer', 'min:1'],
             'description' => ['nullable', 'string', 'max:1000'],
             'engine_type' => ['required', 'string', Rule::in(['qr', 'meta', 'none'])],
-            'billing_model' => ['required', 'string', Rule::in(['flat_quota', 'per_message', 'unlimited'])],
+            'billing_model' => ['required', 'string', Rule::in(['flat_quota', 'per_message', 'unlimited', 'wallet'])],
             'rate_per_message' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'total_allocated_messages' => ['sometimes', 'nullable', 'integer', 'min:1'],
             // Phase 8 Task 2 — 0 = the plan includes no credits.
@@ -320,7 +320,7 @@ class PlanManagementController extends Controller
             'duration_days' => ['sometimes', 'integer', 'min:1'],
             'description' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'engine_type' => ['sometimes', 'string', Rule::in(['qr', 'meta', 'none'])],
-            'billing_model' => ['sometimes', 'string', Rule::in(['flat_quota', 'per_message', 'unlimited'])],
+            'billing_model' => ['sometimes', 'string', Rule::in(['flat_quota', 'per_message', 'unlimited', 'wallet'])],
             'rate_per_message' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'total_allocated_messages' => ['sometimes', 'nullable', 'integer', 'min:1'],
             // Phase 8 Task 2 — 0 = the plan includes no credits.

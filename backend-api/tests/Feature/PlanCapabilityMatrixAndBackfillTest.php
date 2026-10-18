@@ -33,7 +33,7 @@ class PlanCapabilityMatrixAndBackfillTest extends TestCase
 
     /** The approved matrix. `include` only — `exclude` and `manual` are absent by definition. */
     private const CONFIRMED_MATRIX = [
-        'starter' => ['external_api', 'social', 'whatsapp_groups', 'whatsapp_send'],
+        'starter' => ['external_api', 'whatsapp_send'], // social out since 2026-10-17, native groups an add-on since 2026-10-18
         'growth' => ['ai', 'crm', 'email', 'external_api', 'journey_automation', 'payments', 'social', 'whatsapp_groups', 'whatsapp_send'],
         'business' => ['ads', 'ai', 'commerce', 'crm', 'custom_code', 'email', 'external_api', 'journey_automation', 'payments', 'social', 'whatsapp_send'],
     ];
@@ -47,7 +47,7 @@ class PlanCapabilityMatrixAndBackfillTest extends TestCase
 
     /** Cells marked `exclude` — not bundled and not expected to be. */
     private const EXCLUDED_CELLS = [
-        'starter' => ['crm', 'journey_automation', 'ads', 'commerce', 'custom_code'],
+        'starter' => ['crm', 'journey_automation', 'ads', 'commerce', 'custom_code', 'social'],
         'growth' => ['ads', 'commerce', 'custom_code'],
         'business' => ['whatsapp_groups'],
     ];

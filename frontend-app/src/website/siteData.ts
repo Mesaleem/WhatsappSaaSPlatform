@@ -93,7 +93,7 @@ export function prefetchSiteData(): void {
 }
 
 /** Paths that show website content (the signup screen uses it too). */
-export const WEBSITE_PATHS = ['/', '/home', '/features', '/pricing', '/about', '/contact', '/privacy', '/terms', '/data-deletion', '/signup'];
+export const WEBSITE_PATHS = ['/', '/home', '/features', '/pricing', '/about', '/contact', '/privacy', '/terms', '/data-deletion', '/signup', '/support/track'];
 
 /** Tests only. */
 export function resetSiteDataForTests(): void {

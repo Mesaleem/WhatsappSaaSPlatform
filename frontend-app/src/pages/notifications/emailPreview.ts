@@ -32,7 +32,7 @@ export const SAMPLE_VALUES: Record<string, string> = {
   signup_time: '14 Oct 2026, 10:30 AM IST',
   ip_address: '203.0.113.10',
   device: 'Chrome on Windows',
-  trial_days: '7',
+  trial_days: '14',
   trial_messages: '50',
   added_by: 'Rahul Sharma',
   plan_name: 'Growth',
@@ -62,6 +62,13 @@ export const SAMPLE_VALUES: Record<string, string> = {
   created_by: 'Rahul Sharma (Agent)',
   client_name: 'Acme Traders',
   paid_via: 'Razorpay',
+  // Customer support (2026-10-18)
+  ticket_code: 'WH-7K3M9Q',
+  ticket_subject: 'Messages are not being delivered',
+  ticket_category: 'WhatsApp connection or sending',
+  ticket_status: 'In progress',
+  ticket_message: 'Since this morning my messages show a clock and are not delivered.',
+  track_url: 'https://app.example.com/support/track?code=WH-7K3M9Q',
 };
 
 export function renderPreview(html: string, vars: Record<string, string> = SAMPLE_VALUES): string {

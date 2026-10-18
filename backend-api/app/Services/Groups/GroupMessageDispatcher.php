@@ -205,7 +205,7 @@ class GroupMessageDispatcher
             // is still held until THIS transaction commits -- the
             // reservation and recordGroupDispatchQueued() below remain a
             // single atomic unit exactly as before.
-            if (! app(MessageQuotaService::class)->reserve($subscription, $recipientCount)) {
+            if (! app(MessageQuotaService::class)->reserve($subscription, $recipientCount, \App\Services\Billing\MessageWalletService::categoryFor($template->category))) {
                 // Read back inside the same transaction so the number the
                 // caller is told is the one the refusal was based on.
                 // reserve() wrote nothing, so this is the pre-attempt
@@ -247,6 +247,7 @@ class GroupMessageDispatcher
                 $preview,
                 $source,
                 $apiKeyId,
+                walletCategory: \App\Services\Billing\MessageWalletService::categoryFor($template->category),
             );
 
             if ($members !== null) {

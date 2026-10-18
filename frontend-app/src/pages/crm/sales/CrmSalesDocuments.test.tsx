@@ -47,7 +47,7 @@ vi.mock('../../../services/crmDocumentsService', () => ({
 }));
 const perms = { payments: true };
 vi.mock('../../../core/context/AuthContext', () => ({
-  useAuth: () => ({ isSuperAdmin: () => false, isReadOnly: () => false, user: { id: 1 }, hasPermission: (p: string) => p !== 'manage-crm-payments' || perms.payments }),
+  useAuth: () => ({ isSuperAdmin: () => false, isReadOnly: () => false, user: { id: 1, account: { current_subscription: { engine_type: 'qr' } } }, hasPermission: (p: string) => p !== 'manage-crm-payments' || perms.payments }),
 }));
 vi.mock('../../../core/context/TenantContext', () => ({ useTenant: () => ({ selectedAccountId: null }) }));
 vi.mock('../../../utils/loadRazorpayScript', () => ({ loadRazorpayScript: vi.fn() }));

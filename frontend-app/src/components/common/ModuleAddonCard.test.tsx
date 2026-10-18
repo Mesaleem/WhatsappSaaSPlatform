@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import ModuleAddonCard from './ModuleAddonCard';
 import moduleAddonService, { type ModuleAddonOffer, type ModuleAddonRow } from '../../services/moduleAddonService';
 
-vi.mock('../../services/moduleAddonService', () => ({ default: { list: vi.fn(), request: vi.fn() } }));
+vi.mock('../../services/moduleAddonService', () => ({ default: { list: vi.fn(), request: vi.fn(), update: vi.fn(), cancel: vi.fn() } }));
+vi.mock('../../core/context/AuthContext', () => ({ useAuth: () => ({ isSuperAdmin: () => false, hasRole: () => false }) }));
 
 const native: ModuleAddonOffer = {
   module: 'whatsapp_groups', label: 'Native WhatsApp Groups', price: 99, term_months: 1, units_included: 1, is_active: true, is_free: false,
@@ -66,5 +67,27 @@ describe('ModuleAddonCard', () => {
     expect(screen.getByText(/Your current term includes/).textContent).toContain('5 native groups');
     expect((screen.getByRole('spinbutton') as HTMLInputElement).value).toBe('6');
     expect(screen.getByRole('button', { name: 'Request upgrade' })).toBeTruthy();
+  });
+
+  it('lets the client change or cancel an open request until it is paid', async () => {
+    const open: ModuleAddonRow = {
+      id: 9, module: 'whatsapp_groups', label: 'Native WhatsApp Groups', status: 'requested', reason: null, invoice_id: null,
+      total_amount: null, units: 1, term_starts_at: null, term_ends_at: null, created_at: '2026-10-16T10:00:00Z',
+    };
+    list([native], [open]);
+    (moduleAddonService.update as Mock).mockResolvedValue({ message: 'Request updated. It waits for approval.' });
+    (moduleAddonService.cancel as Mock).mockResolvedValue({ message: 'Request cancelled.' });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    renderCard();
+
+    const qty = await screen.findByRole('spinbutton');
+    await user.clear(qty);
+    await user.type(qty, '7');
+    await user.click(screen.getByRole('button', { name: 'Update request' }));
+    expect(moduleAddonService.update).toHaveBeenCalledWith(9, 7, { admin: false, accountId: undefined });
+
+    await user.click(screen.getByRole('button', { name: 'Cancel request' }));
+    expect(moduleAddonService.cancel).toHaveBeenCalledWith(9, { admin: false, accountId: undefined });
   });
 });

@@ -57,6 +57,13 @@ class DirectMessageDispatcher
             return ['status' => 'quota_exhausted', 'message' => $account->quotaExhaustedMessage()];
         }
 
+        // 2026-10-17 -- Meta plans: a free-text message is a service message on the message wallet.
+        if (! app(\App\Services\Messaging\MessageQuotaService::class)->walletCovers($account->currentSubscription, 1, 'service')) {
+            MessageDispatchLog::record($accountId, $source, $recipientPhone, success: false, errorReason: 'Message wallet balance too low.', apiKeyId: $apiKeyId, referenceType: $messageType);
+
+            return ['status' => 'quota_exhausted', 'message' => $account->quotaExhaustedMessage()];
+        }
+
         if (PaymentAlertDispatcher::isWhatsAppDisconnected($account, $senderNumberId)) {
             MessageDispatchLog::record($accountId, $source, $recipientPhone, success: false, errorReason: 'WhatsApp account is disconnected.', apiKeyId: $apiKeyId, referenceType: $messageType);
 

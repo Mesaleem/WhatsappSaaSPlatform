@@ -44,7 +44,8 @@ class ModuleAddonController extends Controller
 
         return response()->json([
             'data' => $rows->map(fn (ModuleAddonRequest $r) => $this->present($r))->values(),
-            'offers' => $this->service->offers()->map(fn (ModuleAddonOffer $o) => $this->presentOffer($o))->values(),
+            // Only what this client's plan can use (group add-ons need a QR number, 2026-10-18).
+            'offers' => $this->service->offersFor($account)->map(fn (ModuleAddonOffer $o) => $this->presentOffer($o))->values(),
             'gateway_ready' => $this->gatewayReady(),
         ]);
     }
@@ -132,6 +133,42 @@ class ModuleAddonController extends Controller
         }
 
         return response()->json(['message' => 'Request rejected.', 'data' => $this->present($row)]);
+    }
+
+    /**
+     * POST /api/module-addons/{id}/cancel (client, its own account) and
+     * POST /api/admin/module-addons/{id}/cancel (Super Admin, agent) — withdraws an unpaid request.
+     */
+    public function cancel(Request $request, int $id): JsonResponse
+    {
+        try {
+            $row = $this->service->cancel($this->findOwnedOrAdmin($request, $id), $request->user());
+        } catch (WhatsAppNumberException $e) {
+            return $this->error($e);
+        }
+
+        return response()->json(['message' => 'Request cancelled.', 'data' => $this->present($row)]);
+    }
+
+    /**
+     * PATCH /api/module-addons/{id} (client) and PATCH /api/admin/module-addons/{id} (Super Admin,
+     * agent) — changes the units of an unpaid request. Body: { units }.
+     */
+    public function update(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate(['units' => ['required', 'integer', 'min:1', 'max:100000']]);
+
+        try {
+            $row = $this->service->updateUnits($this->findOwnedOrAdmin($request, $id), $request->user(), (int) $data['units']);
+        } catch (WhatsAppNumberException $e) {
+            return $this->error($e);
+        }
+
+        $message = $row->status === ModuleAddonRequest::REQUESTED
+            ? 'Request updated. It waits for approval.'
+            : 'Request updated. A new invoice was issued at the new price.';
+
+        return response()->json(['message' => $message, 'data' => $this->present($row)]);
     }
 
     /** POST /api/admin/module-addons/{id}/record-payment — same details as the WhatsApp add-on payments. */
@@ -326,6 +363,24 @@ class ModuleAddonController extends Controller
             'is_active' => (bool) $o->is_active,
             'is_free' => (bool) $o->is_free,
         ];
+    }
+
+    /**
+     * The request for a cancel/edit. On the client routes it must belong to the account the caller
+     * is scoped to (never another one); the admin routes are checked by the service (role, agent).
+     */
+    private function findOwnedOrAdmin(Request $request, int $id): ModuleAddonRequest
+    {
+        $row = $this->findRequest($id);
+
+        if (! $request->is('api/admin/*')) {
+            $account = $this->requireAccount($request, 'Select a client account first (pass ?account_id=).');
+            if ((int) $row->account_id !== (int) $account->id) {
+                throw new WhatsAppNumberException('Request not found.', 'not_found', 404);
+            }
+        }
+
+        return $row;
     }
 
     private function findRequest(int $id): ModuleAddonRequest

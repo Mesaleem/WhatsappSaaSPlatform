@@ -95,12 +95,39 @@ export default function ModuleAddonQueueCard({ onChanged }: { onChanged?: () => 
                 </>
               )}
               {row.status === 'invoiced' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPaying(row)}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                  >
+                    Record payment
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === row.id}
+                    onClick={() => {
+                      if (!window.confirm('Cancel this add-on request? Its unpaid invoice is cancelled too.')) return;
+                      void run(row.id, () => moduleAddonService.cancel(row.id, { admin: true }), 'Could not cancel this request.');
+                    }}
+                    className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
+                </>
+              )}
+              {row.units !== null && row.units !== undefined && (
                 <button
                   type="button"
-                  onClick={() => setPaying(row)}
-                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                  disabled={busyId === row.id}
+                  onClick={() => {
+                    const next = Number.parseInt(window.prompt('How many groups should this request be for?', String(row.units)) ?? '', 10);
+                    if (!Number.isFinite(next) || next < 1 || next === row.units) return;
+                    void run(row.id, () => moduleAddonService.update(row.id, next, { admin: true }), 'Could not change this request.');
+                  }}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                 >
-                  Record payment
+                  Edit
                 </button>
               )}
             </div>

@@ -84,7 +84,8 @@ class PlanRestructureTest extends TestCase
 
         $this->assertFalse((bool) Plan::where('slug', 'growth')->value('is_active'));
         $this->assertFalse((bool) Plan::where('slug', 'business')->value('is_active'));
-        $this->assertSame(2, Plan::where('slug', 'starter')->value('max_users'));
+        // 1 since 2026-10-17 (StarterPlanTrimTest); this migration only fills a missing limit.
+        $this->assertSame(1, Plan::where('slug', 'starter')->value('max_users'));
 
         $crm = Plan::with('capabilities')->where('slug', 'crm')->sole();
         $this->assertSame(['none', 899.0, ['crm'], 3], [$crm->engine_type, (float) $crm->price, $crm->capabilities->pluck('slug')->all(), $crm->max_users]);
@@ -138,7 +139,9 @@ class PlanRestructureTest extends TestCase
         $client = $this->clientOn('meta_pro');
         $sub = $client->currentSubscription;
 
-        $this->assertSame([5, 30, 10, 20, 4000, 0], [$sub->max_users, $sub->max_meta_templates, $sub->max_flows, $sub->max_broadcasts_per_month, $sub->marketing_message_limit, $sub->used_marketing_messages]);
+        // No marketing cap since 2026-10-17 (wallet).
+        // Templates and marketing are unlimited on the Meta plans since 2026-10-17/18 (wallet).
+        $this->assertSame([5, null, 10, 20, null, 0], [$sub->max_users, $sub->max_meta_templates, $sub->max_flows, $sub->max_broadcasts_per_month, $sub->marketing_message_limit, $sub->used_marketing_messages]);
 
         // A later plan replaces the limits (not stacked) — the plan row's change after ordering does not leak in.
         $invoice = new Invoice(['account_id' => $client->id, 'invoice_number' => 'INV-x', 'plan_key' => 'meta_growth', 'plan_label' => 'Meta Growth', 'amount' => 1, 'tax_amount' => 0, 'total_amount' => 1, 'currency' => 'INR', 'payment_gateway' => 'manual', 'status' => 'pending']);
@@ -147,7 +150,7 @@ class PlanRestructureTest extends TestCase
         app(InvoiceCreditService::class)->markPaidAndCreditQuota($invoice->id, 'pay_y');
 
         // Meta Growth: 10 broadcasts a month (owner, 2026-10-14 QA fixes).
-        $this->assertSame([3, 10, 3, 10, 2500], [$client->fresh()->currentSubscription->max_users, $client->fresh()->currentSubscription->max_meta_templates, $client->fresh()->currentSubscription->max_flows, $client->fresh()->currentSubscription->max_broadcasts_per_month, $client->fresh()->currentSubscription->marketing_message_limit]);
+        $this->assertSame([3, null, 3, 10, null], [$client->fresh()->currentSubscription->max_users, $client->fresh()->currentSubscription->max_meta_templates, $client->fresh()->currentSubscription->max_flows, $client->fresh()->currentSubscription->max_broadcasts_per_month, $client->fresh()->currentSubscription->marketing_message_limit]);
     }
 
     public function test_the_menu_follows_the_plan_and_a_module_outside_it_is_a_plan_refusal(): void
@@ -158,7 +161,8 @@ class PlanRestructureTest extends TestCase
         $modules = $crm->effectiveModules();
         $this->assertContains('lead_crm', $modules);
         $this->assertNotContains('send_alert', $modules);
-        $this->assertNotContains('whatsapp_setup', $modules);
+        // Since 2026-10-17 the CRM plan connects a QR number to send from the CRM (CrmPlanWhatsAppTest).
+        $this->assertContains('whatsapp_setup', $modules);
         $this->assertNotContains('meta_ads', $modules);
 
         $user = $this->admin($crm);
@@ -166,8 +170,8 @@ class PlanRestructureTest extends TestCase
             ->assertJsonPath('user.account.modules_from_plan', true)
             ->assertJsonPath('user.account.user_limit', 3);
 
-        // WhatsApp setup is not in a CRM-only plan: refused as "not in your plan", not "disabled by the Super Admin".
-        $this->actingAs($user)->getJson('/api/whatsapp/status')
+        // The general sending tools are not in the CRM plan: refused as "not in your plan", not "disabled by the Super Admin".
+        $this->actingAs($user)->getJson('/api/whatsapp/inbox/threads')
             ->assertForbidden()->assertJsonPath('error_code', 'CAPABILITY_NOT_ENTITLED');
     }
 
@@ -282,11 +286,12 @@ class PlanRestructureTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors(['max_users', 'max_flows', 'account_id']);
     }
 
-    public function test_the_crm_plan_grants_crm_without_a_whatsapp_engine(): void
+    public function test_the_crm_plan_grants_crm_on_the_qr_engine(): void
     {
         $client = $this->clientOn('crm');
 
-        $this->assertSame('none', $client->currentSubscription->engine_type);
+        // The QR engine since 2026-10-17: WhatsApp to send from the CRM (CrmPlanWhatsAppTest).
+        $this->assertSame('qr', $client->currentSubscription->engine_type);
         $this->assertTrue(DB::table('account_entitlements')->where('account_id', $client->id)->whereNull('revoked_at')
             ->where('capability_id', DB::table('capabilities')->where('slug', 'crm')->value('id'))->exists());
     }

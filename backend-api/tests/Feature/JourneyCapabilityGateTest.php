@@ -251,9 +251,11 @@ class JourneyCapabilityGateTest extends TestCase
             foreach ($this->routes($flow, $session) as $name => [$method, $uri, $body]) {
                 $this->actingAs($admin)->json($method, $uri, $body)
                     ->assertStatus(403)
+                    // Since 2026-10-17 the chatbot module itself comes with journey_automation, so the
+                    // module guard answers first -- the same plan refusal (error code), its own wording.
                     ->assertExactJson([
                         'success' => false,
-                        'message' => 'Your current plan does not include this feature. Please upgrade your subscription to unlock it.',
+                        'message' => 'Your plan does not include this feature. Upgrade your plan to use it.',
                         'error_code' => 'CAPABILITY_NOT_ENTITLED',
                     ]);
             }

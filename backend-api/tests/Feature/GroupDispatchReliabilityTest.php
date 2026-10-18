@@ -734,6 +734,12 @@ class GroupDispatchReliabilityTest extends TestCase
     public function test_a_native_batch_is_never_sent_twice_and_settles_from_its_row(string $path): void
     {
         $account = $this->qrAccount();
+        // Native WhatsApp groups are a paid add-on on Starter since 2026-10-18: this account bought it.
+        \App\Models\AccountEntitlement::create([
+            'account_id' => $account->id,
+            'capability_id' => \App\Models\Capability::where('slug', 'whatsapp_groups')->value('id'),
+            'source' => \App\Services\Billing\ModuleAddonService::ADDON_SOURCE,
+        ]);
         $group = ContactGroup::create([
             'account_id' => $account->id, 'name' => 'Native', 'group_type' => ContactGroup::GROUP_TYPE_NATIVE,
             'wa_group_jid' => '120363000000000000@g.us', 'sync_status' => ContactGroup::SYNC_STATUS_SYNCED,

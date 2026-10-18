@@ -76,7 +76,7 @@ class QaSecurityAndBillingFixesTest extends TestCase
 
     public function test_a_client_admin_cannot_make_a_team_member_an_agent(): void
     {
-        $account = $this->clientOn('starter');
+        $account = $this->clientOn('crm'); // a team plan (Starter is single-user since 2026-10-17)
         $owner = $this->member($account, 'admin');
         $user = $this->member($account, 'user');
 
@@ -121,7 +121,7 @@ class QaSecurityAndBillingFixesTest extends TestCase
 
     public function test_deactivating_a_member_ends_its_open_sessions(): void
     {
-        $account = $this->clientOn('starter');
+        $account = $this->clientOn('crm'); // a team plan (Starter is single-user since 2026-10-17)
         $owner = $this->member($account, 'admin');
         $user = $this->member($account, 'user');
         $token = $user->createToken('t')->plainTextToken;
@@ -208,7 +208,7 @@ class QaSecurityAndBillingFixesTest extends TestCase
 
     public function test_a_quota_top_up_is_credited_only_when_paid_and_never_blocks_a_plan(): void
     {
-        $account = $this->clientOn('meta_growth'); // flat quota 5,000
+        $account = $this->clientOn('growth'); // flat quota 2,500 (Meta plans use the wallet since 2026-10-17)
         $owner = $this->member($account, 'admin');
         $superAdmin = User::factory()->create(['account_id' => null, 'is_active' => true]);
         $superAdmin->assignRole('super_admin');
@@ -218,7 +218,7 @@ class QaSecurityAndBillingFixesTest extends TestCase
 
         $this->app['auth']->forgetGuards();
         $this->actingAs($superAdmin)->postJson("/api/admin/quota-requests/{$request->id}/approve")->assertOk();
-        $this->assertSame(5000, (int) $account->fresh()->currentSubscription->total_allocated_messages);
+        $this->assertSame(2500, (int) $account->fresh()->currentSubscription->total_allocated_messages);
 
         $invoice = Invoice::query()->whereKey($request->fresh()->invoice_id)->firstOrFail();
         $this->assertNull(app(PlanChangePolicy::class)->state($account->fresh())['pending']);
@@ -228,7 +228,7 @@ class QaSecurityAndBillingFixesTest extends TestCase
 
         $this->assertTrue(app(InvoiceCreditService::class)->markPaidAndCreditQuota($invoice->id, 'pay_topup'));
         $this->assertSame('paid', $invoice->fresh()->status);
-        $this->assertSame(6000, (int) $account->fresh()->currentSubscription->total_allocated_messages);
+        $this->assertSame(3500, (int) $account->fresh()->currentSubscription->total_allocated_messages);
     }
 
     // ---------------------------------------------------------------- B1 / B2: login
@@ -268,11 +268,11 @@ class QaSecurityAndBillingFixesTest extends TestCase
         $account = $this->clientOn('starter');
         $account->currentSubscription->forceFill(['used_messages' => 20000, 'expires_at' => now()->subDay(), 'starts_at' => now()->subDays(31)])->save();
 
-        $this->pay($account->fresh(), 'meta_growth');
+        $this->pay($account->fresh(), 'growth'); // a capped plan (Meta plans use the wallet since 2026-10-17)
 
         $sub = $account->fresh()->currentSubscription;
         $this->assertSame(0, (int) $sub->used_messages);
-        $this->assertSame(5000, (int) $sub->total_allocated_messages);
+        $this->assertSame(2500, (int) $sub->total_allocated_messages);
         $this->assertTrue($sub->starts_at->isToday());
         $this->assertSame('active', $sub->refreshStatus());
     }
@@ -301,7 +301,7 @@ class QaSecurityAndBillingFixesTest extends TestCase
         $this->assertContains('send_alert', $modules);
         $this->assertNotContains('lead_crm', $modules);
         $this->assertNotContains('meta_ads', $modules);
-        $this->assertSame(2, $account->userLimit());
+        $this->assertSame(1, $account->userLimit()); // = Starter, single user since 2026-10-17
 
         // Buying Starter from the trial is an upgrade.
         $decision = app(PlanChangePolicy::class)->decide($account, Plan::where('slug', 'starter')->firstOrFail());

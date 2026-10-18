@@ -39,7 +39,11 @@ class AuthController extends Controller
         $credentials = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
+            // 2026-10-18: this browser's own id (kept in its storage), so logging in again from the
+            // same browser replaces its old session instead of counting as one more device.
+            'device_id' => ['nullable', 'string', 'regex:/^[A-Za-z0-9-]{8,64}$/'],
         ]);
+        $deviceId = $credentials['device_id'] ?? null;
 
         $user = User::where('email', $credentials['email'])->first();
 
@@ -109,6 +113,13 @@ class AuthController extends Controller
         // and the user is emailed, since a login beyond the limit can mean
         // someone else has the password.
         $signedOutOthers = false;
+
+        // The same browser logging in again (its old session lost or still open in another tab):
+        // that browser's previous session is replaced -- it is the same device, never a new one.
+        if ($deviceId !== null) {
+            $user->tokens()->where('name', self::tokenName($deviceId))->delete();
+        }
+
         $maxDevices = (int) config('security.account.max_devices');
         if ($maxDevices > 0) {
             $sessions = $this->liveSessions($user);
@@ -133,7 +144,7 @@ class AuthController extends Controller
             ? ['*']
             : $user->getAllPermissions()->pluck('name')->all();
 
-        $token = $user->createToken('api-token', $abilities)->plainTextToken;
+        $token = $user->createToken(self::tokenName($deviceId), $abilities)->plainTextToken;
 
         if ($signedOutOthers) {
             $this->sendLoginAlert($request, $user);
@@ -168,13 +179,21 @@ class AuthController extends Controller
         ], [], $user->account_id, $user->name);
     }
 
+    /** The login token's name: one per browser (device id), so a browser's re-login replaces its own session. */
+    private static function tokenName(?string $deviceId): string
+    {
+        return $deviceId === null ? 'api-token' : 'api-token|'.$deviceId;
+    }
+
     /** The user's app login tokens that are still valid (Sanctum expiration honoured). */
     private function liveSessions(User $user)
     {
         $minutes = config('sanctum.expiration');
 
+        // One session per device: 'api-token|<device id>', or a plain 'api-token' from an older
+        // client that sent no device id (each such session counts as its own device).
         return $user->tokens()
-            ->where('name', 'api-token')
+            ->where(fn ($q) => $q->where('name', 'api-token')->orWhere('name', 'like', 'api-token|%'))
             ->when($minutes, fn ($q) => $q->where('created_at', '>', now()->subMinutes((int) $minutes)))
             ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()));
     }
@@ -294,7 +313,7 @@ class AuthController extends Controller
             return response()->json(['message' => $error, 'errors' => ['email_code' => [$error]]], 422);
         }
 
-        $trialDays = max(1, (int) PublicSiteController::brand('trial_days', 7));
+        $trialDays = max(1, (int) PublicSiteController::brand('trial_days', 14));
         $trialMessages = max(0, (int) PublicSiteController::brand('trial_messages', 50));
 
         $user = DB::transaction(function () use ($data, $trialDays, $trialMessages) {
@@ -618,6 +637,10 @@ class AuthController extends Controller
             $user->account->setAttribute('subscription_active', $user->account->hasActiveSubscription());
             // Account override, else the plan's team-user limit (null = unlimited).
             $user->account->setAttribute('user_limit', $user->account->userLimit());
+            // Meta plans (2026-10-17): the message wallet balance, for the header.
+            if (\App\Services\Billing\MessageWalletService::appliesTo($user->account->currentSubscription)) {
+                $user->account->setAttribute('message_wallet_balance', app(\App\Services\Billing\MessageWalletService::class)->walletFor($user->account)->balance_milli / 1000);
+            }
         }
 
         return [

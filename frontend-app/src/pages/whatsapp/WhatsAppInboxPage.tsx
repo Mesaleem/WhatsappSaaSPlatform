@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, Inbox, Loader2, MessageCircle, Send } from 'lucide-react';
+import { AlertCircle, Clock, Inbox, Loader2, MessageCircle, RotateCw, Send, X } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useTenant } from '../../core/context/TenantContext';
 import { SelectClientNotice } from '../../components/common/ActionGate';
@@ -36,6 +36,16 @@ function displayName(t: WaThread): string {
   return t.contact_name ? `${t.contact_name}` : `+${t.contact_phone}`;
 }
 
+/** A reply typed here that the server has not confirmed yet. */
+interface PendingReply {
+  key: number;
+  threadId: number;
+  text: string;
+  status: 'sending' | 'failed';
+  error: string | null;
+  createdAt: string;
+}
+
 export default function WhatsAppInboxPage() {
   const { isSuperAdmin, isReadOnly } = useAuth();
   const { selectedAccountId } = useTenant();
@@ -56,8 +66,10 @@ export default function WhatsAppInboxPage() {
   const [messagesError, setMessagesError] = useState<string | null>(null);
 
   const [draft, setDraft] = useState('');
-  const [isSending, setIsSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
+  // Replies shown at once while the server sends them (it can take 20+ s on the QR engine).
+  // A failed one stays with its reason and a Retry button instead of blocking the box.
+  const [pending, setPending] = useState<PendingReply[]>([]);
+  const pendingSeq = useRef(0);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const loadThreads = useCallback(
@@ -124,22 +136,35 @@ export default function WhatsAppInboxPage() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ block: 'end' });
-  }, [messages.length]);
+  }, [messages.length, pending.length]);
 
-  const handleSend = () => {
-    if (selectedId === null || !draft.trim()) return;
-    setIsSending(true);
-    setSendError(null);
+  const sendPending = (item: PendingReply) => {
+    setPending((list) => list.map((p) => (p.key === item.key ? { ...p, status: 'sending', error: null } : p)));
     whatsappInboxService
-      .reply(selectedId, draft.trim())
+      .reply(item.threadId, item.text)
       .then(() => {
-        setDraft('');
-        loadMessages(selectedId, true);
+        setPending((list) => list.filter((p) => p.key !== item.key));
+        loadMessages(item.threadId, true);
         loadThreads(true);
       })
-      .catch((err: unknown) => setSendError(extractErrorMessage(err, 'The reply could not be sent.')))
-      .finally(() => setIsSending(false));
+      .catch((err: unknown) =>
+        setPending((list) =>
+          list.map((p) => (p.key === item.key ? { ...p, status: 'failed', error: extractErrorMessage(err, 'The reply could not be sent.') } : p)),
+        ),
+      );
   };
+
+  const handleSend = () => {
+    const text = draft.trim();
+    if (selectedId === null || !text) return;
+    pendingSeq.current += 1;
+    const item: PendingReply = { key: pendingSeq.current, threadId: selectedId, text, status: 'sending', error: null, createdAt: new Date().toISOString() };
+    setPending((list) => [...list, item]);
+    setDraft('');
+    sendPending(item);
+  };
+
+  const threadPending = pending.filter((p) => p.threadId === selectedId);
 
   const canReply = thread?.can_reply_freely !== false;
 
@@ -252,6 +277,43 @@ export default function WhatsAppInboxPage() {
                         </div>
                       ))
                     )}
+                    {threadPending.map((p) => (
+                      <div key={`pending-${p.key}`} className="flex flex-col items-end" data-testid="wa-pending">
+                        <div
+                          className={`max-w-[75%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
+                            p.status === 'failed' ? 'border border-red-200 bg-red-50 text-red-900' : 'bg-emerald-600/80 text-white'
+                          }`}
+                        >
+                          {p.text}
+                          <p className={`mt-1 flex items-center gap-1 text-[10px] ${p.status === 'failed' ? 'text-red-600' : 'text-white/75'}`}>
+                            {p.status === 'sending' ? (
+                              <>
+                                <Clock className="h-3 w-3" /> Sending…
+                              </>
+                            ) : (
+                              <>
+                                <AlertCircle className="h-3 w-3" /> Failed
+                              </>
+                            )}
+                          </p>
+                        </div>
+                        {p.status === 'failed' && (
+                          <div className="mt-1 flex max-w-[75%] flex-wrap items-center justify-end gap-2 text-[11px]">
+                            {p.error && <span className="text-red-600">{p.error}</span>}
+                            <button type="button" onClick={() => sendPending(p)} className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline">
+                              <RotateCw className="h-3 w-3" /> Retry
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPending((list) => list.filter((x) => x.key !== p.key))}
+                              className="inline-flex items-center gap-1 text-slate-500 hover:underline"
+                            >
+                              <X className="h-3 w-3" /> Remove
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
                     <div ref={bottomRef} />
                   </div>
 
@@ -265,7 +327,6 @@ export default function WhatsAppInboxPage() {
                       </p>
                     ) : (
                       <>
-                        {sendError && <p className="mb-2 text-xs text-red-600">{sendError}</p>}
                         <div className="flex items-end gap-2">
                           <textarea
                             value={draft}
@@ -285,11 +346,11 @@ export default function WhatsAppInboxPage() {
                           <button
                             type="button"
                             onClick={handleSend}
-                            disabled={readOnly || isSending || !draft.trim()}
+                            disabled={readOnly || !draft.trim()}
                             className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
                             aria-label="Send reply"
                           >
-                            {isSending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                            <Send className="h-4 w-4" />
                           </button>
                         </div>
                       </>

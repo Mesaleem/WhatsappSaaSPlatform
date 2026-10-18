@@ -250,6 +250,10 @@ class MessageDispatchLog extends Model
         // ever confirms "media was attached" without the underlying
         // URL, though every current caller supplies both together.
         ?string $mediaUrl = null,
+        // 2026-10-17 -- the message wallet category (marketing / utility / authentication /
+        // service) when the caller knows it; else a template send takes its template's category
+        // and anything else is a service message (MessageWalletService).
+        ?string $walletCategory = null,
     ): self {
         $log = self::create([
             'account_id' => $accountId,
@@ -282,6 +286,9 @@ class MessageDispatchLog extends Model
         //    (they used to fire for payment alerts only — that job fires its own,
         //    richer event, so it is skipped here).
         if ($success) {
+            // Meta plans: count the sent message against the message wallet (free or charged).
+            app(\App\Services\Billing\MessageWalletService::class)->chargeLog($log, $walletCategory);
+
             app(\App\Services\WhatsApp\WhatsAppInbox::class)->recordOutbound(
                 $accountId, $recipientPhone, $messagePreview ?? ($templateName ? "[{$templateName}]" : null), $source, $gatewayMessageId, null, $hasMedia ? 'media' : 'text',
             );
@@ -350,8 +357,11 @@ class MessageDispatchLog extends Model
         // the one it explicitly left open for this pathway.
         bool $hasMedia = false,
         ?string $mediaUrl = null,
+        // 2026-10-17 -- what each delivered recipient is billed as on the message wallet.
+        ?string $walletCategory = null,
     ): self {
         return self::create([
+            'wallet_category' => $walletCategory,
             'account_id' => $accountId,
             'source' => $source,
             'api_key_id' => $apiKeyId,
@@ -422,7 +432,7 @@ class MessageDispatchLog extends Model
         bool $hasMedia = false,
         ?string $mediaUrl = null,
     ): self {
-        return self::createOrFirst(
+        $row = self::createOrFirst(
             [
                 'parent_dispatch_id' => $parent->getKey(),
                 'reference_type' => $referenceType,
@@ -451,6 +461,13 @@ class MessageDispatchLog extends Model
                 'gateway_message_id' => $success ? $gatewayMessageId : null,
             ],
         );
+
+        // Meta plans: each delivered recipient is one message on the wallet, billed as the batch.
+        if ($success && $row->wasRecentlyCreated) {
+            app(\App\Services\Billing\MessageWalletService::class)->chargeLog($row, $parent->wallet_category);
+        }
+
+        return $row;
     }
 
     /** The only non-terminal value this column ever holds — see recordGroupDispatchQueued(). */

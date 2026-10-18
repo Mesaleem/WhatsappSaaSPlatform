@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../core/context/AuthContext';
 import moduleAddonService, { type ModuleAddonOffer, type ModuleAddonRow, type ModuleAddonTier } from '../../services/moduleAddonService';
 
 const STATUS_TEXT: Record<ModuleAddonRow['status'], string> = {
@@ -8,6 +9,7 @@ const STATUS_TEXT: Record<ModuleAddonRow['status'], string> = {
   paid: 'Active',
   expired: 'Term ended',
   rejected: 'Not approved',
+  cancelled: 'Cancelled',
 };
 
 function formatDate(value: string | null | undefined): string {
@@ -51,6 +53,9 @@ export default function ModuleAddonCard({ module, accountId, enabled, unitLabel 
   const [units, setUnits] = useState('1');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const { isSuperAdmin, hasRole } = useAuth();
+  // A Super Admin or agent acting for a client cancels through the admin route.
+  const actsAsAdmin = isSuperAdmin() || hasRole('agent');
 
   const load = () =>
     moduleAddonService.list(accountId).then((res) => {
@@ -106,6 +111,38 @@ export default function ModuleAddonCard({ module, accountId, enabled, unitLabel 
     }
   };
 
+  const update = async () => {
+    if (!open) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await moduleAddonService.update(open.id, count, { admin: actsAsAdmin, accountId });
+      setMessage(res.message);
+      await load();
+    } catch (err) {
+      const data = (err as { response?: { data?: { message?: string } } })?.response?.data;
+      setMessage(data?.message ?? 'Could not change the request. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = async () => {
+    if (!open || !window.confirm('Cancel this add-on request? Its unpaid invoice is cancelled too.')) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await moduleAddonService.cancel(open.id, { admin: actsAsAdmin, accountId });
+      setMessage(res.message);
+      await load();
+    } catch (err) {
+      const data = (err as { response?: { data?: { message?: string } } })?.response?.data;
+      setMessage(data?.message ?? 'Could not cancel the request. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -128,7 +165,15 @@ export default function ModuleAddonCard({ module, accountId, enabled, unitLabel 
           )}
           {open && (
             <p className="mt-1 text-xs font-medium text-emerald-800">
-              Already requested on {formatDate(open.created_at)}. {open.status === 'requested' ? 'Waiting for approval.' : 'Approved, waiting for payment.'}
+              Already requested on {formatDate(open.created_at)}. {open.status === 'requested' ? 'Waiting for approval.' : 'Approved, waiting for payment.'}{' '}
+              <button
+                type="button"
+                onClick={() => void cancel()}
+                disabled={busy}
+                className="font-medium text-rose-700 underline hover:text-rose-800 disabled:opacity-50"
+              >
+                Cancel request
+              </button>
             </p>
           )}
           {!open && latest && (
@@ -156,7 +201,6 @@ export default function ModuleAddonCard({ module, accountId, enabled, unitLabel 
                 min={minUnits}
                 value={units}
                 onChange={(e) => setUnits(e.target.value)}
-                disabled={!!open}
                 className="ml-2 w-20 rounded-lg border border-slate-300 px-2 py-1 text-sm"
               />
             </label>
@@ -171,12 +215,12 @@ export default function ModuleAddonCard({ module, accountId, enabled, unitLabel 
             </p>
             <button
               type="button"
-              onClick={() => void request()}
-              disabled={busy || !!open || !tier}
-              title={open ? 'A request for this add-on is already open.' : 'Ask your Super Admin or agent for this add-on.'}
+              onClick={() => void (open ? update() : request())}
+              disabled={busy || !tier || (!!open && count === open.units)}
+              title={open ? 'Change how many your open request is for (until it is paid).' : 'Ask your Super Admin or agent for this add-on.'}
               className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
-              {open ? 'Requested' : upgrade ? 'Request upgrade' : 'Request add-on'}
+              {open ? 'Update request' : upgrade ? 'Request upgrade' : 'Request add-on'}
             </button>
           </div>
         ) : (

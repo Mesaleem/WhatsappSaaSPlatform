@@ -9,6 +9,7 @@ import { formatDate } from '../../../components/crm/crmFilters';
 import { useCrmContext, useCrmQuery, useCrmToast } from '../../../components/crm/crmHooks';
 import { fieldClass } from '../../../components/crm/sales/SalesUi';
 import { useAuth } from '../../../core/context/AuthContext';
+import { crmCanUseWhatsApp } from '../../../utils/crmWhatsApp';
 import { describeApiError } from '../../../utils/apiError';
 import { formatMoney } from '../../../types/crm';
 import type { CrmBusinessProfile, CrmGatewaySettings, CrmReminderSettings } from '../../../types/crmSales';
@@ -19,14 +20,14 @@ import type { CrmBusinessProfile, CrmGatewaySettings, CrmReminderSettings } from
  * approval queue. Secrets are write-only: never shown again, blank keeps the saved one.
  */
 export default function CrmSalesSettingsPage() {
-  const { hasPermission, user } = useAuth();
+  const { hasPermission, user, isSuperAdmin } = useAuth();
   const { needsClient, readOnly } = useCrmContext();
   const { toast, show } = useCrmToast();
   const canPay = hasPermission('manage-crm-payments');
   // Lead routing is an account-wide decision: for members who see every lead (QA fixes, 2026-10-14).
   const canRouteLeads = hasPermission('view-all-crm');
   // The CRM-only plan has no WhatsApp sending: reminders and documents go by email there.
-  const hasWhatsApp = user?.capabilities?.whatsapp_send !== false;
+  const hasWhatsApp = crmCanUseWhatsApp(user, isSuperAdmin());
 
   return (
     <div className="p-6">

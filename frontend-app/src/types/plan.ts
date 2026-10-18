@@ -16,7 +16,7 @@ import type { PlanLimits } from './account';
 /** 'none' = no WhatsApp engine (e.g. the CRM-only plan). */
 export type PlanEngineType = 'qr' | 'meta' | 'none';
 
-export type PlanBillingModel = 'flat_quota' | 'per_message' | 'unlimited';
+export type PlanBillingModel = 'flat_quota' | 'per_message' | 'unlimited' | 'wallet';
 
 export interface ManagedPlan {
   slug: string;

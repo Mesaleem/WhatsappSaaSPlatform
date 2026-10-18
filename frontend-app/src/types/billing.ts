@@ -34,6 +34,8 @@ export interface Plan {
   limits?: PlanLimits;
   /** A custom plan built for this client. */
   is_custom?: boolean;
+  /** General WhatsApp sending (whatsapp_send); false on the CRM plan, which sends only from the CRM (2026-10-18). */
+  sends_messages?: boolean;
   /** What the plan includes besides messages, e.g. "CRM", "Social media" (QA fixes, 2026-10-14). */
   features?: string[];
 }

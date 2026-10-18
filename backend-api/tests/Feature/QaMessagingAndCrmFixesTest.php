@@ -152,10 +152,14 @@ class QaMessagingAndCrmFixesTest extends TestCase
 
     // ---------------------------------------------------------------- CRM plan delivery
 
-    public function test_the_crm_plan_sends_reminders_by_email_not_whatsapp(): void
+    public function test_a_plan_without_a_whatsapp_engine_sends_reminders_by_email_not_whatsapp(): void
     {
+        // Since 2026-10-17 the CRM plan is on the QR engine and sends on WhatsApp (CrmPlanWhatsAppTest).
         $account = $this->clientOn('crm');
+        $this->assertTrue(\App\Services\Crm\Sales\CrmDeliveryService::canUseWhatsApp($account->id));
 
+        // A CRM term bought before that (engine 'none') still sends by email only.
+        $account->currentSubscription->forceFill(['engine_type' => 'none'])->save();
         $this->assertFalse(\App\Services\Crm\Sales\CrmDeliveryService::canUseWhatsApp($account->id));
         $this->assertTrue(\App\Services\Crm\Sales\CrmDeliveryService::canUseWhatsApp($this->clientOn('starter')->id));
     }

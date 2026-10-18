@@ -429,6 +429,13 @@ class ConsumeAfterQuotaMigrationTest extends TestCase
     // ==================================================================
     private function chatbotRule(Account $account): ChatbotRule
     {
+        // The chatbot comes with automation, not with the QR plan (Starter) these
+        // accounts are on (owner request 2026-10-17): grant it, as an add-on would.
+        \App\Models\AccountEntitlement::firstOrCreate(
+            ['account_id' => $account->id, 'capability_id' => \App\Models\Capability::where('slug', 'journey_automation')->value('id')],
+            ['source' => 'manual_grant', 'granted_by_account_id' => null],
+        );
+
         return ChatbotRule::create([
             'account_id' => $account->id,
             'name' => 'Greeting',

@@ -18,6 +18,8 @@ class AppServiceProvider extends ServiceProvider
         // Phase 12 Task 3 (redaction fix) — every log channel redacts before writing (see RedactingLogManager).
         $this->app->singleton('log', fn ($app) => new \App\Logging\RedactingLogManager($app));
         $this->app->scoped(\App\Support\Observability\WebhookTally::class);
+        // 2026-10-17 -- one instance per request / queue job: it remembers which accounts pay from the wallet.
+        $this->app->scoped(\App\Services\Billing\MessageWalletService::class);
         // Phase 12 Task 2 — host-name resolution for the outbound SSRF guard (a seam so tests never use real DNS).
         $this->app->bind(\App\Support\Security\HostResolver::class, \App\Support\Security\DnsHostResolver::class);
 

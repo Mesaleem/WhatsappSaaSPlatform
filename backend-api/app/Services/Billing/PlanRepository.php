@@ -123,6 +123,9 @@ class PlanRepository
             // Plan restructure (2026-10-15) — users / templates / flows / broadcasts / marketing caps (null = unlimited).
             'limits' => $plan->limits(),
             'is_custom' => $plan->isCustom(),
+            // 2026-10-18 -- general WhatsApp sending (whatsapp_send). The CRM plan has a QR engine but sends
+            // only from the CRM, so the engine alone does not say it (plan comparison).
+            'sends_messages' => $plan->capabilities()->where('slug', 'whatsapp_send')->exists(),
             // QA fixes (2026-10-14): what the plan includes besides messages, for the plan cards.
             'features' => $plan->capabilities()
                 ->whereNotIn('slug', ['whatsapp_send', 'api_installations'])

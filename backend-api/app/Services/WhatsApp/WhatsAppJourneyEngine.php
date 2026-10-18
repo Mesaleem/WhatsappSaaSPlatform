@@ -1147,7 +1147,9 @@ class WhatsAppJourneyEngine
     {
         $account = Account::findCached($accountId);
 
-        return $account && ! $account->hasModuleEnabled(JourneyRuntimeEntitlement::MODULE)
+        // Only a real switch-off is "module disabled". Since 2026-10-17 the chatbot module comes
+        // with journey_automation, so a plan without it reads 'not_in_plan' -- a capability refusal.
+        return $account && $account->moduleDenial(JourneyRuntimeEntitlement::MODULE) === 'disabled'
             ? ['category' => 'module_disabled', 'module' => JourneyRuntimeEntitlement::MODULE]
             : ['category' => 'capability_not_entitled', 'capability' => JourneyRuntimeEntitlement::CAPABILITY];
     }

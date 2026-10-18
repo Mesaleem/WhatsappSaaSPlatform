@@ -189,10 +189,9 @@ class Phase1FoundationSeeder extends Seeder
      * @var array<string, array<int, string>>
      */
     private const PLAN_CAPABILITIES = [
+        // Native WhatsApp groups are a paid add-on on Starter since 2026-10-18 (migration 2026_10_18_120000).
         'starter' => [
             'whatsapp_send',
-            'whatsapp_groups',
-            'social',
             'external_api',
         ],
         'growth' => [
@@ -227,7 +226,7 @@ class Phase1FoundationSeeder extends Seeder
         // QA fixes (2026-10-14, owner): AI is part of Meta Pro.
         'meta_pro' => ['whatsapp_send', 'journey_automation', 'crm', 'ads', 'social', 'external_api', 'ai'],
         // The hidden website-signup trial: Starter's features (see migration 2026_10_16_100200).
-        'trial' => ['whatsapp_send', 'whatsapp_groups', 'social', 'external_api'],
+        'trial' => ['whatsapp_send', 'external_api'], // = Starter (no social since 2026-10-17, native groups an add-on since 2026-10-18)
     ];
 
     /**
@@ -270,17 +269,17 @@ class Phase1FoundationSeeder extends Seeder
         'starter' => ['label' => 'Starter', 'price' => 599.00, 'duration_days' => 30, 'description' => '500 messages/month over the QR (Baileys) engine.', 'capability' => 'whatsapp_send', 'usage_limit' => 500, 'engine_type' => 'qr', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 500, 'included_credits' => 0,
             // QA fixes (2026-10-14): Starter's 2-user limit on a fresh install too (only the
             // 2026-10-15 migration set it, on installations that already had the plan).
-            'limits' => ['max_users' => 2]],
+            'limits' => ['max_users' => 1]],
         'growth' => ['label' => 'Growth', 'price' => 1999.00, 'duration_days' => 30, 'description' => '2,500 messages/month over the QR (Baileys) engine.', 'capability' => 'whatsapp_send', 'usage_limit' => 2500, 'engine_type' => 'qr', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 2500, 'included_credits' => 0],
         'business' => ['label' => 'Business', 'price' => 7999.00, 'duration_days' => 30, 'description' => '10,000 messages/month over the official Meta Cloud API.', 'capability' => 'whatsapp_send', 'usage_limit' => 10000, 'engine_type' => 'meta', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 10000, 'included_credits' => 0],
-        'crm' => ['label' => 'CRM', 'price' => 899.00, 'duration_days' => 30, 'description' => 'CRM only: leads, contacts, pipeline, deals, companies and tasks. No WhatsApp sending.', 'capability' => 'crm', 'usage_limit' => null, 'engine_type' => 'none', 'billing_model' => 'unlimited', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
+        'crm' => ['label' => 'CRM', 'price' => 999.00, 'duration_days' => 30, 'description' => 'CRM with WhatsApp: leads, contacts, pipeline, deals, companies and tasks; send quotations, invoices and receipts on WhatsApp (QR).', 'capability' => 'crm', 'usage_limit' => null, 'engine_type' => 'qr', 'billing_model' => 'unlimited', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
             'limits' => ['max_users' => 3, 'max_meta_templates' => 0, 'max_flows' => 0, 'max_broadcasts_per_month' => 0, 'marketing_message_limit' => 0]],
-        'meta_growth' => ['label' => 'Meta Growth', 'price' => 4999.00, 'duration_days' => 30, 'description' => '5,000 messages a month on the official Meta WhatsApp API (up to 2,500 marketing), journey builder, WhatsApp Flows and Meta templates.', 'capability' => 'whatsapp_send', 'usage_limit' => 5000, 'engine_type' => 'meta', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 5000, 'included_credits' => 0,
-            'limits' => ['max_users' => 3, 'max_meta_templates' => 10, 'max_flows' => 3, 'max_broadcasts_per_month' => 10, 'marketing_message_limit' => 2500]],
-        'meta_pro' => ['label' => 'Meta Pro', 'price' => 7999.00, 'duration_days' => 30, 'description' => '10,000 messages a month on the official Meta WhatsApp API (up to 4,000 marketing), CRM, Meta Ads, journey builder, WhatsApp Flows, templates and broadcasts.', 'capability' => 'whatsapp_send', 'usage_limit' => 10000, 'engine_type' => 'meta', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 10000, 'included_credits' => 0,
-            'limits' => ['max_users' => 5, 'max_meta_templates' => 30, 'max_flows' => 10, 'max_broadcasts_per_month' => 20, 'marketing_message_limit' => 4000]],
-        'trial' => ['label' => 'Free Trial', 'price' => 0.00, 'duration_days' => 7, 'description' => 'Website signup trial: Starter features, 50 messages, 7 days.', 'capability' => 'whatsapp_send', 'usage_limit' => 50, 'engine_type' => 'qr', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 50, 'included_credits' => 0,
-            'limits' => ['max_users' => 2], 'is_public' => false],
+        'meta_growth' => ['label' => 'Meta Growth', 'price' => 1999.00, 'duration_days' => 30, 'description' => 'Official Meta WhatsApp API. Pay per message from your wallet (first 1,000 service messages a month free), journey builder, WhatsApp Flows and Meta templates.', 'capability' => 'whatsapp_send', 'usage_limit' => null, 'engine_type' => 'meta', 'billing_model' => 'wallet', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
+            'limits' => ['max_users' => 3, 'max_meta_templates' => null, 'max_flows' => 3, 'max_broadcasts_per_month' => 10, 'marketing_message_limit' => null]],
+        'meta_pro' => ['label' => 'Meta Pro', 'price' => 2999.00, 'duration_days' => 30, 'description' => 'Official Meta WhatsApp API with CRM, Meta Ads and social. Pay per message from your wallet (first 1,000 service messages a month free).', 'capability' => 'whatsapp_send', 'usage_limit' => null, 'engine_type' => 'meta', 'billing_model' => 'wallet', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
+            'limits' => ['max_users' => 5, 'max_meta_templates' => null, 'max_flows' => 10, 'max_broadcasts_per_month' => 20, 'marketing_message_limit' => null]],
+        'trial' => ['label' => 'Free Trial', 'price' => 0.00, 'duration_days' => 14, 'description' => 'Website signup trial: Starter features, 50 messages, 14 days.', 'capability' => 'whatsapp_send', 'usage_limit' => 50, 'engine_type' => 'qr', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 50, 'included_credits' => 0,
+            'limits' => ['max_users' => 1], 'is_public' => false],
     ];
 
     public function run(): void

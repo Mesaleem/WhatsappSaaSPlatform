@@ -44,6 +44,8 @@ import {
   Zap,
   X,
   Globe,
+  Headset,
+  LifeBuoy,
 } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useTenant } from '../../core/context/TenantContext';
@@ -200,6 +202,8 @@ const NAV_ITEMS: NavItem[] = [
   // (via PERMISSIONS) and admin only.
   { label: 'Notifications', to: '/notifications', icon: Megaphone, tint: NAV_TINTS.chatbot, permission: 'manage-notifications', requiresModule: 'notifications' },
   { label: 'Manage Clients', to: '/admin/accounts', icon: Building2, tint: NAV_TINTS.accounts, superAdminOnly: true },
+  // Customer support (2026-10-18): complaints from the website chatbot and Help & Support.
+  { label: 'Support Tickets', to: '/admin/support', icon: Headset, tint: NAV_TINTS.accounts, superAdminOnly: true },
   { label: 'My Clients', to: '/admin/accounts', icon: Building2, tint: NAV_TINTS.accounts, agentOnly: true },
   { label: 'Team Users', to: '/users', icon: Users, tint: NAV_TINTS.team, permission: 'manage-team', requiresModule: 'team_management' },
   // [Bugfix, disclosed]: hiddenForSuperAdmin added -- requiresAccount's
@@ -347,6 +351,9 @@ const NAV_ITEMS: NavItem[] = [
   // stays in lockstep with the backend's own Super-Admin-or-owning-Agent
   // gate (QuotaRequestController) without a second flag to keep in sync.
   { label: 'Quota Top-Up Requests', to: '/admin/quota-requests', icon: Zap, tint: NAV_TINTS.billing, permission: 'manage-accounts' },
+  // Customer support (2026-10-18): every signed-in user can raise and follow complaints (no plan or
+  // permission needed -- a client whose plan lapsed most needs it). The Super Admin has the queue instead.
+  { label: 'Help & Support', to: '/support', icon: LifeBuoy, tint: NAV_TINTS.dashboard, hiddenForSuperAdmin: true },
 ];
 
 /**

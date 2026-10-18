@@ -20,6 +20,7 @@ const REQUEST_STATUS: Record<ModuleAddonStatus, { text: string; tone: string }> 
   paid: { text: 'Paid and active', tone: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
   expired: { text: 'Term ended', tone: 'bg-slate-100 text-slate-600 ring-slate-200' },
   rejected: { text: 'Not approved', tone: 'bg-red-50 text-red-700 ring-red-200' },
+  cancelled: { text: 'Cancelled', tone: 'bg-slate-100 text-slate-600 ring-slate-200' },
 };
 
 const INVOICE_STATUS: Record<string, { text: string; tone: string }> = {
@@ -135,6 +136,28 @@ export default function AddOnsPage() {
     load();
   }, [load]);
 
+  // Edit (units) or cancel a request that is not paid yet. Admin routes for a Super Admin or agent.
+  const [actingId, setActingId] = useState<number | null>(null);
+  const act = (id: number, call: () => Promise<{ message: string }>) => {
+    setActingId(id);
+    call()
+      .then(() => load())
+      .catch((err: unknown) => {
+        const data = (err as { response?: { data?: { message?: string } } })?.response?.data;
+        setError(data?.message ?? 'Could not change this request. Please try again.');
+      })
+      .finally(() => setActingId(null));
+  };
+  const editRequest = (row: AddonHistoryRequest) => {
+    const next = Number.parseInt(window.prompt('How many groups do you need?', String(row.units ?? 1)) ?? '', 10);
+    if (!Number.isFinite(next) || next < 1 || next === row.units) return;
+    act(row.id, () => moduleAddonService.update(row.id, next, { admin }));
+  };
+  const cancelRequest = (row: AddonHistoryRequest) => {
+    if (!window.confirm('Cancel this add-on request? Its unpaid invoice is cancelled too.')) return;
+    act(row.id, () => moduleAddonService.cancel(row.id, { admin }));
+  };
+
   const th = 'px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500';
   const td = 'px-4 py-3 align-top text-sm text-slate-700';
 
@@ -175,6 +198,7 @@ export default function AddOnsPage() {
                     <th className={th}>Paid on</th>
                     <th className={th}>Term</th>
                     <th className={th}>Invoice</th>
+                    <th className={th}>Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -201,6 +225,22 @@ export default function AddOnsPage() {
                             <p>{row.invoice_number}</p>
                             <p className="text-xs text-slate-500">{formatAmount(row.total_amount)}</p>
                           </>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className={td}>
+                        {row.status === 'requested' || row.status === 'invoiced' ? (
+                          <div className="flex gap-3 text-xs font-medium">
+                            {row.units !== null && (
+                              <button type="button" disabled={actingId === row.id} onClick={() => editRequest(row)} className="text-emerald-700 hover:underline disabled:opacity-50">
+                                Edit
+                              </button>
+                            )}
+                            <button type="button" disabled={actingId === row.id} onClick={() => cancelRequest(row)} className="text-rose-700 hover:underline disabled:opacity-50">
+                              Cancel
+                            </button>
+                          </div>
                         ) : (
                           '—'
                         )}

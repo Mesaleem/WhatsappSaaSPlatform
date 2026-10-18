@@ -471,6 +471,11 @@ class Account extends Model
     {
         $subscription = $this->currentSubscription;
 
+        // 2026-10-17 -- the Meta plans pay per message from the message wallet.
+        if (\App\Services\Billing\MessageWalletService::appliesTo($subscription) && $subscription->computeStatus() === 'active') {
+            return 'Your message wallet balance is too low to send this message. Recharge your wallet on the Billing page.';
+        }
+
         if (
             $subscription
             && $subscription->billing_model === 'per_message'
@@ -570,7 +575,10 @@ class Account extends Model
         // Plan restructure (2026-10-15): a client on a plan gets the modules its capabilities
         // open (PlanModules) — the plan decides. An explicit allowed_modules list can still
         // only narrow that (a Super Admin switch-off); it never adds a module the plan lacks.
-        if ($applyPlan && $this->modules_from_plan && $this->account_type === 'client') {
+        // 2026-10-18 -- a plan-based client gets Contact Groups only from its plan (planModules()),
+        // not as the free baseline: the CRM plan's QR number must not send group messages.
+        $fromPlan = $applyPlan && $this->modules_from_plan && $this->account_type === 'client';
+        if ($fromPlan) {
             $own = $this->planModules();
             if ($this->allowed_modules !== null) {
                 $own = array_values(array_intersect($own, $this->allowed_modules));
@@ -588,7 +596,7 @@ class Account extends Model
         }
 
         if ($this->agent_id === null) {
-            return self::withFreeBaselineModules($own);
+            return $fromPlan ? array_values(array_unique($own)) : self::withFreeBaselineModules($own);
         }
 
         $agentAccount = self::findCached($this->agent_id);
@@ -601,7 +609,7 @@ class Account extends Model
             // this codebase, per this hierarchy's first migration's
             // docblock), kept only so this method never mis-grants if
             // that ever changes.
-            return self::withFreeBaselineModules([]);
+            return $fromPlan ? [] : self::withFreeBaselineModules([]);
         }
 
         $agentOwnModules = $agentAccount->allowed_modules ?? self::MODULES;
@@ -609,7 +617,9 @@ class Account extends Model
             $agentOwnModules = array_values(array_intersect($agentOwnModules, $activeKeys));
         }
 
-        return self::withFreeBaselineModules(array_intersect($own, $agentOwnModules));
+        $own = array_values(array_intersect($own, $agentOwnModules));
+
+        return $fromPlan ? $own : self::withFreeBaselineModules($own);
     }
 
     /**
@@ -641,7 +651,9 @@ class Account extends Model
             ->pluck('capabilities.slug')
             ->all();
 
-        return \App\Services\Access\PlanModules::forCapabilities($slugs);
+        // Contact Groups with sending or native groups (not CRM alone); the setup page with a WhatsApp
+        // engine (the CRM plan sends only from the CRM, 2026-10-17); no team page on a single-user plan.
+        return \App\Services\Access\PlanModules::forPlanTerms($slugs, $this->currentSubscription?->engine_type, $this->userLimit());
     }
 
     private static function withFreeBaselineModules(array $modules): array

@@ -69,14 +69,28 @@ class MessageQuotaService
      * Returns false for a non-positive $amount: "may I send zero or minus
      * three messages" has no meaningful yes.
      */
-    public function hasQuotaFor(Subscription $subscription, int $amount): bool
+    public function hasQuotaFor(Subscription $subscription, int $amount, string $walletCategory = 'service'): bool
     {
         if (! $this->isValidAmount($amount)) {
             return false;
         }
 
         // Delegated, never recomputed -- see this class's docblock.
-        return $subscription->hasQuotaFor($amount);
+        return $subscription->hasQuotaFor($amount) && $this->walletCovers($subscription, $amount, $walletCategory);
+    }
+
+    /**
+     * 2026-10-17 -- the Meta plans pay per message from the message wallet (billing_model
+     * 'wallet'): can it pay for $amount messages of $category? Always true for any other plan.
+     * A gate only; the charge is made after a successful send (MessageDispatchLog).
+     */
+    public function walletCovers(?Subscription $subscription, int $amount, string $category = 'service'): bool
+    {
+        if (! \App\Services\Billing\MessageWalletService::appliesTo($subscription)) {
+            return true;
+        }
+
+        return app(\App\Services\Billing\MessageWalletService::class)->covers((int) $subscription->account_id, $amount, $category);
     }
 
     /**
@@ -93,13 +107,13 @@ class MessageQuotaService
      *              was invalid, the subscription row no longer exists, or
      *              the cap cannot cover it. Nothing is written on false.
      */
-    public function reserve(Subscription $subscription, int $amount): bool
+    public function reserve(Subscription $subscription, int $amount, string $walletCategory = 'service'): bool
     {
         if (! $this->isValidAmount($amount)) {
             return false;
         }
 
-        return (bool) DB::transaction(function () use ($subscription, $amount) {
+        return (bool) DB::transaction(function () use ($subscription, $amount, $walletCategory) {
             $locked = $this->lock($subscription);
 
             if (! $locked) {
@@ -108,7 +122,7 @@ class MessageQuotaService
 
             // The re-check. Reading it from $locked (not from the caller's
             // possibly-stale instance) is the whole point.
-            if (! $locked->hasQuotaFor($amount)) {
+            if (! $locked->hasQuotaFor($amount) || ! $this->walletCovers($locked, $amount, $walletCategory)) {
                 return false;
             }
 

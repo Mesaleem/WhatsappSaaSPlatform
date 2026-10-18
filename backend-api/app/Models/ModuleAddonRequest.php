@@ -13,6 +13,8 @@ class ModuleAddonRequest extends Model
     public const PAID = 'paid';
     public const EXPIRED = 'expired';
     public const REJECTED = 'rejected';
+    // Withdrawn before payment by the client, its agent or the Super Admin.
+    public const CANCELLED = 'cancelled';
 
     protected $table = 'module_addon_requests';
 

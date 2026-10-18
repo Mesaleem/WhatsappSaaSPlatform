@@ -64,6 +64,23 @@ function toDateInputValue(iso: string | null | undefined): string {
  * character class so it always clears AccountController::store()'s
  * 'min:8' rule with room to spare.
  */
+/** What the plan gives in messages -- the same wording as the plan cards / Compare plans (2026-10-18). */
+function planMessagesLabel(plan: ClientPlanOption): string {
+  const sends = plan.capabilities.some((c) => c.slug === 'whatsapp_send');
+  if (plan.engine_type === 'none') return 'No WhatsApp';
+  if (!sends) return 'CRM documents only';
+  if (plan.billing_model === 'wallet') return 'Pay per message (wallet)';
+  if (plan.billing_model === 'unlimited' || plan.total_allocated_messages === null) return 'Unlimited messages';
+  return `${plan.total_allocated_messages.toLocaleString('en-IN')} messages`;
+}
+
+/** The paid add-ons the plan can take: native groups on a QR number (unless included), extra numbers on any WhatsApp plan. */
+function planAddOns(plan: ClientPlanOption): string[] {
+  if (plan.engine_type === 'none') return [];
+  const groupsIncluded = plan.capabilities.some((c) => c.slug === 'whatsapp_groups');
+  return [...(plan.engine_type === 'qr' && !groupsIncluded ? ['Native WhatsApp groups'] : []), 'Extra WhatsApp numbers'];
+}
+
 function generatePassword(): string {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   const lower = 'abcdefghijkmnopqrstuvwxyz';
@@ -337,8 +354,8 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
           logo_url: logoUrl.trim() || null,
           brand_accent_color: brandAccentColor.trim() || null,
           // Seats are a Super Admin decision (QA fixes, 2026-10-14); an agent's client follows its plan.
-          ...(superAdmin ? { max_users_limit: maxUsersLimit.trim() ? Number(maxUsersLimit) : null } : {}),
-          module_assignment: moduleAssignment,
+          ...(superAdmin && !planDecidesModules ? { max_users_limit: maxUsersLimit.trim() ? Number(maxUsersLimit) : null } : {}),
+          ...(planDecidesModules ? {} : { module_assignment: moduleAssignment }),
           // Existing-Account Conversion — Super Admin only (the fields
           // are simply absent from the rendered form otherwise, so
           // accountType/parentAgentId stay at their seeded initial
@@ -375,8 +392,8 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
           company_name: companyName.trim(),
           primary_phone: primaryPhone.trim() || undefined,
           status,
-          max_users_limit: superAdmin && maxUsersLimit.trim() ? Number(maxUsersLimit) : undefined,
-          module_assignment: moduleAssignment,
+          max_users_limit: superAdmin && !planMode && maxUsersLimit.trim() ? Number(maxUsersLimit) : undefined,
+          module_assignment: planMode ? undefined : moduleAssignment,
           // 3-Tier Hierarchy (Phase 3 UI) — Super Admin only; see the
           // accountType/parentAgentId state declarations above.
           account_type: superAdmin ? accountType : undefined,
@@ -671,6 +688,8 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                   )}
                 </>
               )}
+              {/* 2026-10-18: a client on a plan gets its Dashboard widgets and seats from the plan -- not asked. */}
+              {!planDecidesModules && (
               <Field label="Module Assignment" required hint="Which widget set this client's Dashboard shows.">
                 <select
                   value={moduleAssignment}
@@ -684,7 +703,8 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                   ))}
                 </select>
               </Field>
-              {superAdmin && (
+              )}
+              {superAdmin && !planDecidesModules && (
                 <Field label="Max Users Limit" hint="Total users allowed on this account, owner included. Leave blank to follow the plan.">
                   <input
                     type="number"
@@ -851,9 +871,7 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                           {selectedPlan.engine_type === 'meta' ? 'Meta Cloud API' : selectedPlan.engine_type === 'none' ? 'No WhatsApp' : 'QR (Baileys)'}
                         </span>
                         <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
-                          {selectedPlan.billing_model === 'unlimited'
-                            ? 'Unlimited messages'
-                            : `${(selectedPlan.total_allocated_messages ?? 0).toLocaleString('en-IN')} messages`}
+                          {planMessagesLabel(selectedPlan)}
                         </span>
                         <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
                           {selectedPlan.duration_days} days
@@ -862,6 +880,11 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                       {selectedPlan.capabilities.length > 0 && (
                         <p className="mt-2 text-xs text-slate-600">
                           <span className="font-semibold">Features:</span> {selectedPlan.capabilities.map((c) => c.label).join(', ')}
+                        </p>
+                      )}
+                      {planAddOns(selectedPlan).length > 0 && (
+                        <p className="mt-1 text-xs text-slate-600" data-testid="plan-addons">
+                          <span className="font-semibold">Add-ons (paid, from Add-ons):</span> {planAddOns(selectedPlan).join(', ')}
                         </p>
                       )}
                       {selectedPlan.limits && (
@@ -1261,11 +1284,16 @@ function PlanModulesSection({
         {modules.length === 0 ? (
           <span className="text-xs text-slate-400">Choose a plan to see its modules.</span>
         ) : (
-          modules.map((m) => (
-            <span key={m} className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
-              {ACCOUNT_MODULE_LABELS[m] ?? m}
-            </span>
-          ))
+          <>
+            {modules.map((m) => (
+              <span key={m} className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
+                {/* lead_crm opens the whole CRM (leads, pipeline, quotations, invoices, payments). */}
+                {m === 'lead_crm' ? 'CRM' : (ACCOUNT_MODULE_LABELS[m] ?? m)}
+              </span>
+            ))}
+            {/* Every user has Help & Support (raise and follow complaints), whatever the plan (2026-10-18). */}
+            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-600/20">Help &amp; Support</span>
+          </>
         )}
       </div>
       {switchedOff && (

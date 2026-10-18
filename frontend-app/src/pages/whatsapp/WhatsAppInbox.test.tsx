@@ -71,6 +71,38 @@ describe('WhatsAppInboxPage', () => {
     await waitFor(() => expect((whatsappInboxService.messages as Mock).mock.calls.length).toBeGreaterThan(1));
   });
 
+  it('clears the box and shows the reply at once while it is still sending', async () => {
+    (whatsappInboxService.reply as Mock).mockReturnValue(new Promise(() => {}));
+    renderPage();
+    await screen.findByText('Your order is ready');
+
+    await userEvent.type(screen.getByLabelText('Reply'), 'On my way');
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+
+    expect((screen.getByLabelText('Reply') as HTMLTextAreaElement).value).toBe('');
+    expect(screen.getByText('On my way')).toBeTruthy();
+    expect(screen.getByText('Sending…')).toBeTruthy();
+  });
+
+  it('marks a failed reply with the reason and sends it again on Retry', async () => {
+    (whatsappInboxService.reply as Mock)
+      .mockRejectedValueOnce({ response: { data: { message: 'WhatsApp account is disconnected.' } } })
+      .mockResolvedValueOnce({ message: 'Reply sent.', data: {} });
+    renderPage();
+    await screen.findByText('Your order is ready');
+
+    await userEvent.type(screen.getByLabelText('Reply'), 'Hello again');
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+
+    expect(await screen.findByText('Failed')).toBeTruthy();
+    expect(screen.getByText('WhatsApp account is disconnected.')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: /Retry/ }));
+    await waitFor(() => expect(whatsappInboxService.reply).toHaveBeenCalledTimes(2));
+    expect(whatsappInboxService.reply).toHaveBeenLastCalledWith(7, 'Hello again');
+    await waitFor(() => expect(screen.queryByText('Failed')).toBeNull());
+  });
+
   it('explains the Meta 24-hour window instead of a reply box', async () => {
     (whatsappInboxService.messages as Mock).mockResolvedValue({ thread: thread({ can_reply_freely: false }), data: messages });
     renderPage();

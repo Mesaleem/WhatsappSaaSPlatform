@@ -120,6 +120,28 @@ describe('Public website', () => {
     expect(within(card).getByRole('link', { name: 'Choose plan' }).getAttribute('href')).toBe('/signup?plan=starter');
   });
 
+  it('shows the per-message rates of a wallet plan in their own box with the free service messages', async () => {
+    (publicSiteService.plans as Mock).mockResolvedValue({
+      tax_rate: 0,
+      data: [
+        { key: 'meta_growth', label: 'Meta Growth', description: null, engine_type: 'meta', billing_model: 'wallet', total_allocated_messages: null,
+          duration_days: 30, price: '4999.00', tax_amount: '0.00', total_amount: '4999.00', features: [],
+          message_rates: { marketing: 1.09, utility: 0.145, authentication: 0.145, service: 0.145 }, free_service_per_month: 1000 },
+        { key: 'starter', label: 'Starter', description: null, engine_type: 'qr', billing_model: 'unlimited', total_allocated_messages: null,
+          duration_days: 30, price: '599.00', tax_amount: '0.00', total_amount: '599.00', features: [] },
+      ],
+    });
+    renderAt('/pricing');
+
+    const box = await screen.findByTestId('rates-meta_growth');
+    expect(within(box).getByText('Per message rates')).toBeTruthy();
+    expect(within(box).getByText('₹1.09')).toBeTruthy();
+    expect(within(box).getAllByText('₹0.145')).toHaveLength(3);
+    expect(within(box).getByText('First 1,000 Service messages every month are FREE')).toBeTruthy();
+    expect(within(screen.getByTestId('plan-meta_growth')).getByText('Pay per message from your prepaid wallet')).toBeTruthy();
+    expect(screen.queryByTestId('rates-starter')).toBeNull();
+  });
+
   it('shows plan limits, a CRM-only plan without WhatsApp lines, and the Custom card', async () => {
     const base = { description: null, billing_model: 'flat_quota', duration_days: 30, tax_amount: '0.00', features: [] };
     (publicSiteService.plans as Mock).mockResolvedValue({

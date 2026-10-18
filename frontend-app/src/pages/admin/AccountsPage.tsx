@@ -37,6 +37,7 @@ const BILLING_LABEL: Record<BillingModel, string> = {
   flat_quota: 'Flat Quota',
   per_message: 'Per Message',
   unlimited: 'Unlimited',
+  wallet: 'Wallet (pay per message)',
 };
 
 function formatRate(rate: string | null): string {

@@ -19,6 +19,7 @@ import type {
 import type { AccountModule } from '../../types/account';
 import { accountHasModule } from '../../utils/accountModules';
 import { AxiosError } from 'axios';
+import { deviceId } from '../auth/deviceId';
 
 interface AuthContextValue {
   user: User | null;
@@ -119,7 +120,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (credentials: LoginCredentials): Promise<User> => {
     try {
-      const { data } = await axiosInstance.post<LoginResponse>('/auth/login', credentials);
+      // This browser's device id: logging in again here replaces this browser's old session
+      // instead of counting as another device (2026-10-18).
+      const { data } = await axiosInstance.post<LoginResponse>('/auth/login', { ...credentials, device_id: deviceId() });
       localStorage.setItem(AUTH_TOKEN_KEY, data.token);
       setUser(data.user);
       return data.user;

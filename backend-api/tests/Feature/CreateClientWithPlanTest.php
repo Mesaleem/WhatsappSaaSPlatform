@@ -73,7 +73,10 @@ class CreateClientWithPlanTest extends TestCase
         $starter = collect($this->actingAs($this->superAdmin())->getJson('/api/admin/accounts/plan-options')->json('data'))->firstWhere('key', 'starter');
         $this->assertContains('send_alert', $starter['modules']);
         $this->assertContains('developer_api', $starter['modules']); // Starter bundles external_api
-        $this->assertNotContains('contact_groups', $starter['modules']); // paid add-on, never from a plan
+        // Contact groups (own contact lists) come free with sending; only native WhatsApp groups are a paid
+        // add-on (2026-10-18). The preview is exactly the client's real menu (PlanRouteAccessTest).
+        $this->assertContains('contact_groups', $starter['modules']);
+        $this->assertNotContains('team_management', $starter['modules']); // one user
     }
 
     public function test_super_admin_creates_a_client_on_a_plan_with_invoice_payment_subscription_and_features(): void

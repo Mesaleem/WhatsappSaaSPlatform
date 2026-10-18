@@ -53,7 +53,7 @@ final class SystemEmailCatalog
         'signup_time' => '14 Oct 2026, 10:30 AM IST',
         'ip_address' => '203.0.113.10',
         'device' => 'Chrome on Windows',
-        'trial_days' => '7',
+        'trial_days' => '14',
         'trial_messages' => '50',
         'added_by' => 'Rahul Sharma',
         'plan_name' => 'Growth',
@@ -83,6 +83,13 @@ final class SystemEmailCatalog
         'created_by' => 'Rahul Sharma (Agent)',
         'client_name' => 'Acme Traders',
         'paid_via' => 'Razorpay',
+        // Customer support (2026-10-18)
+        'ticket_code' => 'WH-7K3M9Q',
+        'ticket_subject' => 'Messages are not being delivered',
+        'ticket_category' => 'WhatsApp connection or sending',
+        'ticket_status' => 'In progress',
+        'ticket_message' => 'Since this morning my messages show a clock and are not delivered.',
+        'track_url' => 'https://app.example.com/support/track?code=WH-7K3M9Q',
     ];
 
     /** @return array<string, array{name: string, category: string, description: string, subject: string, body: string, variables: array<string, string>, sensitive?: bool}> */
@@ -417,6 +424,61 @@ final class SystemEmailCatalog
                     self::details(['Name' => '{{name}}', 'Company' => '{{company}}', 'Email' => '{{email}}', 'Phone' => '{{phone}}', 'Messages / month' => '{{expected_messages}}', 'WhatsApp numbers' => '{{whatsapp_numbers}}', 'Team users' => '{{team_users}}'])
                     .'<p style="margin:0;color:#475569;">{{requirement}}</p>'
                     .self::button('Open the dashboard', '{{admin_url}}'),
+                ),
+            ],
+            // Customer support (owner request 2026-10-18): complaints from the website chatbot or the dashboard.
+            'support.ticket_received' => [
+                'name' => 'Complaint received (customer)',
+                'category' => 'Support',
+                'description' => 'Sent to the person who raises a complaint, with the complaint ID to track it.',
+                'subject' => 'We received your complaint {{ticket_code}}',
+                'variables' => ['name' => 'Their name', 'ticket_code' => 'Complaint ID', 'ticket_subject' => 'Subject', 'ticket_category' => 'Category', 'ticket_message' => 'What they wrote', 'track_url' => 'Status page'],
+                'body' => self::layout(
+                    'We are on it, {{name}}',
+                    '<p style="margin:0 0 12px;">Thank you for writing to us. Your complaint has been registered and our support team will reply soon.</p>'
+                    .self::details(['Complaint ID' => '<strong>{{ticket_code}}</strong>', 'Subject' => '{{ticket_subject}}', 'Category' => '{{ticket_category}}'])
+                    .'<p style="margin:0;color:#475569;">{{ticket_message}}</p>'
+                    .self::button('Check the status', '{{track_url}}')
+                    .'<p style="margin:0;color:#64748b;font-size:13px;">Keep the complaint ID: with it and this email address you can check the status and our replies at any time.</p>',
+                ),
+            ],
+            'support.ticket_admin' => [
+                'name' => 'New complaint alert (Super Admin)',
+                'category' => 'Support',
+                'description' => 'Sent to every Super Admin when someone raises a complaint.',
+                'subject' => 'New complaint {{ticket_code}}: {{ticket_subject}}',
+                'variables' => ['ticket_code' => 'Complaint ID', 'ticket_subject' => 'Subject', 'ticket_category' => 'Category', 'name' => 'Their name', 'email' => 'Email', 'phone' => 'Phone', 'company' => 'Client account', 'ticket_message' => 'What they wrote', 'admin_url' => 'Support tickets'],
+                'body' => self::layout(
+                    'New complaint {{ticket_code}}',
+                    self::details(['Subject' => '{{ticket_subject}}', 'Category' => '{{ticket_category}}', 'Name' => '{{name}}', 'Email' => '{{email}}', 'Phone' => '{{phone}}', 'Client account' => '{{company}}'])
+                    .'<p style="margin:0;color:#475569;">{{ticket_message}}</p>'
+                    .self::button('Open support tickets', '{{admin_url}}'),
+                ),
+            ],
+            'support.ticket_reply' => [
+                'name' => 'Reply to a complaint (customer)',
+                'category' => 'Support',
+                'description' => 'Sent to the customer when the support team replies to their complaint or changes its status.',
+                'subject' => 'Update on your complaint {{ticket_code}}',
+                'variables' => ['name' => 'Their name', 'ticket_code' => 'Complaint ID', 'ticket_subject' => 'Subject', 'ticket_status' => 'Status', 'ticket_message' => 'The reply', 'track_url' => 'Status page'],
+                'body' => self::layout(
+                    'Hi {{name}}, we replied to your complaint',
+                    self::details(['Complaint ID' => '<strong>{{ticket_code}}</strong>', 'Subject' => '{{ticket_subject}}', 'Status' => '{{ticket_status}}'])
+                    .'<p style="margin:0;color:#334155;">{{ticket_message}}</p>'
+                    .self::button('View and reply', '{{track_url}}'),
+                ),
+            ],
+            'support.ticket_customer_reply' => [
+                'name' => 'Customer replied to a complaint (Super Admin)',
+                'category' => 'Support',
+                'description' => 'Sent to every Super Admin when a customer replies to their complaint.',
+                'subject' => '{{name}} replied on complaint {{ticket_code}}',
+                'variables' => ['ticket_code' => 'Complaint ID', 'ticket_subject' => 'Subject', 'name' => 'Their name', 'ticket_message' => 'The reply', 'admin_url' => 'Support tickets'],
+                'body' => self::layout(
+                    'New reply on {{ticket_code}}',
+                    self::details(['Subject' => '{{ticket_subject}}', 'From' => '{{name}}'])
+                    .'<p style="margin:0;color:#334155;">{{ticket_message}}</p>'
+                    .self::button('Open support tickets', '{{admin_url}}'),
                 ),
             ],
         ];

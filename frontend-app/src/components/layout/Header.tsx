@@ -1,5 +1,6 @@
 import TourButton from './TourButton';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Building2, Menu, RefreshCw, Zap } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useTenant } from '../../core/context/TenantContext';
@@ -32,6 +33,22 @@ function QuotaBadge() {
   const [toast, setToast] = useState<string | null>(null);
 
   if (!subscription) return null;
+
+  // Meta plans (2026-10-17): messages are paid from the wallet -- show its balance.
+  if (subscription.billing_model === 'wallet') {
+    const balance = user?.account?.message_wallet_balance ?? 0;
+    return (
+      <Link
+        to="/billing"
+        className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold sm:flex ${
+          balance <= 0 ? 'border-red-200 bg-red-50 text-red-700' : 'border-[#BFF0DE] bg-[#E6F8F1] text-[#0E9F6E]'
+        }`}
+        title="Message wallet — recharge on the Billing page"
+      >
+        Wallet ₹{balance.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+      </Link>
+    );
+  }
 
   if (subscription.billing_model === 'unlimited') {
     return (

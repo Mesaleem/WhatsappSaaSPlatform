@@ -38,7 +38,7 @@ class AccountController extends Controller
     }
 
     private const ENGINE_TYPES = ['qr', 'meta'];
-    private const BILLING_MODELS = ['flat_quota', 'per_message', 'unlimited'];
+    private const BILLING_MODELS = ['flat_quota', 'per_message', 'unlimited', 'wallet'];
     // 'stripe' added in Module 8 alongside the automated checkout flow —
     // an Admin manually recording a Stripe-settled payment here should be
     // able to select it, same as 'razorpay' already could.
@@ -463,6 +463,9 @@ class AccountController extends Controller
             }
             $rules['payment_method'] = ['required', Rule::in(ManualPayment::METHODS)];
             $rules['transaction_id'] = ['nullable', 'string', 'max:100', Rule::unique('manual_payments', 'transaction_id')];
+            // 2026-10-18: on a plan, the plan decides the Dashboard widgets and the seats -- the form no
+            // longer asks (an old client may still send them; they are ignored for a plan client below).
+            $rules['module_assignment'] = ['nullable', Rule::in(Account::MODULE_ASSIGNMENTS)];
         }
 
         if (! $isSuperAdmin) {
@@ -539,7 +542,11 @@ class AccountController extends Controller
         // own modules still cap its Sub-Client there.
         if ($planMode && $data['account_type'] === 'client') {
             $data['allowed_modules'] = null;
+            $plan = Plan::query()->with('capabilities:id,slug')->where('slug', $data['plan_key'])->first();
+            $data['module_assignment'] = \App\Services\Access\PlanModules::assignmentFor($plan?->capabilities->pluck('slug')->all() ?? [], $plan?->engine_type);
+            $data['max_users_limit'] = null;
         }
+        $data['module_assignment'] ??= 'both';
 
         $account = DB::transaction(function () use ($data, $planMode, $request) {
             $account = Account::create([
@@ -671,8 +678,10 @@ class AccountController extends Controller
 
         $plans = Plan::query()->where('is_active', true)->whereNull('account_id')->where('slug', '!=', Plan::TRIAL_SLUG)->with('capabilities:id,slug,label')->orderBy('price')->get()
             ->map(function (Plan $plan) use ($tax) {
-                // The menu modules the plan opens (PlanModules) — shown read-only on the form.
-                $modules = \App\Services\Access\PlanModules::forCapabilities($plan->capabilities->pluck('slug'));
+                // The menu modules the plan opens — the same rules as the client's real menu
+                // (PlanModules::forPlanTerms), shown read-only on the form.
+                $slugs = $plan->capabilities->pluck('slug')->all();
+                $modules = \App\Services\Access\PlanModules::forPlanTerms($slugs, $plan->engine_type, $plan->max_users === null ? null : (int) $plan->max_users);
                 $price = (float) $plan->price;
                 $taxAmount = round($price * $tax, 2);
 
@@ -689,6 +698,7 @@ class AccountController extends Controller
                     'total_amount' => round($price + $taxAmount, 2),
                     'capabilities' => $plan->capabilities->map(fn ($c) => ['slug' => $c->slug, 'label' => $c->label])->values(),
                     'modules' => $modules,
+                    'module_assignment' => \App\Services\Access\PlanModules::assignmentFor($slugs, $plan->engine_type),
                     'limits' => $plan->limits(),
                 ];
             })->values();

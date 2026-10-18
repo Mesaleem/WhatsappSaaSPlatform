@@ -213,6 +213,8 @@ export interface Account {
   modules_from_plan?: boolean;
   /** The account's user cap: the account override, else the plan's (null = unlimited). /auth/me only. */
   user_limit?: number | null;
+  /** Meta plans (2026-10-17): the message wallet balance in rupees. */
+  message_wallet_balance?: number;
   /** True when the plan includes API access (the external_api capability). */
   api_access?: boolean;
   /** False once the plan has expired: the key is kept, but sending from it is paused. */
@@ -307,7 +309,8 @@ export interface CreateAccountPayload {
 
   /** Super Admin Client Provisioning refactor — Section 1. */
   max_users_limit?: number | null;
-  module_assignment: ModuleAssignment;
+  /** Not sent for a client on a plan: the plan decides (2026-10-18). */
+  module_assignment?: ModuleAssignment;
 }
 
 export const MANUAL_PAYMENT_METHODS = ['cash', 'upi', 'bank_transfer', 'cheque', 'other'] as const;
@@ -335,6 +338,8 @@ export interface ClientPlanOption {
   capabilities: { slug: string; label: string }[];
   /** Menu modules the plan switches on (shown read-only — the plan decides). */
   modules: AccountModule[];
+  /** The Dashboard widget set that fits the plan (2026-10-18: set from the plan, not asked). */
+  module_assignment?: ModuleAssignment;
   limits?: PlanLimits;
 }
 
@@ -356,9 +361,20 @@ export const PLAN_LIMIT_LABELS: Record<keyof PlanLimits, string> = {
 };
 
 /** "5 Team users", "No Broadcasts / month", or null when unlimited (not worth listing). */
+/** The label for exactly one (2026-10-17: "1 team user", not "1 team users"). */
+const PLAN_LIMIT_LABELS_ONE: Record<keyof PlanLimits, string> = {
+  max_users: 'Team user',
+  max_meta_templates: 'Meta template',
+  max_flows: 'Journey / Flow',
+  max_broadcasts_per_month: 'Broadcast / month',
+  marketing_message_limit: 'Marketing message / month',
+};
+
 export function describePlanLimit(key: keyof PlanLimits, value: number | null): string | null {
   if (value === null) return null;
-  return value === 0 ? `No ${PLAN_LIMIT_LABELS[key].toLowerCase()}` : `${value.toLocaleString('en-IN')} ${PLAN_LIMIT_LABELS[key].toLowerCase()}`;
+  if (value === 0) return `No ${PLAN_LIMIT_LABELS[key].toLowerCase()}`;
+  const label = value === 1 ? PLAN_LIMIT_LABELS_ONE[key] : PLAN_LIMIT_LABELS[key];
+  return `${value.toLocaleString('en-IN')} ${label.toLowerCase()}`;
 }
 
 /** PUT /api/admin/accounts/{id} — account-level fields only. */

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import CustomPlanRequestsCard from '../components/billing/CustomPlanRequestsCard';
+import SupportAttentionCard from '../components/support/SupportAttentionCard';
 import { Link, useNavigate } from 'react-router-dom';
 import { AxiosError } from 'axios';
 import {
@@ -1023,9 +1024,9 @@ function TenantDashboard({ impersonatedAccountName }: { impersonatedAccountName?
           </h3>
           <div className="grid gap-3 sm:grid-cols-3">
             {showWhatsApp && canSendAlerts && <QuickAction to="/alerts/send" label="Send Notification" icon={Send} tint={NAV_TINTS.send} />}
-            {canManageTeam && <QuickAction to="/users" label="Manage Team" icon={Users} tint={NAV_TINTS.team} />}
+            {canManageTeam && hasModule('team_management') && <QuickAction to="/users" label="Manage Team" icon={Users} tint={NAV_TINTS.team} />}
             {canManageBilling && <QuickAction to="/billing" label="Upgrade / Renew Plan" icon={CreditCard} tint={NAV_TINTS.billing} />}
-            {showWhatsApp && canManageChatbot && <QuickAction to="/chatbot" label="Manage Chatbot" icon={Bot} tint={NAV_TINTS.chatbot} />}
+            {showWhatsApp && canManageChatbot && hasModule('chatbot') && <QuickAction to="/chatbot" label="Manage Chatbot" icon={Bot} tint={NAV_TINTS.chatbot} />}
             {showSocial && <QuickAction to="/social/reports" label="View Social Reports" icon={Megaphone} tint={NAV_TINTS.chatbot} />}
             {planHas('crm') && hasPermission('manage-crm') && <QuickAction to="/crm/leads" label="Open CRM Leads" icon={UserSearch} tint={NAV_TINTS.social} />}
             {planHas('journey_automation') && canManageChatbot && <QuickAction to="/chatbot/journeys" label="Build a Journey" icon={Workflow} tint={NAV_TINTS.chatbot} />}
@@ -1212,6 +1213,9 @@ function SuperAdminDashboard() {
             {error}
           </DismissibleAlert>
         )}
+
+        {/* Complaints waiting for a reply: first, so they are seen the moment the Super Admin logs in. */}
+        <SupportAttentionCard />
 
         {overview.data?.platform && <PlatformAttention platform={overview.data.platform} onOpenExpiring={() => setShowExpiringModal(true)} />}
 

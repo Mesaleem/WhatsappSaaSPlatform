@@ -1,7 +1,7 @@
 import axiosInstance from '../core/api/axiosInstance';
 import type { CreateOrderResponse } from '../types/billing';
 
-export type ModuleAddonStatus = 'requested' | 'invoiced' | 'paid' | 'expired' | 'rejected';
+export type ModuleAddonStatus = 'requested' | 'invoiced' | 'paid' | 'expired' | 'rejected' | 'cancelled';
 
 export interface ModuleAddonRow {
   id: number;
@@ -131,6 +131,28 @@ const moduleAddonService = {
   reject(id: number, note?: string) {
     return axiosInstance
       .post<{ message: string; data: ModuleAddonRow }>(`/admin/module-addons/${id}/reject`, { note: note || undefined })
+      .then((res) => res.data);
+  },
+
+  /**
+   * Withdraws a request that is not paid yet (its unpaid invoice is closed too). `admin` is true for
+   * a Super Admin or an agent; a client leaves it false and acts on its own account.
+   */
+  cancel(id: number, options: { admin: boolean; accountId?: number }) {
+    const path = options.admin ? `/admin/module-addons/${id}/cancel` : `/module-addons/${id}/cancel`;
+    return axiosInstance
+      .post<{ message: string; data: ModuleAddonRow }>(path, {}, options.accountId ? { params: { account_id: options.accountId } } : undefined)
+      .then((res) => res.data);
+  },
+
+  /**
+   * Changes the units of a request that is not paid yet. A client's change to an invoiced request
+   * sends it back for approval; a Super Admin's or agent's change issues a new invoice at once.
+   */
+  update(id: number, units: number, options: { admin: boolean; accountId?: number }) {
+    const path = options.admin ? `/admin/module-addons/${id}` : `/module-addons/${id}`;
+    return axiosInstance
+      .patch<{ message: string; data: ModuleAddonRow }>(path, { units }, options.accountId ? { params: { account_id: options.accountId } } : undefined)
       .then((res) => res.data);
   },
 

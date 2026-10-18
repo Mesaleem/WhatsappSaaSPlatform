@@ -257,6 +257,14 @@ class TemplateMessageDispatcher
             ];
         }
 
+        // 2026-10-17 -- Meta plans pay per message from the message wallet, by the template's category.
+        if (! app(MessageQuotaService::class)->walletCovers($account->currentSubscription, 1, \App\Services\Billing\MessageWalletService::categoryFor($template->category))) {
+            $msg = $account->quotaExhaustedMessage();
+            MessageDispatchLog::record($accountId, $source, $normalizedPhone, success: false, errorReason: $msg, apiKeyId: $apiKeyId, referenceType: 'template', referenceId: $template->id, templateName: $template->title, messagePreview: $renderedMessage);
+
+            return ['status' => 'quota_exhausted', 'message' => $msg];
+        }
+
         // Plan restructure (2026-10-15), step 3: a MARKETING template counts against the plan's
         // marketing cap — claimed before the send (locked re-check), given back if it fails.
         $marketingSubscription = MessageQuotaService::isMarketing($template->category) ? $account->currentSubscription : null;

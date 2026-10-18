@@ -199,6 +199,40 @@ class AccountSecurityTest extends TestCase
         $this->assertStringContainsString('/forgot-password', $body);
     }
 
+    /**
+     * 2026-10-18 (owner report): logging in again and again from the same laptop must never hit the
+     * device limit. The browser sends its own device id; its re-login replaces its old session.
+     */
+    public function test_logging_in_again_from_the_same_browser_never_counts_as_another_device(): void
+    {
+        $this->configureMail();
+        $this->clientUser();
+        $laptop = ['device_id' => 'b1f0c3a2-laptop-0001'];
+
+        $old = $this->login($laptop)->assertOk()->json('token');
+        $this->login($laptop)->assertOk();
+        $this->login($laptop)->assertOk();
+        $this->login($laptop)->assertOk();
+
+        $user = User::where('email', 'asha@acme.test')->first();
+        $this->assertSame(1, $user->tokens()->count(), 'one session for the one browser');
+        $this->withToken($old)->getJson('/api/auth/me')->assertUnauthorized();
+
+        // A second real device still fits; a third is still refused until "log out from all devices".
+        $this->app['auth']->forgetGuards();
+        $this->login(['device_id' => 'phone-device-0002'])->assertOk();
+        $this->login(['device_id' => 'tablet-device-0003'])->assertStatus(409)->assertJsonPath('active_sessions', 2);
+        // ...but the laptop logging in again is not a new device.
+        $this->login($laptop)->assertOk();
+        $this->assertSame([], $this->sentSubjects());
+    }
+
+    public function test_a_malformed_device_id_is_refused(): void
+    {
+        $this->clientUser();
+        $this->login(['device_id' => "x'; drop table users; --"])->assertStatus(422)->assertJsonValidationErrors('device_id');
+    }
+
     public function test_logging_out_frees_a_device_slot(): void
     {
         $this->clientUser();
