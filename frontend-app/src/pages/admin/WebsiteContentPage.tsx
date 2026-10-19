@@ -24,7 +24,7 @@ const HINTS: Record<string, string> = {
   signup_enabled: 'When off, the website hides "Get started" and new sign-ups are refused.',
   trial_days: 'A website sign-up starts on a free trial of this many days (minimum 1).',
   trial_messages: 'Messages included in the free trial.',
-  icon: 'One of: message, workflow, users, share, megaphone, sparkles, code, building, bot.',
+  icon: 'One of: message, workflow, form, users, share, megaphone, sparkles, code, building, bot.',
   url: 'Full link starting with https:// — leave empty to hide.',
   updated: 'Date shown as "Last updated".',
 };

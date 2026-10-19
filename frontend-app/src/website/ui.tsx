@@ -15,6 +15,7 @@ import {
   Sparkles,
   Users,
   Workflow,
+  ClipboardList,
   type LucideProps,
 } from 'lucide-react';
 import type { SiteFaq, SiteHome } from '../types/site';
@@ -23,6 +24,7 @@ import type { SiteFaq, SiteHome } from '../types/site';
 const ICONS: Record<string, ComponentType<LucideProps>> = {
   message: MessageSquare,
   workflow: Workflow,
+  form: ClipboardList,
   users: Users,
   share: Share2,
   megaphone: Megaphone,

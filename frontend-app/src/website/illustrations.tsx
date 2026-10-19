@@ -372,6 +372,29 @@ export function ApiIllustration() {
   );
 }
 
+/** WhatsApp Flows (2026-10-19): a form that opens inside the chat. */
+export function FlowFormIllustration() {
+  return (
+    <Frame title="WhatsApp Flow · Book a visit">
+      <div className="space-y-3 p-4 sm:p-5">
+        {[
+          ['Your name', 'Priya Sharma'],
+          ['Preferred date', 'Sat, 26 Oct'],
+          ['Time slot', '11:00 AM'],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <p className="text-[11px] font-medium text-slate-500">{label}</p>
+            <p className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] text-slate-800">{value}</p>
+          </div>
+        ))}
+        <p className="flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 text-[13px] font-semibold text-white">
+          <BadgeCheck className="h-4 w-4" /> Confirm booking
+        </p>
+      </div>
+    </Frame>
+  );
+}
+
 /** Teams & agencies: one login, many client workspaces. */
 export function TeamIllustration() {
   return (
@@ -422,6 +445,7 @@ export function QrIllustration() {
 const BY_ICON: Record<string, () => ReactNode> = {
   message: () => <BroadcastIllustration />,
   workflow: () => <JourneyIllustration />,
+  form: () => <FlowFormIllustration />,
   users: () => <CrmIllustration />,
   share: () => <SocialIllustration />,
   megaphone: () => <AdsIllustration />,
