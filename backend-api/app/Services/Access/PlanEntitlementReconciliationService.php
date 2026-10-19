@@ -220,6 +220,10 @@ class PlanEntitlementReconciliationService
         sort($result['skipped_provider']);
         sort($result['skipped_manual_revoked']);
 
+        if (! $dryRun) {
+            $this->assignPlanIndustries($account, [...$result['granted'], ...$result['restored']]);
+        }
+
         if ($dryRun || ($toGrant === [] && $toRestore === [] && $toRevoke === [])) {
             return $result;
         }
@@ -271,6 +275,28 @@ class PlanEntitlementReconciliationService
         Cache::forget(Account::cacheKey($account->id));
 
         return $result;
+    }
+
+    /**
+     * Education plan (2026-10-19): a plan that grants an industry capability (industry_education)
+     * also sets that industry up for the account, so a tuition class that buys the plan can use it
+     * without a Super Admin step. Only ever adds; a downgrade leaves the assignment (it grants
+     * nothing by itself — the capability does) and the data.
+     *
+     * @param  list<string>  $slugs
+     */
+    private function assignPlanIndustries(Account $account, array $slugs): void
+    {
+        $registry = app(\App\Services\Industry\IndustryRegistry::class);
+        foreach (array_keys((array) config('industries.industries', [])) as $industry) {
+            if (! in_array((string) $registry->capability($industry), $slugs, true)) {
+                continue;
+            }
+            \App\Models\AccountIndustry::query()->firstOrCreate(
+                ['account_id' => $account->id, 'industry' => $industry],
+                ['subtype' => null, 'assigned_by_user_id' => null],
+            );
+        }
     }
 
     /**

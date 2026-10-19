@@ -275,3 +275,113 @@ export interface RecordPaymentPayload {
   reference: string | null;
   idempotency_key: string;
 }
+
+// ---------------------------------------------------------------- tests, alerts, announcements, import (2026-10-19)
+
+export interface EducationExam {
+  id: number;
+  group_id: number;
+  group_name: string | null;
+  name: string;
+  subject: string | null;
+  exam_date: string;
+  max_marks: number;
+  results_sent_at: string | null;
+  marked_count: number | null;
+}
+
+export interface ExamPayload {
+  group_id: number;
+  name: string;
+  subject: string | null;
+  exam_date: string;
+  max_marks: number;
+}
+
+export interface ExamResultRow {
+  student_id: number;
+  name: string | null;
+  admission_number: string | null;
+  marks: number | null;
+  absent: boolean;
+  remarks: string | null;
+}
+
+export interface ExamSheet {
+  exam: EducationExam;
+  students: ExamResultRow[];
+}
+
+export type AlertType = 'absent' | 'fee_reminder' | 'fee_paid' | 'test_result' | 'attendance_report';
+
+export interface AlertConfig {
+  enabled: boolean;
+  template_id: number | null;
+  message: string;
+  include_late?: boolean;
+  days_before?: number;
+  on_due_date?: boolean;
+  overdue_after_days?: number;
+  weekly?: boolean;
+  monthly?: boolean;
+  quarterly?: boolean;
+}
+
+export type AlertSettings = Record<AlertType, AlertConfig>;
+
+export interface AlertSettingsResponse {
+  data: AlertSettings;
+  placeholders: Record<AlertType, string[]>;
+  engine_type: string | null;
+}
+
+export interface EducationAlertRow {
+  id: number;
+  type: string;
+  status: 'sent' | 'failed' | 'sending';
+  error: string | null;
+  message_preview: string | null;
+  phone_number: string;
+  created_at: string;
+  student_name: string | null;
+  guardian_name: string | null;
+}
+
+export const ANNOUNCEMENT_KINDS = ['holiday', 'timing', 'notes', 'general'] as const;
+export type AnnouncementKind = (typeof ANNOUNCEMENT_KINDS)[number];
+export const ANNOUNCEMENT_AUDIENCES = ['parents', 'students', 'both'] as const;
+export type AnnouncementAudience = (typeof ANNOUNCEMENT_AUDIENCES)[number];
+
+export interface EducationAnnouncement {
+  id: number;
+  kind: AnnouncementKind;
+  audience: AnnouncementAudience;
+  group_ids: number[] | null;
+  message: string;
+  media_url: string | null;
+  media_type: string | null;
+  media_name: string | null;
+  contact_group_id: number | null;
+  status: string;
+  sent_count: number;
+  failed_count: number;
+  group_post_status: string | null;
+  sent_at: string | null;
+  created_at: string;
+}
+
+export interface AnnouncementPayload {
+  kind: AnnouncementKind;
+  audience: AnnouncementAudience;
+  group_ids: number[];
+  message: string;
+  file: File | null;
+  contact_group_id: number | null;
+}
+
+export interface StudentImportResult {
+  message: string;
+  created: number;
+  failed: number;
+  errors: Array<{ line: number; message: string }>;
+}

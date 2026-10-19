@@ -150,7 +150,8 @@ class EducationStudentController extends Controller
         }
 
         return $request->validate($own + $this->personRules('') + [
-            'guardians' => ['nullable', 'array', 'max:10'],
+            // 2026-10-19 (owner request): every student has at least one parent / guardian — the alerts go to them.
+            'guardians' => ['required', 'array', 'min:1', 'max:10'],
             'guardians.*.relationship' => ['required', Rule::in(EducationStudentGuardian::RELATIONSHIPS)],
         ] + $this->personRules('guardians.*.'));
     }

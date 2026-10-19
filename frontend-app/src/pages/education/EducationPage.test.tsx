@@ -199,6 +199,8 @@ describe('create and edit a student', () => {
     await screen.findByTestId('student-row-1');
 
     await user.click(screen.getByRole('button', { name: /new student/i }));
+    // The parent / guardian phone is required (2026-10-19); fill it so only the student's phone is missing.
+    await user.type(screen.getByLabelText('Guardian phone'), '9198000100');
     await user.click(screen.getByRole('button', { name: 'Create student' }));
 
     expect(screen.getByText("Enter the student's phone number.")).toBeTruthy();
@@ -240,6 +242,7 @@ describe('create and edit a student', () => {
     const form = within(screen.getByTestId('student-form'));
     await user.type(form.getByLabelText(/phone number/i), '9198000099');
     await user.type(form.getByLabelText(/admission number/i), 'ADM-1');
+    await user.type(form.getByLabelText('Guardian phone'), '9198000100');
     await user.click(form.getByRole('button', { name: 'Create student' }));
 
     expect((await screen.findAllByText(/already used by another student/i)).length).toBeGreaterThan(0);

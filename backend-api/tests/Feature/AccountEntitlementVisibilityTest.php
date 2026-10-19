@@ -187,7 +187,8 @@ class AccountEntitlementVisibilityTest extends TestCase
         // + the Developer API in the CRM plan (+1).
         // - Facebook & Instagram (social) out of Starter and the trial that mirrors it (owner request 2026-10-17, -2).
         // - Native WhatsApp groups out of Starter and the trial (a paid add-on since 2026-10-18, -2).
-        $this->assertSame(36, $before);
+        // + the Education plan (2026-10-19): industry_education, billing_collections, whatsapp_groups (+3).
+        $this->assertSame(39, $before);
     }
 
     public function test_the_plan_table_stays_value_identical_to_the_plan_catalog(): void

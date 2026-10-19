@@ -5,17 +5,20 @@ import StudentsPanel from '../../components/education/StudentsPanel';
 import AttendancePanel from '../../components/education/AttendancePanel';
 import AttendanceHistory from '../../components/education/AttendanceHistory';
 import FeesTab from '../../components/education/FeesTab';
+import ExamsTab from '../../components/education/ExamsTab';
+import AlertsTab from '../../components/education/AlertsTab';
+import AnnouncementsTab from '../../components/education/AnnouncementsTab';
 import { hasIndustryModule } from '../../components/layout/industryNav';
 import { useIndustryModuleKeys } from '../../components/layout/useIndustryModuleKeys';
 import { useEducationContext } from '../../components/education/educationHooks';
 import { NoClientSelected, Toast } from '../../components/crm/CrmUi';
 import { useCrmQuery, useCrmToast } from '../../components/crm/crmHooks';
 
-type Tab = 'students' | 'groups' | 'attendance' | 'history' | 'fees';
+type Tab = 'students' | 'groups' | 'attendance' | 'history' | 'fees' | 'tests' | 'announcements' | 'alerts';
 
 /**
- * Phase 11 Task 2 — Education landing page: the implemented foundation only, with Students and
- * Classes / Batches kept clearly apart. No attendance, fees, exams or timetable.
+ * Phase 11 Task 2 — Education landing page, with Students and Classes / Batches kept clearly apart. Each
+ * further tab (attendance, fees, tests, announcements, parent alerts) shows only when its module is usable.
  */
 export default function EducationPage() {
   const { needsClient, readOnly, canManage, selectedAccountId } = useEducationContext();
@@ -26,11 +29,18 @@ export default function EducationPage() {
   const attendanceUsable = hasIndustryModule(keys, 'education.attendance');
   // Fees is its own module (it also needs the shared billing capability): same rule, same source (the backend's keys).
   const feesUsable = hasIndustryModule(keys, 'education.fees');
+  // 2026-10-19 — tests, announcements and parent alerts: own modules, same rule.
+  const testsUsable = hasIndustryModule(keys, 'education.exams');
+  const announcementsUsable = hasIndustryModule(keys, 'education.announcements');
+  const alertsUsable = hasIndustryModule(keys, 'education.alerts');
   const requested = params.get('tab');
   const tab: Tab =
     requested === 'groups' ? 'groups'
     : attendanceUsable && (requested === 'attendance' || requested === 'history') ? requested
     : feesUsable && requested === 'fees' ? 'fees'
+    : testsUsable && requested === 'tests' ? 'tests'
+    : announcementsUsable && requested === 'announcements' ? 'announcements'
+    : alertsUsable && requested === 'alerts' ? 'alerts'
     : 'students';
 
   // One read of the class/batch list per client: the Classes tab shows it, the Students tab filters and assigns by it.
@@ -49,7 +59,7 @@ export default function EducationPage() {
       <div className="w-full space-y-6">
         <div>
           <h1 className="text-xl font-semibold text-slate-900">Education</h1>
-          <p className="mt-1 text-sm text-slate-500">Students, their parents and guardians, the classes or batches they belong to, their attendance and fees — all linked to your CRM contacts.</p>
+          <p className="mt-1 text-sm text-slate-500">Students and parents, classes or batches, attendance, fees and tests — with WhatsApp alerts, reports and announcements to parents.</p>
         </div>
 
         {needsClient ? (
@@ -78,6 +88,21 @@ export default function EducationPage() {
                   Fees
                 </button>
               )}
+              {testsUsable && (
+                <button type="button" role="tab" aria-selected={tab === 'tests'} className={tabClass(tab === 'tests')} onClick={() => setParams({ tab: 'tests' })}>
+                  Tests
+                </button>
+              )}
+              {announcementsUsable && (
+                <button type="button" role="tab" aria-selected={tab === 'announcements'} className={tabClass(tab === 'announcements')} onClick={() => setParams({ tab: 'announcements' })}>
+                  Announcements
+                </button>
+              )}
+              {alertsUsable && (
+                <button type="button" role="tab" aria-selected={tab === 'alerts'} className={tabClass(tab === 'alerts')} onClick={() => setParams({ tab: 'alerts' })}>
+                  Parent alerts
+                </button>
+              )}
             </div>
 
             {tab === 'students' ? (
@@ -86,6 +111,12 @@ export default function EducationPage() {
               <AttendancePanel accountKey={selectedAccountId} groups={groups} groupsLoading={groupsQuery.isLoading} canManage={canManage} readOnly={readOnly} onToast={show} />
             ) : tab === 'fees' ? (
               <FeesTab accountKey={selectedAccountId} canManage={canManage} readOnly={readOnly} onToast={show} />
+            ) : tab === 'tests' ? (
+              <ExamsTab accountKey={selectedAccountId} groups={groups} canManage={canManage} readOnly={readOnly} onToast={show} />
+            ) : tab === 'announcements' ? (
+              <AnnouncementsTab accountKey={selectedAccountId} groups={groups} canManage={canManage} readOnly={readOnly} onToast={show} />
+            ) : tab === 'alerts' ? (
+              <AlertsTab accountKey={selectedAccountId} canManage={canManage} readOnly={readOnly} onToast={show} />
             ) : tab === 'history' ? (
               <AttendanceHistory accountKey={selectedAccountId} groups={groups} />
             ) : (

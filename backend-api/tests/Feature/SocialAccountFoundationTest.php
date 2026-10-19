@@ -336,7 +336,10 @@ class SocialAccountFoundationTest extends TestCase
         $this->revokeSocial($noCapability);
         $this->actingAs($this->user($noCapability))->getJson('/api/social/oauth/meta/redirect')->assertForbidden()->assertJsonPath('error_code', 'CAPABILITY_NOT_ENTITLED');
 
+        // The allow_* switches still gate an account whose menu is not from a plan; for a plan client
+        // the plan decides (PlanSocialConnectTest, 2026-10-19).
         $noFlag = $this->tenant(['allow_facebook' => false, 'allow_instagram' => false]);
+        $noFlag->forceFill(['modules_from_plan' => false])->save();
         $this->actingAs($this->user($noFlag))->getJson('/api/social/oauth/meta/redirect')->assertForbidden()->assertJsonPath('error_code', 'SOCIAL_PROVIDER_NOT_ENABLED');
 
         SocialProviderConfig::query()->update(['is_active' => false]);
@@ -622,7 +625,9 @@ class SocialAccountFoundationTest extends TestCase
 
     public function test_a_page_without_a_linked_instagram_is_counted_and_a_disabled_platform_is_reported(): void
     {
-        $admin = $this->user($this->tenant(['allow_instagram' => false]));
+        $legacy = $this->tenant(['allow_instagram' => false]);
+        $legacy->forceFill(['modules_from_plan' => false])->save(); // the switch gates a non-plan account only
+        $admin = $this->user($legacy);
         $this->graph['instagram'] = false;
         $flow = $this->startConnect($admin);
 

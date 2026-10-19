@@ -56,6 +56,12 @@ class EducationAttendanceController extends Controller
 
         $result = $this->attendance->saveSheet($account, $group, $data['date'], $data['records'], $request->user()?->id);
 
+        // 2026-10-19 — parents of absent (and, if switched on, late) students get a WhatsApp alert, once per day.
+        $flagged = array_values(array_filter($data['records'], fn ($r) => in_array($r['status'], ['absent', 'late'], true)));
+        if ($flagged !== []) {
+            \App\Jobs\SendEducationAlertsJob::dispatch('attendance', (int) $account->id, ['group_id' => $group->id, 'date' => $data['date'], 'records' => $flagged]);
+        }
+
         return response()->json([
             'message' => 'Attendance saved.',
             'created' => $result['created'], 'updated' => $result['updated'], 'unchanged' => $result['unchanged'],

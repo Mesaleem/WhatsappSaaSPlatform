@@ -285,3 +285,15 @@ Schedule::command('templates:sync-meta')
     ->everyFifteenMinutes()
     ->onOneServer()
     ->withoutOverlapping(30);
+
+// 2026-10-19 — Education: WhatsApp fee reminders to parents (accounts that switched them on), 10 AM IST.
+Schedule::command('education:fee-reminders')
+    ->dailyAt('04:30')
+    ->onOneServer()
+    ->withoutOverlapping(60);
+
+// 2026-10-19 — Education: weekly / monthly / quarterly attendance + test reports to parents, 9 AM IST.
+Schedule::command('education:attendance-reports')
+    ->dailyAt('03:30')
+    ->onOneServer()
+    ->withoutOverlapping(60);

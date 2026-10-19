@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { FileSpreadsheet, Plus } from 'lucide-react';
 import educationService from '../../services/educationService';
 import { TableCard } from '../common/Card';
 import { ClearFiltersButton, Pagination, SearchInput } from '../common/DataTableControls';
@@ -8,6 +8,7 @@ import { EmptyState, ErrorBanner, READ_ONLY_TITLE } from '../crm/CrmUi';
 import { useCrmQuery } from '../crm/crmHooks';
 import { EDUCATION_DEFAULT_PER_PAGE } from './educationHooks';
 import StudentFormModal from './StudentFormModal';
+import StudentImportModal from './StudentImportModal';
 import { STUDENT_STATUSES, type EducationGroup, type EducationStudent, type StudentStatus } from '../../types/education';
 
 const PER_PAGE_OPTIONS = [10, 20, 50];
@@ -32,6 +33,7 @@ export default function StudentsPanel({
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(EDUCATION_DEFAULT_PER_PAGE);
   const [editing, setEditing] = useState<EducationStudent | 'new' | null>(null);
+  const [importing, setImporting] = useState(false);
 
   const query = useCrmQuery(
     JSON.stringify({ account: accountKey, search, status, groupId, page, perPage }),
@@ -71,10 +73,22 @@ export default function StudentsPanel({
         {canManage && (
           <button
             type="button"
+            onClick={() => setImporting(true)}
+            disabled={readOnly}
+            title={readOnly ? READ_ONLY_TITLE : undefined}
+            className="ml-auto flex items-center gap-2 rounded-lg border border-emerald-600 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Import Excel
+          </button>
+        )}
+        {canManage && (
+          <button
+            type="button"
             onClick={() => setEditing('new')}
             disabled={readOnly}
             title={readOnly ? READ_ONLY_TITLE : undefined}
-            className="ml-auto flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Plus className="h-4 w-4" />
             New student
@@ -145,6 +159,17 @@ export default function StudentsPanel({
           perPageOptions={PER_PAGE_OPTIONS}
         />
       </TableCard>
+
+      {importing && (
+        <StudentImportModal
+          onCancel={() => setImporting(false)}
+          onDone={(message) => {
+            setImporting(false);
+            onToast(message);
+            query.reload();
+          }}
+        />
+      )}
 
       {editing !== null && (
         <StudentFormModal

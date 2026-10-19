@@ -161,6 +161,11 @@ class EducationFeeController extends Controller
         ]);
         $result = $this->fees->recordPayment($account, $this->student($account->id, $id), $feeId, $data, $request->user()?->id);
 
+        // 2026-10-19 — "fee received" WhatsApp to the parents (once per payment).
+        if (! $result['idempotent']) {
+            \App\Jobs\SendEducationAlertsJob::dispatch('payment', (int) $account->id, ['payment_id' => $result['payment']->id]);
+        }
+
         return response()->json([
             'message' => $result['idempotent'] ? 'Payment already recorded.' : 'Payment recorded.',
             'idempotent' => $result['idempotent'],

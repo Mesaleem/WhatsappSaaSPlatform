@@ -48,6 +48,10 @@ return [
                 // names an EXTRA capability the module needs besides the industry's own (enforced by IndustryAuthorizer,
                 // so the API and the frontend's `industry_modules` keys use the same source).
                 'fees' => ['label' => 'Fees & Collections', 'crm_anchor' => 'contact', 'available' => true, 'permission' => 'view-education', 'write_permission' => 'manage-education', 'requires_capability' => 'billing_collections'],
+                // 2026-10-19 — tests & results, and WhatsApp alerts to parents (absent, fee reminder, fee paid, results).
+                'exams' => ['label' => 'Tests & Results', 'crm_anchor' => 'contact', 'available' => true, 'permission' => 'view-education', 'write_permission' => 'manage-education'],
+                'alerts' => ['label' => 'Parent Alerts', 'crm_anchor' => 'contact', 'available' => true, 'permission' => 'view-education', 'write_permission' => 'manage-education'],
+                'announcements' => ['label' => 'Announcements', 'crm_anchor' => 'contact', 'available' => true, 'permission' => 'view-education', 'write_permission' => 'manage-education'],
             ],
         ],
         'healthcare' => [

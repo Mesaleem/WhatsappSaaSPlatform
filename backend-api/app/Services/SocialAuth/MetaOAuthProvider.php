@@ -66,7 +66,7 @@ class MetaOAuthProvider implements SocialOAuthProviderInterface
 
     public function isEnabledFor(Account $account): bool
     {
-        return $account->isPlatformAccount() || (bool) ($account->allow_facebook || $account->allow_instagram);
+        return $account->isPlatformAccount() || $account->planAllowsMetaAssets() || (bool) ($account->allow_facebook || $account->allow_instagram);
     }
 
     public function callbackError(array $query): ?array

@@ -576,7 +576,7 @@ class EducationAttendanceTest extends TestCase
         [$account, $admin] = $this->classroom();
 
         $keys = $this->actingAs($admin)->getJson('/api/auth/me')->json('user.industry_modules');
-        $this->assertEqualsCanonicalizing(['education.students', 'education.batches', 'education.attendance'], $keys);
+        $this->assertEqualsCanonicalizing(['education.students', 'education.batches', 'education.attendance', 'education.exams', 'education.alerts', 'education.announcements'], $keys);
         $this->assertNotContains('education.fees', $keys);
 
         AccountEntitlement::where('account_id', $account->id)->update(['revoked_at' => now()]);
@@ -592,7 +592,7 @@ class EducationAttendanceTest extends TestCase
 
         $this->actingAs($admin)->getJson(self::BASE.'/students')->assertOk()->assertJsonCount(3, 'data');
         $this->actingAs($admin)->getJson(self::BASE.'/groups')->assertOk()->assertJsonPath('data.0.students_count', 3);
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => '919800009999'])->assertCreated();
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800009999'])->assertCreated();
         $this->actingAs($admin)->getJson('/api/crm/contacts')->assertOk();
         // CRM contact merge still moves the student, and the attendance follows the student row.
         $this->assertSame(1, EducationAttendance::where('student_id', $a->id)->count());

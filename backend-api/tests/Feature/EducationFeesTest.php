@@ -331,8 +331,8 @@ class EducationFeesTest extends TestCase
     public function test_billing_is_sold_through_plan_management_and_is_in_no_seeded_plan(): void
     {
         $this->assertTrue(Capability::where('slug', 'billing_collections')->exists());
-        $this->assertSame(0, Plan::query()->whereHas('capabilities', fn ($q) => $q->where('slug', 'billing_collections'))->count(), 'no seeded plan bundles billing');
-        $this->assertSame(0, Plan::query()->whereHas('capabilities', fn ($q) => $q->where('slug', 'industry_education'))->count());
+        $this->assertSame(['education'], Plan::query()->whereHas('capabilities', fn ($q) => $q->where('slug', 'billing_collections'))->pluck('slug')->all(), 'only the Education plan bundles billing');
+        $this->assertSame(['education'], Plan::query()->whereHas('capabilities', fn ($q) => $q->where('slug', 'industry_education'))->pluck('slug')->all());
 
         $super = $this->superAdmin();
         $this->actingAs($super)->postJson('/api/admin/plans-management', [
@@ -495,6 +495,6 @@ class EducationFeesTest extends TestCase
         $this->actingAs($admin)->getJson(self::BASE.'/students')->assertOk();
         $this->actingAs($admin)->getJson(self::BASE.'/groups')->assertOk();
         $keys = $this->actingAs($admin)->getJson('/api/auth/me')->json('user.industry_modules');
-        $this->assertEqualsCanonicalizing(['education.students', 'education.batches', 'education.attendance', 'education.fees'], $keys);
+        $this->assertEqualsCanonicalizing(['education.students', 'education.batches', 'education.attendance', 'education.fees', 'education.exams', 'education.alerts', 'education.announcements'], $keys);
     }
 }

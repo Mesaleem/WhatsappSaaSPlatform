@@ -101,7 +101,7 @@ class IndustryFoundationTest extends TestCase
             foreach ($industry['modules'] as $moduleKey => $module) {
                 $this->assertContains($module['crm_anchor'], ['contact', 'lead'], "{$key}.{$moduleKey} hangs off an existing CRM record");
                 // Only Education's modules have shipped (Phase 11 Tasks 2-4); every other module is registered only.
-                $shipped = $key === 'education' && in_array($moduleKey, ['students', 'batches', 'attendance', 'fees'], true);
+                $shipped = $key === 'education' && in_array($moduleKey, ['students', 'batches', 'attendance', 'fees', 'exams', 'alerts', 'announcements'], true);
                 $this->assertSame($shipped, $module['available'], "{$key}.{$moduleKey} availability");
                 if (isset($module['requires_capability'])) {
                     $this->assertTrue(Capability::where('slug', $module['requires_capability'])->exists(), "{$key}.{$moduleKey}: shared capability row exists");
@@ -309,8 +309,8 @@ class IndustryFoundationTest extends TestCase
         $this->assertTrue($context['allowed']);
         // Tasks 2-4 shipped students, batches, attendance and fees; the probe is only registered. Fees also needs
         // the generic billing_collections capability, which this account does not hold.
-        $this->assertSame(['students' => true, 'batches' => true, 'attendance' => true, 'fees' => false, 'probe' => false], array_column($context['modules'], 'allowed', 'key'));
-        $this->assertEqualsCanonicalizing(['education.students', 'education.batches', 'education.attendance'], $this->actingAs($admin)->getJson('/api/auth/me')->json('user.industry_modules'));
+        $this->assertSame(['students' => true, 'batches' => true, 'attendance' => true, 'fees' => false, 'exams' => true, 'alerts' => true, 'announcements' => true, 'probe' => false], array_column($context['modules'], 'allowed', 'key'));
+        $this->assertEqualsCanonicalizing(['education.students', 'education.batches', 'education.attendance', 'education.exams', 'education.alerts', 'education.announcements'], $this->actingAs($admin)->getJson('/api/auth/me')->json('user.industry_modules'));
 
         // Ship `fees` (with its own permission) for this test only.
         config(['industries.industries.education.modules.probe.available' => true, 'industries.industries.education.modules.probe.permission' => 'manage-students-probe']);
@@ -369,7 +369,8 @@ class IndustryFoundationTest extends TestCase
         $this->assertCount(5, $industrySlugs);
 
         // No seeded plan sells an industry unless an admin adds it.
-        $this->assertSame(0, Plan::query()->whereHas('capabilities', fn ($q) => $q->whereIn('slug', $industrySlugs))->count());
+        // Only the Education plan (2026-10-19) sells an industry; the others need an admin to add one.
+        $this->assertSame(['education'], Plan::query()->whereHas('capabilities', fn ($q) => $q->whereIn('slug', $industrySlugs))->pluck('slug')->all());
 
         $this->actingAs($admin)->postJson('/api/admin/plans-management', [
             'slug' => 'clinic_pack', 'label' => 'Clinic Pack', 'price' => 999, 'duration_days' => 30, 'engine_type' => 'meta', 'billing_model' => 'flat_quota',

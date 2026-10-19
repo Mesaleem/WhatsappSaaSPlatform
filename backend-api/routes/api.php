@@ -832,6 +832,9 @@ Route::middleware('auth:sanctum')->group(function () {
         // Students and Classes/Batches are separate registry modules, so each group names its own.
         Route::prefix('industry/education')->group(function () {
             Route::middleware('industry.guard:education,students')->prefix('students')->group(function () {
+                // 2026-10-19 — import students (and parents, batches) from a CSV file.
+                Route::get('/import-template', [\App\Http\Controllers\Api\Industry\EducationStudentImportController::class, 'template']);
+                Route::post('/import', [\App\Http\Controllers\Api\Industry\EducationStudentImportController::class, 'import'])->middleware('throttle:10,1');
                 Route::get('/', [EducationStudentController::class, 'index']);
                 Route::post('/', [EducationStudentController::class, 'store']);
                 Route::get('/{id}', [EducationStudentController::class, 'show'])->whereNumber('id');
@@ -868,6 +871,28 @@ Route::middleware('auth:sanctum')->group(function () {
                 Route::post('/students/{id}/fees/{feeId}/reinstate', [EducationFeeController::class, 'reinstate'])->whereNumber(['id', 'feeId']);
                 Route::get('/students/{id}/fee-payments', [EducationFeeController::class, 'studentPayments'])->whereNumber('id');
                 Route::get('/fee-payments', [EducationFeeController::class, 'payments']);
+            });
+
+            // 2026-10-19 — tests & results, and WhatsApp alerts to parents (own registry modules).
+            Route::middleware('industry.guard:education,exams')->prefix('exams')->group(function () {
+                Route::get('/', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'index']);
+                Route::post('/', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'store']);
+                Route::patch('/{id}', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'update'])->whereNumber('id');
+                Route::delete('/{id}', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'destroy'])->whereNumber('id');
+                Route::get('/{id}/results', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'results'])->whereNumber('id');
+                Route::put('/{id}/results', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'saveResults'])->whereNumber('id');
+                Route::post('/{id}/send', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'send'])->whereNumber('id')->middleware('throttle:10,1');
+            });
+            Route::middleware('industry.guard:education,announcements')->prefix('announcements')->group(function () {
+                Route::get('/', [\App\Http\Controllers\Api\Industry\EducationAnnouncementController::class, 'index']);
+                Route::get('/groups', [\App\Http\Controllers\Api\Industry\EducationAnnouncementController::class, 'groups']);
+                Route::post('/', [\App\Http\Controllers\Api\Industry\EducationAnnouncementController::class, 'store'])->middleware('throttle:20,1');
+            });
+            Route::middleware('industry.guard:education,alerts')->prefix('alerts')->group(function () {
+                Route::get('/', [\App\Http\Controllers\Api\Industry\EducationAlertController::class, 'index']);
+                Route::post('/report-now', [\App\Http\Controllers\Api\Industry\EducationAlertController::class, 'reportNow'])->middleware('throttle:5,1');
+                Route::get('/settings', [\App\Http\Controllers\Api\Industry\EducationAlertController::class, 'settings']);
+                Route::put('/settings', [\App\Http\Controllers\Api\Industry\EducationAlertController::class, 'saveSettings']);
             });
         });
 

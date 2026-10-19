@@ -110,7 +110,7 @@ class EducationFoundationTest extends TestCase
     {
         [$account, $admin] = $this->ready();
 
-        $response = $this->actingAs($admin)->postJson(self::BASE.'/students', [
+        $response = $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 
             'phone_number' => '+91 98000 00002', 'name' => 'Ravi Kumar', 'email' => 'ravi@example.com',
             'admission_number' => 'ADM-001', 'admission_date' => '2026-06-01', 'status' => 'active', 'metadata' => ['house' => 'Blue'],
         ])->assertCreated()->assertJsonPath('data.contact.name', 'Ravi Kumar')->assertJsonPath('data.contact.phone_number', '919800000002')
@@ -134,8 +134,8 @@ class EducationFoundationTest extends TestCase
         $admin->givePermissionTo('manage-crm');
         $this->grant($account, 'crm');
 
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['contact_id' => $contact->id])->assertCreated()->assertJsonPath('data.contact.id', $contact->id);
-        $this->assertSame(1, Contact::count(), 'no second contact was made');
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'contact_id' => $contact->id])->assertCreated()->assertJsonPath('data.contact.id', $contact->id);
+        $this->assertSame(2, Contact::count(), 'no second contact for the student — only the parent was added');
 
         // The same person is still an ordinary CRM contact.
         $this->actingAs($admin)->getJson('/api/crm/contacts')->assertOk()->assertJsonPath('data.0.id', $contact->id);
@@ -148,10 +148,10 @@ class EducationFoundationTest extends TestCase
         $this->student($account, $contact);
         $before = $this->rows();
 
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['contact_id' => $contact->id])->assertStatus(422)->assertJsonValidationErrors('contact_id');
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['contact_id' => 999999])->assertStatus(422)->assertJsonValidationErrors('contact_id');
-        $this->actingAs($admin)->postJson(self::BASE.'/students', [])->assertStatus(422)->assertJsonValidationErrors('contact_id');
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => 'abc'])->assertStatus(422);
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'contact_id' => $contact->id])->assertStatus(422)->assertJsonValidationErrors('contact_id');
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'contact_id' => 999999])->assertStatus(422)->assertJsonValidationErrors('contact_id');
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], ])->assertStatus(422)->assertJsonValidationErrors('contact_id');
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => 'abc'])->assertStatus(422);
         $this->assertSame($before, $this->rows());
     }
 
@@ -205,15 +205,15 @@ class EducationFoundationTest extends TestCase
         $second = $this->student($account);
 
         $before = $this->rows();
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => '919800000050', 'admission_number' => 'ADM-7'])
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000050', 'admission_number' => 'ADM-7'])
             ->assertStatus(422)->assertJsonValidationErrors('admission_number');
         $this->assertSame($before, $this->rows(), 'the CRM contact for the rejected student was rolled back too');
 
         $this->actingAs($admin)->patchJson(self::BASE.'/students/'.$second->id, ['admission_number' => 'ADM-7'])->assertStatus(422)->assertJsonValidationErrors('admission_number');
         // Re-saving a student's own number is fine; so is any number of students with none.
         $this->actingAs($admin)->patchJson(self::BASE.'/students/'.EducationStudent::where('admission_number', 'ADM-7')->where('account_id', $account->id)->value('id'), ['admission_number' => 'ADM-7'])->assertOk();
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => '919800000051'])->assertCreated();
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => '919800000052'])->assertCreated();
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000051'])->assertCreated();
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000052'])->assertCreated();
     }
 
     // ================================================================== classes / batches
@@ -269,7 +269,7 @@ class EducationFoundationTest extends TestCase
         $a = $this->group($account, 'Class 5');
         $b = $this->group($account, 'Class 6');
 
-        $created = $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => '919800000060', 'group_ids' => [$a->id]])->assertCreated()->assertJsonCount(1, 'data.groups');
+        $created = $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000060', 'group_ids' => [$a->id]])->assertCreated()->assertJsonCount(1, 'data.groups');
         $id = $created->json('data.id');
 
         $this->actingAs($admin)->putJson(self::BASE."/students/{$id}/groups", ['group_ids' => [$a->id, $b->id]])->assertOk()->assertJsonCount(2, 'data.groups');
@@ -289,8 +289,8 @@ class EducationFoundationTest extends TestCase
         $student->groups()->attach($own->id, ['account_id' => $account->id]);
         $before = $this->rows();
 
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => '919800000070', 'group_ids' => [$own->id, $foreign->id]])->assertStatus(422)->assertJsonValidationErrors('group_ids');
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => '919800000070', 'group_ids' => [999999]])->assertStatus(422);
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000070', 'group_ids' => [$own->id, $foreign->id]])->assertStatus(422)->assertJsonValidationErrors('group_ids');
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000070', 'group_ids' => [999999]])->assertStatus(422);
         $this->assertSame($before, $this->rows());
 
         $this->actingAs($admin)->putJson(self::BASE."/students/{$student->id}/groups", ['group_ids' => [$foreign->id]])->assertStatus(422);
@@ -316,8 +316,8 @@ class EducationFoundationTest extends TestCase
         $this->assertSame(2, EducationStudentGuardian::where('contact_id', $mother->id)->count());
         $this->assertNull(EducationStudent::where('contact_id', $mother->id)->first(), 'being a parent does not make her a student');
 
-        // A student with no guardian is fine too.
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => '919800000082'])->assertCreated()->assertJsonCount(0, 'data.guardians');
+        // 2026-10-19 (owner request): a parent / guardian is required — the alerts go to them.
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => '919800000082'])->assertStatus(422)->assertJsonValidationErrors('guardians');
     }
 
     public function test_guardians_can_be_given_when_creating_the_student(): void
@@ -476,7 +476,7 @@ class EducationFoundationTest extends TestCase
         $student = $this->student($account);
         $group = $this->group($account);
         $routes = [
-            ['getJson', '/students'], ['postJson', '/students', ['phone_number' => '919800000170']], ['getJson', "/students/{$student->id}"], ['patchJson', "/students/{$student->id}", ['status' => 'inactive']],
+            ['getJson', '/students'], ['postJson', '/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000170']], ['getJson', "/students/{$student->id}"], ['patchJson', "/students/{$student->id}", ['status' => 'inactive']],
             ['postJson', "/students/{$student->id}/guardians", ['phone_number' => '919800000171', 'relationship' => 'parent']], ['putJson', "/students/{$student->id}/groups", ['group_ids' => []]],
             ['getJson', '/groups'], ['postJson', '/groups', ['name' => 'Z']], ['getJson', "/groups/{$group->id}"], ['patchJson', "/groups/{$group->id}", ['name' => 'Y']],
         ];
@@ -530,7 +530,7 @@ class EducationFoundationTest extends TestCase
         $this->actingAs($viewer)->getJson(self::BASE.'/students')->assertOk();
         $this->actingAs($viewer)->getJson(self::BASE.'/groups')->assertOk();
         $this->actingAs($viewer)->getJson(self::BASE."/students/{$student->id}")->assertOk();
-        $this->actingAs($viewer)->postJson(self::BASE.'/students', ['phone_number' => '919800000180'])->assertForbidden()->assertJsonPath('error_code', 'PERMISSION_DENIED');
+        $this->actingAs($viewer)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000180'])->assertForbidden()->assertJsonPath('error_code', 'PERMISSION_DENIED');
         $this->actingAs($viewer)->patchJson(self::BASE."/students/{$student->id}", ['status' => 'inactive'])->assertForbidden();
         $this->actingAs($viewer)->postJson(self::BASE.'/groups', ['name' => 'Nope'])->assertForbidden();
         $this->assertSame(1, EducationStudent::count());
@@ -550,7 +550,7 @@ class EducationFoundationTest extends TestCase
 
         $this->actingAs($admin)->getJson(self::BASE.'/students')->assertOk();
         $this->actingAs($admin)->getJson(self::BASE.'/groups')->assertOk();
-        $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => '919800000190'])->assertForbidden();
+        $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000190'])->assertForbidden();
         $this->actingAs($admin)->patchJson(self::BASE."/students/{$student->id}", ['status' => 'inactive'])->assertForbidden();
         $this->actingAs($admin)->postJson(self::BASE.'/groups', ['name' => 'Late'])->assertForbidden();
         $this->actingAs($admin)->putJson(self::BASE."/students/{$student->id}/groups", ['group_ids' => []])->assertForbidden();
@@ -584,7 +584,7 @@ class EducationFoundationTest extends TestCase
         // linking the other tenant's contact / group to MY student
         $this->actingAs($adminA)->postJson(self::BASE."/students/{$studentA->id}/guardians", ['contact_id' => $dadB->id, 'relationship' => 'parent'])->assertStatus(422);
         $this->actingAs($adminA)->putJson(self::BASE."/students/{$studentA->id}/groups", ['group_ids' => [$groupB->id]])->assertStatus(422);
-        $this->actingAs($adminA)->postJson(self::BASE.'/students', ['contact_id' => $dadB->id])->assertStatus(422);
+        $this->actingAs($adminA)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'contact_id' => $dadB->id])->assertStatus(422);
         $this->assertSame(0, EducationStudentGuardian::count());
         $this->assertSame(0, DB::table('education_group_members')->count());
     }
@@ -595,7 +595,7 @@ class EducationFoundationTest extends TestCase
         [$b] = $this->ready();
 
         // body, and query
-        $this->actingAs($adminA)->postJson(self::BASE.'/students', ['phone_number' => '919800000210', 'account_id' => $b->id])->assertCreated();
+        $this->actingAs($adminA)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000210', 'account_id' => $b->id])->assertCreated();
         $this->actingAs($adminA)->postJson(self::BASE.'/groups?account_id='.$b->id, ['name' => 'Forged', 'account_id' => $b->id]);
 
         $this->assertSame(0, EducationStudent::where('account_id', $b->id)->count());
@@ -617,12 +617,12 @@ class EducationFoundationTest extends TestCase
         $actor = $this->userOf($agent);
 
         $this->actingAs($actor)->getJson(self::BASE.'/students?account_id='.$own->id)->assertOk()->assertJsonPath('data.0.id', $ownStudent->id);
-        $this->actingAs($actor)->postJson(self::BASE.'/students?account_id='.$own->id, ['phone_number' => '919800000220'])->assertCreated();
+        $this->actingAs($actor)->postJson(self::BASE.'/students?account_id='.$own->id, ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000220'])->assertCreated();
         $this->assertSame(1, EducationStudent::where('account_id', $own->id)->where('id', '!=', $ownStudent->id)->count());
 
         $this->actingAs($actor)->getJson(self::BASE.'/students?account_id='.$strangers->id)->assertNotFound();
         $this->actingAs($actor)->getJson(self::BASE."/students/{$strangerStudent->id}?account_id=".$strangers->id)->assertNotFound();
-        $this->actingAs($actor)->postJson(self::BASE.'/students?account_id='.$strangers->id, ['phone_number' => '919800000221'])->assertNotFound();
+        $this->actingAs($actor)->postJson(self::BASE.'/students?account_id='.$strangers->id, ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000221'])->assertNotFound();
         $this->assertSame(1, EducationStudent::where('account_id', $strangers->id)->count());
 
         // Acting as itself, the agent sees only its own (empty) education data, never a child's.
@@ -652,7 +652,7 @@ class EducationFoundationTest extends TestCase
         $this->assertSame(1, EducationStudent::where('account_id', $platform->id)->count());
 
         $this->actingAs($admin)->getJson(self::BASE.'/students?account_id='.$client->id)->assertOk()->assertJsonPath('data.0.contact.name', 'Client kid')->assertJsonCount(1, 'data');
-        $this->actingAs($admin)->postJson(self::BASE.'/students?account_id='.$client->id, ['phone_number' => '919800000233'])->assertCreated();
+        $this->actingAs($admin)->postJson(self::BASE.'/students?account_id='.$client->id, ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000233'])->assertCreated();
         $this->assertSame(1, EducationStudent::where('account_id', $platform->id)->count(), 'nothing landed on the Platform account');
         $this->actingAs($admin)->getJson(self::BASE.'/students?account_id=99999999')->assertNotFound();
 
@@ -668,7 +668,7 @@ class EducationFoundationTest extends TestCase
         $service = app(\App\Services\Education\EducationStudentService::class);
         $auto = $service->create($account, ['phone_number' => '919800000240', 'name' => 'Imported']);
         // … or by hand: the same row, the same gate.
-        $manual = $this->actingAs($admin)->postJson(self::BASE.'/students', ['phone_number' => '919800000241'])->assertCreated()->json('data.id');
+        $manual = $this->actingAs($admin)->postJson(self::BASE.'/students', ['guardians' => [['phone_number' => '919700000001', 'name' => 'Parent', 'relationship' => 'parent']], 'phone_number' => '919800000241'])->assertCreated()->json('data.id');
 
         Role::firstOrCreate(['name' => 'edu_viewer2', 'guard_name' => 'web'])->syncPermissions(['view-education']);
         $viewer = $this->userOf($account, 'edu_viewer2');
@@ -683,7 +683,7 @@ class EducationFoundationTest extends TestCase
 
     public function test_the_education_capability_is_in_no_seeded_plan_and_is_sold_through_plan_management(): void
     {
-        $this->assertSame(0, Plan::query()->whereHas('capabilities', fn ($q) => $q->where('slug', 'industry_education'))->count(), 'no seeded plan bundles Education');
+        $this->assertSame(['education'], Plan::query()->whereHas('capabilities', fn ($q) => $q->where('slug', 'industry_education'))->pluck('slug')->all(), 'only the Education plan bundles Education');
 
         $super = $this->superAdmin();
         $this->actingAs($super)->postJson('/api/admin/plans-management', [
@@ -703,7 +703,7 @@ class EducationFoundationTest extends TestCase
         [$account, $admin] = $this->ready();
 
         $keys = $this->actingAs($admin)->getJson('/api/auth/me')->json('user.industry_modules');
-        $this->assertEqualsCanonicalizing(['education.students', 'education.batches', 'education.attendance'], $keys);
+        $this->assertEqualsCanonicalizing(['education.students', 'education.batches', 'education.attendance', 'education.exams', 'education.alerts', 'education.announcements'], $keys);
 
         // Fees also needs the generic billing_collections capability, which this account does not hold.
         $this->assertNotContains('education.fees', $keys);

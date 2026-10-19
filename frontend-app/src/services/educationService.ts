@@ -20,6 +20,15 @@ import type {
   RecordPaymentPayload,
   StudentFee,
   StudentFeeLedger,
+  AlertSettings,
+  AlertSettingsResponse,
+  AnnouncementPayload,
+  EducationAlertRow,
+  EducationAnnouncement,
+  EducationExam,
+  ExamPayload,
+  ExamSheet,
+  StudentImportResult,
 } from '../types/education';
 
 /**
@@ -101,6 +110,72 @@ const educationService = {
   },
   studentFeePayments(studentId: number, page = 1, perPage = 20) {
     return axiosInstance.get<FeePaymentPage>(`${BASE}/students/${studentId}/fee-payments`, { params: { page, per_page: perPage } }).then((res) => res.data);
+  },
+
+  // ---------------------------------------------------------------- import (2026-10-19)
+  /** The sample Excel (or CSV) file with the import columns and three example rows. */
+  importTemplate(format: 'xlsx' | 'csv' = 'xlsx') {
+    return axiosInstance.get<Blob>(`${BASE}/students/import-template`, { params: format === 'csv' ? { format } : {}, responseType: 'blob' }).then((res) => res.data);
+  },
+  importStudents(file: File) {
+    const body = new FormData();
+    body.append('file', file);
+    return axiosInstance.post<StudentImportResult>(`${BASE}/students/import`, body).then((res) => res.data);
+  },
+
+  // ---------------------------------------------------------------- tests & results (2026-10-19)
+  listExams(groupId?: number | null) {
+    return axiosInstance.get<{ data: EducationExam[] }>(`${BASE}/exams`, { params: groupId ? { group_id: groupId } : {} }).then((res) => res.data.data);
+  },
+  createExam(payload: ExamPayload) {
+    return axiosInstance.post<EducationEnvelope<EducationExam>>(`${BASE}/exams`, payload).then((res) => res.data);
+  },
+  deleteExam(id: number) {
+    return axiosInstance.delete<{ message: string }>(`${BASE}/exams/${id}`).then((res) => res.data);
+  },
+  examResults(id: number) {
+    return axiosInstance.get<{ data: ExamSheet }>(`${BASE}/exams/${id}/results`).then((res) => res.data.data);
+  },
+  saveExamResults(id: number, records: Array<{ student_id: number; marks: number | null; absent: boolean; remarks: string | null }>) {
+    return axiosInstance.put<{ message: string; data: ExamSheet }>(`${BASE}/exams/${id}/results`, { records }).then((res) => res.data);
+  },
+  sendExamResults(id: number) {
+    return axiosInstance.post<{ message: string }>(`${BASE}/exams/${id}/send`).then((res) => res.data);
+  },
+
+  // ---------------------------------------------------------------- parent alerts (2026-10-19)
+  alertSettings() {
+    return axiosInstance.get<AlertSettingsResponse>(`${BASE}/alerts/settings`).then((res) => res.data);
+  },
+  saveAlertSettings(settings: Partial<AlertSettings>) {
+    return axiosInstance.put<{ message: string; data: AlertSettings }>(`${BASE}/alerts/settings`, settings).then((res) => res.data);
+  },
+  listAlerts(filters: { type?: string; status?: string } = {}, page = 1, perPage = 20) {
+    const params: Record<string, unknown> = { page, per_page: perPage };
+    if (filters.type) params.type = filters.type;
+    if (filters.status) params.status = filters.status;
+    return axiosInstance.get<EducationPaginated<EducationAlertRow>>(`${BASE}/alerts`, { params }).then((res) => res.data);
+  },
+  sendReportNow(from: string, to: string) {
+    return axiosInstance.post<{ message: string }>(`${BASE}/alerts/report-now`, { from, to }).then((res) => res.data);
+  },
+
+  // ---------------------------------------------------------------- announcements (2026-10-19)
+  listAnnouncements() {
+    return axiosInstance.get<{ data: EducationAnnouncement[] }>(`${BASE}/announcements`).then((res) => res.data.data);
+  },
+  announcementGroups() {
+    return axiosInstance.get<{ data: Array<{ id: number; name: string; group_type: string | null }> }>(`${BASE}/announcements/groups`).then((res) => res.data.data);
+  },
+  createAnnouncement(payload: AnnouncementPayload) {
+    const body = new FormData();
+    body.append('kind', payload.kind);
+    body.append('audience', payload.audience);
+    body.append('message', payload.message);
+    payload.group_ids.forEach((id) => body.append('group_ids[]', String(id)));
+    if (payload.file) body.append('file', payload.file);
+    if (payload.contact_group_id) body.append('contact_group_id', String(payload.contact_group_id));
+    return axiosInstance.post<{ message: string; data: EducationAnnouncement }>(`${BASE}/announcements`, body).then((res) => res.data);
   },
 };
 

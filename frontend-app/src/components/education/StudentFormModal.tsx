@@ -80,9 +80,8 @@ export default function StudentFormModal({
         status,
         group_ids: groupIds,
       };
-      if (guardianPhone.trim() !== '') {
-        payload.guardians = [{ phone_number: guardianPhone.trim(), name: guardianName.trim() === '' ? null : guardianName.trim(), relationship }];
-      }
+      // A parent / guardian is required (2026-10-19): every alert, fee reminder and result goes to them.
+      payload.guardians = [{ phone_number: guardianPhone.trim(), name: guardianName.trim() === '' ? null : guardianName.trim(), relationship }];
       call = educationService.createStudent(payload);
     }
 
@@ -183,11 +182,13 @@ export default function StudentFormModal({
 
           {!student && (
             <fieldset className="rounded-lg border border-slate-200 p-3">
-              <legend className="px-1 text-xs font-medium text-slate-600">Parent / guardian (optional)</legend>
+              <legend className="px-1 text-xs font-medium text-slate-600">Parent / guardian<span className="text-red-500" aria-hidden="true"> *</span></legend>
               <div className="grid grid-cols-3 gap-3">
                 <label className="col-span-3 block text-xs font-medium text-slate-600 sm:col-span-1">
-                  Phone
-                  <input className={inputClass} aria-label="Guardian phone" value={guardianPhone} onChange={(e) => setGuardianPhone(e.target.value)} maxLength={32} />
+                  Phone<span className="text-red-500" aria-hidden="true"> *</span>
+                  <input className={inputClass} aria-label="Guardian phone" value={guardianPhone} onChange={(e) => setGuardianPhone(e.target.value)} maxLength={32} required />
+                  {field('guardians')}
+                  {field('guardians.0.phone_number')}
                   {field('guardians.0.contact_id')}
                 </label>
                 <label className="col-span-3 block text-xs font-medium text-slate-600 sm:col-span-1">

@@ -733,6 +733,12 @@ class Account extends Model
         if ($this->isPlatformAccount() && in_array($assetType, ['facebook_page', 'meta_ad_account', 'instagram'], true)) {
             return true;
         }
+        // A client on a plan (2026-10-19): the plan decides, like its menu. A plan with Social / Ads
+        // (Meta Pro) opens Social Accounts, so its Meta assets may be connected without the old
+        // per-account allow_* switches, which nobody sets for plan clients any more.
+        if ($this->planAllowsMetaAssets() && in_array($assetType, ['facebook_page', 'meta_ad_account', 'instagram'], true)) {
+            return true;
+        }
 
         return match ($assetType) {
             'facebook_page', 'meta_ad_account' => (bool) $this->allow_facebook,
@@ -741,5 +747,11 @@ class Account extends Model
             'youtube_channel' => (bool) $this->allow_youtube,
             default => false,
         };
+    }
+
+    /** A plan-driven client whose plan opens Social Accounts (the social or ads capability). */
+    public function planAllowsMetaAssets(): bool
+    {
+        return $this->modules_from_plan && $this->account_type === 'client' && $this->hasModuleEnabled('social_accounts');
     }
 }

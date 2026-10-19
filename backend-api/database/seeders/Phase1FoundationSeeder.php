@@ -222,6 +222,8 @@ class Phase1FoundationSeeder extends Seeder
         // Business stay seeded and active here (test fixtures); production retires them.
         // QA fixes (2026-10-14): the Developer API, so leads can come from a website / another system.
         'crm' => ['crm', 'external_api'],
+        // Education plan (2026-10-19): only the education features + fees + WhatsApp groups.
+        'education' => ['industry_education', 'billing_collections', 'whatsapp_groups'],
         'meta_growth' => ['whatsapp_send', 'journey_automation', 'external_api'],
         // QA fixes (2026-10-14, owner): AI is part of Meta Pro.
         'meta_pro' => ['whatsapp_send', 'journey_automation', 'crm', 'ads', 'social', 'external_api', 'ai'],
@@ -274,6 +276,9 @@ class Phase1FoundationSeeder extends Seeder
         'business' => ['label' => 'Business', 'price' => 7999.00, 'duration_days' => 30, 'description' => '10,000 messages/month over the official Meta Cloud API.', 'capability' => 'whatsapp_send', 'usage_limit' => 10000, 'engine_type' => 'meta', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 10000, 'included_credits' => 0],
         'crm' => ['label' => 'CRM', 'price' => 999.00, 'duration_days' => 30, 'description' => 'CRM with WhatsApp: leads, contacts, pipeline, deals, companies and tasks; send quotations, invoices and receipts on WhatsApp (QR).', 'capability' => 'crm', 'usage_limit' => null, 'engine_type' => 'qr', 'billing_model' => 'unlimited', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
             'limits' => ['max_users' => 3, 'max_meta_templates' => 0, 'max_flows' => 0, 'max_broadcasts_per_month' => 0, 'marketing_message_limit' => 0]],
+        'education' => ['label' => 'Education', 'price' => 699.00, 'duration_days' => 30, 'description' => 'For tuition classes, coaching and colleges: students, attendance, fees, tests and parent alerts on WhatsApp (QR).', 'capability' => 'industry_education', 'usage_limit' => null, 'engine_type' => 'qr', 'billing_model' => 'unlimited', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
+            // Hidden (owner, 2026-10-19): the Super Admin gives it to an institute that asks.
+            'limits' => ['max_users' => 2, 'max_meta_templates' => 0, 'max_flows' => 0, 'max_broadcasts_per_month' => 0, 'marketing_message_limit' => 0], 'is_public' => false],
         'meta_growth' => ['label' => 'Meta Growth', 'price' => 1999.00, 'duration_days' => 30, 'description' => 'Official Meta WhatsApp API. Pay per message from your wallet (first 1,000 service messages a month free), journey builder, WhatsApp Flows and Meta templates.', 'capability' => 'whatsapp_send', 'usage_limit' => null, 'engine_type' => 'meta', 'billing_model' => 'wallet', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
             'limits' => ['max_users' => 3, 'max_meta_templates' => null, 'max_flows' => 3, 'max_broadcasts_per_month' => 10, 'marketing_message_limit' => null]],
         'meta_pro' => ['label' => 'Meta Pro', 'price' => 2999.00, 'duration_days' => 30, 'description' => 'Official Meta WhatsApp API with CRM, Meta Ads and social. Pay per message from your wallet (first 1,000 service messages a month free).', 'capability' => 'whatsapp_send', 'usage_limit' => null, 'engine_type' => 'meta', 'billing_model' => 'wallet', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
