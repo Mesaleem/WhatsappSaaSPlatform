@@ -43,13 +43,13 @@ vi.mock('../../core/context/AuthContext', () => ({
 const WORKFLOW = [
   'Dashboard', 'Analytics', 'Message Logs', 'Notifications',
   'Manage Clients', 'My Clients', 'Team Users',
-  'WhatsApp Setup', 'Send Notification', 'Contact Groups', 'Template Manager', 'Chatbot Rules', 'Journey Builder',
+  'WhatsApp Setup', 'Send Notification', 'Contact Groups', 'QR Templates', 'Chatbot Rules', 'Journey Builder',
   'Developer API',
   'Social Accounts', 'Social Inbox', 'Comment Rules', 'Social Analytics', 'Social Reports',
   'Meta Ads Launcher', 'Ads Dashboard',
   'Instant Lead CRM', 'CRM Leads', 'CRM Pipeline', 'CRM Deals', 'CRM Tasks', 'CRM Contacts', 'CRM Companies', 'Sales Dashboard', 'Quotes & Invoices', 'Payments Received', 'Products', 'Sales Settings', 'CRM Tags', 'CRM Analytics',
   'Education',
-  'Billing & Plans', 'Add-ons', 'Plans', 'Admin Gateway Settings', 'Social Gateway Settings', 'Device Settings', 'Route Master', 'Activity Logs', 'Audit Logs', 'Quota Top-Up Requests',
+  'Billing & Plans', 'Add-ons', 'Plans', 'Payment Gateway Settings', 'Social Gateway Settings', 'Device Settings', 'Route Master', 'Activity Logs', 'Audit Logs', 'Quota Top-Up Requests',
 ];
 
 function sidebarLabels(): string[] {

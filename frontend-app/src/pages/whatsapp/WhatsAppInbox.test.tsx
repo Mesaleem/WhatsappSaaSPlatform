@@ -8,7 +8,7 @@ import whatsappInboxService from '../../services/whatsappInboxService';
 
 /** WhatsApp inbox (QA fixes, 2026-10-14). */
 
-vi.mock('../../services/whatsappInboxService', () => ({ default: { threads: vi.fn(), messages: vi.fn(), reply: vi.fn() } }));
+vi.mock('../../services/whatsappInboxService', () => ({ default: { threads: vi.fn(), messages: vi.fn(), reply: vi.fn(), resolveHandover: vi.fn() } }));
 vi.mock('../../core/context/TenantContext', () => ({ useTenant: () => ({ selectedAccountId: null }) }));
 vi.mock('../../components/common/actionGateHooks', () => ({ useClientGate: () => ({ openPicker: vi.fn(), picker: null, guard: vi.fn() }) }));
 const readOnly = { value: false };
@@ -51,6 +51,19 @@ beforeEach(() => {
 });
 
 describe('WhatsAppInboxPage', () => {
+  it('shows a journey handover and hands the chat back to the bot (2026-10-19)', async () => {
+    const handed = thread({ with_agent: true, handover_note: 'billing', unread_count: 0 });
+    (whatsappInboxService.messages as Mock).mockResolvedValue({ thread: handed, data: messages });
+    (whatsappInboxService.resolveHandover as Mock).mockResolvedValue({ message: 'Handed back to the bot.', thread: thread({ with_agent: false, unread_count: 0 }) });
+    renderPage();
+
+    expect(await screen.findByText(/Needs an agent · billing/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /Hand back to bot/ }));
+
+    await waitFor(() => expect(whatsappInboxService.resolveHandover).toHaveBeenCalledWith(7));
+    await waitFor(() => expect(screen.queryByTestId('wa-handover')).toBeNull());
+  });
+
   it('lists conversations and opens the newest one with both directions', async () => {
     renderPage();
 

@@ -108,6 +108,14 @@ class MetaWebhookController extends Controller
             ->pluck('meta_webhook_verify_token')
             ->contains(fn ($stored) => is_string($stored) && hash_equals($stored, $token));
 
+        // 2026-10-19 — the PLATFORM Meta app (Embedded Signup for every client) registers this
+        // webhook once, before any client exists: its verify token is the one shown in Super
+        // Admin → Social Gateway Settings → Meta → Webhook Verify Token.
+        if (! $matches) {
+            $platformToken = \App\Models\SocialProviderConfig::findByProviderCached('meta')?->webhook_verify_token;
+            $matches = is_string($platformToken) && $platformToken !== '' && hash_equals($platformToken, (string) $token);
+        }
+
         if (! $matches) {
             Log::warning('Meta webhook verification failed: no matching verify token.');
 
@@ -627,10 +635,22 @@ class MetaWebhookController extends Controller
                 default => null,
             };
 
+            // 2026-10-19 — a shared location, or the address form's answer, goes to a journey
+            // waiting at a Request Location / Request Address node (and only there; for anyone
+            // else it stays an inbox-only message as before).
+            $richReply = self::richReply((string) $type, $message);
+            if ($richReply !== null && ! app(\App\Services\WhatsApp\WhatsAppJourneyEngine::class)->awaitsRichReply($accountId, (string) $from)) {
+                $richReply = null;
+            }
+
             // QA fixes (2026-10-14): every customer message is kept in the WhatsApp
             // inbox — media / location / contacts as a short label with the caption.
             $wamidForInbox = $message['id'] ?? null;
             $inboxText = $body ?? self::inboxLabel((string) $type, $message);
+            if ($richReply !== null) {
+                $inboxText = $type === 'location' ? $inboxText : '[Address shared]';
+                $body = $richReply;
+            }
             if ($inboxText !== null && trim($inboxText) !== '') {
                 $senderName = null;
                 foreach ($contacts as $contact) {
@@ -639,7 +659,7 @@ class MetaWebhookController extends Controller
                     }
                 }
                 $recorded = app(\App\Services\WhatsApp\WhatsAppInbox::class)->recordInbound(
-                    $accountId, (string) $from, $inboxText, $body !== null ? 'text' : (string) $type, $senderName,
+                    $accountId, (string) $from, $inboxText, $body !== null && $richReply === null ? 'text' : (string) $type, $senderName,
                     is_string($wamidForInbox) && $wamidForInbox !== '' ? 'wamid:'.$wamidForInbox : null,
                 );
                 if ($recorded !== null && empty($referral)) {
@@ -691,6 +711,30 @@ class MetaWebhookController extends Controller
                 is_string($wamid) && $wamid !== '' ? 'wamid:'.$wamid : null,
             );
         }
+    }
+
+    /**
+     * 2026-10-19 — a location message as "[Location] {json}", or the WhatsApp address form's
+     * answer (interactive nfm_reply, name address_message) as "[Address] {json}" -- the shape
+     * WhatsAppJourneyEngine::captureRichReply() reads. Null for anything else.
+     */
+    private static function richReply(string $type, array $message): ?string
+    {
+        if ($type === 'location' && isset($message['location']['latitude'], $message['location']['longitude'])) {
+            $location = array_intersect_key($message['location'], array_flip(['latitude', 'longitude', 'name', 'address']));
+
+            return '[Location] '.json_encode($location, JSON_UNESCAPED_UNICODE);
+        }
+
+        $nfm = $message['interactive']['nfm_reply'] ?? null;
+        if ($type === 'interactive' && is_array($nfm) && ($nfm['name'] ?? null) === 'address_message') {
+            $fields = json_decode((string) ($nfm['response_json'] ?? ''), true);
+            $fields = is_array($fields['values'] ?? null) ? $fields['values'] : $fields;
+
+            return is_array($fields) ? '[Address] '.json_encode($fields, JSON_UNESCAPED_UNICODE) : null;
+        }
+
+        return null;
     }
 
     /** QA fixes (2026-10-14): a short inbox label for a non-text message, with its caption when it has one. */

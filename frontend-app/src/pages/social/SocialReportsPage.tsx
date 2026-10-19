@@ -71,6 +71,8 @@ export default function SocialReportsPage() {
 
     setIsLoading(true);
     setPageError(null);
+    // 2026-10-19: never keep the previous client's / month's figures while (or after failing) loading.
+    setSummary(null);
     reportsService
       .getSummary({ month })
       .then((data) => setSummary(data))
@@ -159,6 +161,9 @@ export default function SocialReportsPage() {
               </DismissibleAlert>
             )}
 
+            {/* 2026-10-19: a refused / failed load shows only the reason — no ₹0 / 0 cards that look like real figures. */}
+            {!pageError && (
+            <>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
               <KpiCard label="Total Ad Spend" value={isLoading ? '…' : formatMoney(summary?.total_ad_spend ?? 0)} />
               <KpiCard
@@ -261,6 +266,8 @@ export default function SocialReportsPage() {
                 </table>
               </TableCard>
             </div>
+            </>
+            )}
           </>
         )}
       </div>

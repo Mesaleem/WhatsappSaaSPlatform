@@ -167,9 +167,13 @@ class MetaConfigController extends Controller
     public function appCredentials(Request $request): JsonResponse
     {
         $session = $this->account($request)->whatsAppSession;
+        $app = self::signupApp($session);
 
         return response()->json([
-            'configured' => (bool) $session?->hasMetaAppConfigured(),
+            // 2026-10-18: true when "Connect with Facebook" can run -- with the client's own app, or the platform's.
+            'configured' => $app !== null,
+            'own_app' => (bool) $session?->hasMetaAppConfigured(),
+            'platform_app' => self::platformApp() !== null,
             'meta_app_id' => $session?->meta_app_id,
             'meta_config_id' => $session?->meta_config_id,
         ]);
@@ -223,18 +227,18 @@ class MetaConfigController extends Controller
      */
     public function oauthStart(Request $request): JsonResponse
     {
-        $session = $this->account($request)->whatsAppSession;
+        $app = self::signupApp($this->account($request)->whatsAppSession);
 
-        if (! $session?->hasMetaAppConfigured()) {
+        if ($app === null) {
             return response()->json([
-                'message' => 'Save your Meta App credentials first.',
+                'message' => 'Connecting with Facebook is not set up yet. Ask the platform administrator, or enter the details by hand below.',
                 'error_code' => 'META_APP_NOT_CONFIGURED',
             ], 422);
         }
 
         return response()->json([
-            'meta_app_id' => $session->meta_app_id,
-            'meta_config_id' => $session->meta_config_id,
+            'meta_app_id' => $app['app_id'],
+            'meta_config_id' => $app['config_id'],
         ]);
     }
 
@@ -269,11 +273,12 @@ class MetaConfigController extends Controller
         if ($refusal = $this->refuseUnlessMetaPlan($account)) {
             return $refusal;
         }
-        $session = $account->whatsAppSession;
+        $session = WhatsAppSession::firstOrNew(['account_id' => $account->id]);
+        $app = self::signupApp($session);
 
-        if (! $session?->hasMetaAppConfigured()) {
+        if ($app === null) {
             return response()->json([
-                'message' => 'Save your Meta App credentials first.',
+                'message' => 'Connecting with Facebook is not set up yet. Ask the platform administrator, or enter the details by hand below.',
                 'error_code' => 'META_APP_NOT_CONFIGURED',
             ], 422);
         }
@@ -300,7 +305,7 @@ class MetaConfigController extends Controller
             ], 409);
         }
 
-        $tokenResult = $this->exchangeCodeForToken($session->meta_app_id, $session->meta_app_secret, $data['code']);
+        $tokenResult = $this->exchangeCodeForToken($app['app_id'], $app['secret'], $data['code']);
 
         if (! $tokenResult['success']) {
             return response()->json([
@@ -347,6 +352,63 @@ class MetaConfigController extends Controller
     }
 
     /** QA fixes (2026-10-14): Meta credentials only for a plan on the Meta engine. */
+    /**
+     * The Meta app that runs Embedded Signup for this client (2026-10-18): the client's own app when
+     * it saved one, else the platform's -- the Meta app of Social Gateway Settings plus the
+     * platform's WhatsApp Embedded Signup configuration ID -- so a client only clicks "Connect with
+     * Facebook" and the callback fills in its number, WhatsApp Business Account and token.
+     *
+     * @return array{app_id: string, secret: string, config_id: string, source: string}|null
+     */
+    public static function signupApp(?WhatsAppSession $session): ?array
+    {
+        if ($session?->hasMetaAppConfigured()) {
+            return ['app_id' => (string) $session->meta_app_id, 'secret' => (string) $session->meta_app_secret, 'config_id' => (string) $session->meta_config_id, 'source' => 'own'];
+        }
+
+        return self::platformApp();
+    }
+
+    /** @return array{app_id: string, secret: string, config_id: string, source: string}|null */
+    public static function platformApp(): ?array
+    {
+        $meta = \App\Models\SocialProviderConfig::findByProviderCached('meta');
+        // Database only (like Connexxa's embedded-setup row): the Meta app in social_provider_configs,
+        // the Embedded Signup configuration ID in platform_settings — both set in Admin → Social settings.
+        $appId = (string) ($meta?->client_id ?? '');
+        $secret = (string) ($meta?->client_secret ?? '');
+        $configId = (string) (\App\Models\PlatformSetting::get(self::PLATFORM_CONFIG_KEY) ?? '');
+        if ($appId === '' || $secret === '' || $configId === '') {
+            return null;
+        }
+
+        return ['app_id' => $appId, 'secret' => $secret, 'config_id' => $configId, 'source' => 'platform'];
+    }
+
+    public const PLATFORM_CONFIG_KEY = 'meta_whatsapp_signup_config_id';
+
+    /** GET /api/admin/meta-whatsapp-signup -- Super Admin: the platform's Embedded Signup setup. */
+    public function platformSignup(): JsonResponse
+    {
+        $meta = \App\Models\SocialProviderConfig::findByProviderCached('meta');
+
+        return response()->json([
+            'config_id' => \App\Models\PlatformSetting::get(self::PLATFORM_CONFIG_KEY),
+            'meta_app_id' => $meta?->client_id,
+            'meta_app_ready' => (bool) ($meta?->client_id && $meta?->client_secret),
+            'ready' => self::platformApp() !== null,
+        ]);
+    }
+
+    /** PUT /api/admin/meta-whatsapp-signup {config_id} -- Super Admin. */
+    public function savePlatformSignup(Request $request): JsonResponse
+    {
+        $data = $request->validate(['config_id' => ['nullable', 'string', 'max:40', 'regex:/^[0-9]*$/']], ['config_id.regex' => 'The configuration ID is a number from Meta (WhatsApp > Embedded Signup > Configurations).']);
+        \App\Models\PlatformSetting::put(self::PLATFORM_CONFIG_KEY, (string) ($data['config_id'] ?? ''));
+
+        return $this->platformSignup();
+    }
+
     private function refuseUnlessMetaPlan(Account $account): ?JsonResponse
     {
         $engine = $account->currentSubscription?->engine_type;

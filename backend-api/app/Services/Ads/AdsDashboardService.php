@@ -59,7 +59,7 @@ class AdsDashboardService
         $spendByCampaign = DB::table('ad_campaign_daily_metrics')
             ->where('account_id', $accountId)
             ->whereBetween('metric_date', [$fromDate, $toDate.' 23:59:59'])
-            ->selectRaw('ad_campaign_id, SUM(spend) as spend, SUM(impressions) as impressions, SUM(leads) as meta_leads, COUNT(*) as days')
+            ->selectRaw('ad_campaign_id, SUM(spend) as spend, SUM(impressions) as impressions, SUM(clicks) as clicks, COUNT(clicks) as click_days, SUM(leads) as meta_leads, COUNT(*) as days')
             ->groupBy('ad_campaign_id')
             ->get()->keyBy('ad_campaign_id');
 
@@ -78,6 +78,8 @@ class AdsDashboardService
             ->selectRaw('ad_campaign_id,
                 COUNT(*) as referrals,
                 COUNT(DISTINCT contact_phone) as conversations,
+                SUM(CASE WHEN contact_existing = 0 THEN 1 ELSE 0 END) as new_contacts,
+                SUM(CASE WHEN contact_existing = 1 THEN 1 ELSE 0 END) as existing_contacts,
                 COUNT(crm_lead_id) as leads,
                 COUNT(flow_session_id) as journeys,
                 COUNT(converted_at) as conversions,
@@ -95,6 +97,8 @@ class AdsDashboardService
             ->selectRaw('COUNT(DISTINCT source_id) as ads,
                 COUNT(*) as referrals,
                 COUNT(DISTINCT contact_phone) as conversations,
+                SUM(CASE WHEN contact_existing = 0 THEN 1 ELSE 0 END) as new_contacts,
+                SUM(CASE WHEN contact_existing = 1 THEN 1 ELSE 0 END) as existing_contacts,
                 COUNT(crm_lead_id) as leads,
                 COUNT(flow_session_id) as journeys,
                 COUNT(converted_at) as conversions,
@@ -175,6 +179,8 @@ class AdsDashboardService
                     $spendByCampaign->isEmpty() ? ($campaignTotal === 0 ? self::NOT_APPLICABLE : self::NOT_FETCHED) : self::AVAILABLE,
                 ),
                 'campaigns_with_spend' => $spendByCampaign->count(),
+                // 2026-10-19 (like Connexxa's insights): clicks, CTR, CPM, CPC from the stored daily figures.
+                ...$this->deliveryRatios($spendByCampaign->isEmpty() ? null : $totalSpend, $spendByCampaign->isEmpty() ? null : (int) $spendByCampaign->sum('impressions'), $this->clicksOf($spendByCampaign->all())),
                 'daily' => $this->dailySeries($from, $to, $daily),
             ],
             'attribution' => [
@@ -193,6 +199,10 @@ class AdsDashboardService
                 'conversion_value_issue' => $valueCurrency['mixed'] ? 'mixed_currency' : null,
                 'cost_per_conversion' => $this->ratio($linkedSpend, $linkedConversions, 2, $linkedSpend === null ? self::NOT_FETCHED : null),
                 'unlinked_referrals' => (int) ($attributionByCampaign->get('unlinked')?->referrals ?? 0),
+                // 2026-10-19 (like Connexxa's "New / Existing"): ad leads that were not / were already
+                // contacts before the click; referrals recorded before this existed are in neither.
+                'new_contacts' => (int) ($funnel->new_contacts ?? 0),
+                'existing_contacts' => (int) ($funnel->existing_contacts ?? 0),
                 'cost_per_lead' => $this->ratio($linkedSpend, $linkedLeads, 2, $linkedSpend === null ? self::NOT_FETCHED : null),
                 'roas' => $roasMismatch ? $this->metric(null, self::UNAVAILABLE) : $this->roas($linkedSpend, $linkedValue),
                 'roas_issue' => $roasMismatch ? 'currency_mismatch' : null,
@@ -248,6 +258,9 @@ class AdsDashboardService
             'spend' => $spendValue,
             'spend_status' => $spendStatus,
             'impressions' => $spend !== null ? (int) $spend->impressions : null,
+            ...array_map(fn (array $m) => $m['value'], $this->deliveryRatios($spendValue, $spend !== null ? (int) $spend->impressions : null, $spend !== null ? $this->clicksOf([$spend]) : null)),
+            'new_contacts' => (int) ($attribution->new_contacts ?? 0),
+            'existing_contacts' => (int) ($attribution->existing_contacts ?? 0),
             'referrals' => $referrals,
             'conversations' => (int) ($attribution->conversations ?? 0),
             'leads' => $leads,
@@ -331,6 +344,42 @@ class AdsDashboardService
     private function value(mixed $valuedCount, mixed $sum): ?float
     {
         return (int) $valuedCount > 0 && $sum !== null ? round((float) $sum, 2) : null;
+    }
+
+    /**
+     * Clicks summed over rows that recorded them (days stored before clicks existed have none);
+     * null when no row has clicks.
+     *
+     * @param  iterable<object>  $rows
+     */
+    private function clicksOf(iterable $rows): ?int
+    {
+        $clicks = null;
+        foreach ($rows as $row) {
+            if ((int) ($row->click_days ?? 0) > 0) {
+                $clicks = ($clicks ?? 0) + (int) $row->clicks;
+            }
+        }
+
+        return $clicks;
+    }
+
+    /**
+     * 2026-10-19 — clicks, CTR (% of impressions clicked), CPM (cost per 1,000 impressions) and
+     * CPC (cost per click). No impressions / clicks → not applicable, never a divide by zero.
+     *
+     * @return array{clicks: array, ctr: array, cpm: array, cpc: array}
+     */
+    private function deliveryRatios(?float $spend, ?int $impressions, ?int $clicks): array
+    {
+        $na = fn () => $this->metric(null, $spend === null && $impressions === null ? self::NOT_FETCHED : self::NOT_APPLICABLE);
+
+        return [
+            'clicks' => $clicks === null ? $na() : $this->metric($clicks, self::AVAILABLE),
+            'ctr' => $clicks !== null && $impressions ? $this->metric(round($clicks / $impressions * 100, 2), self::AVAILABLE) : $na(),
+            'cpm' => $spend !== null && $impressions ? $this->metric(round($spend / $impressions * 1000, 2), self::AVAILABLE) : $na(),
+            'cpc' => $spend !== null && $clicks ? $this->metric(round($spend / $clicks, 2), self::AVAILABLE) : $na(),
+        ];
     }
 
     /** @return array{value: float|int|null, status: string} */

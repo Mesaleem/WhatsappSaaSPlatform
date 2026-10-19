@@ -73,6 +73,8 @@ export interface MessageTemplate {
   account_id: number | null;
   /** Server-derived from account_id === null: a platform Global Template shared with every eligible account (read-only for Agents). */
   is_global?: boolean;
+  /** 2026-10-19: Super Admin Template Manager — a QR (Baileys) or a Meta (official API) template. */
+  engine?: 'qr' | 'meta';
   account: { id: number; company_name: string } | null;
   industry_type: string | null;
   title: string;
@@ -185,6 +187,13 @@ export interface SubmitTemplateRequestPayload {
 export interface MyTemplateSummary {
   id: number;
   title: string;
+  /** 2026-10-18 — the message and its Meta details (Meta Templates page). */
+  template_body?: string;
+  category?: string | null;
+  language?: string | null;
+  header_type?: string | null;
+  meta_template_name?: string | null;
+  meta_template_status?: string | null;
   /** Developer API: unique, human-readable lookup key -- see MessageTemplate.template_code. */
   template_code: string | null;
   industry_type: string | null;

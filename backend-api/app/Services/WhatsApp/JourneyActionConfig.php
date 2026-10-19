@@ -164,7 +164,10 @@ final class JourneyActionConfig
     public const SUB_JOURNEY_MODES = ['static', 'dynamic'];
 
     /** Node types whose configuration this class governs. */
-    public const ACTION_TYPES = ['message', 'question', 'save_lead', 'template', 'catalog', 'product', 'flow', 'classifier', 'list', 'reply_button', 'journey', 'code', ...self::PALETTE_SEND_TYPES, ...self::AI_TYPES];
+    /** 2026-10-19 — the nodes that became runnable together (API first; see WhatsAppJourneyEngine). */
+    public const RUNNABLE_2026_10_19 = ['api', 'human_intervention', 'external_url', 'location', 'location_request', 'address_request', 'sticker', 'email', 'payment'];
+
+    public const ACTION_TYPES = ['message', 'question', 'save_lead', 'template', 'catalog', 'product', 'flow', 'classifier', 'list', 'reply_button', 'journey', 'code', ...self::PALETTE_SEND_TYPES, ...self::AI_TYPES, ...self::RUNNABLE_2026_10_19];
 
     /**
      * The problem with an action node's configuration, or null when it may run.
@@ -199,6 +202,13 @@ final class JourneyActionConfig
             'flow' => self::flowError($data, $draft),
             'journey' => self::journeyError($data, $draft),
             'code' => self::codeError($data, $draft),
+            'api' => self::apiError($data, $draft),
+            'external_url' => self::externalUrlError($data, $draft),
+            'location' => self::locationError($data, $draft),
+            'location_request', 'address_request' => self::present($data['body'] ?? null, $draft) ? null : ($type === 'location_request' ? 'A Request Location node needs a message.' : 'A Request Address node needs a message.'),
+            'email' => self::emailError($data, $draft),
+            'payment' => self::paymentError($data, $draft),
+            'human_intervention' => self::optionalText($data, ['message', 'queueId'], 'Human Handover'),
             default => self::mediaError($type, $data, $draft),
         };
     }
@@ -262,7 +272,7 @@ final class JourneyActionConfig
      * renderText()'s docblock for the exact namespace/backward-
      * compatibility contract this implements.
      */
-    private static function resolveVariable(string $path, array $context, array $varSystem): mixed
+    public static function resolveVariable(string $path, array $context, array $varSystem): mixed
     {
         $segments = explode('.', $path);
 
@@ -803,6 +813,117 @@ final class JourneyActionConfig
 
         if (array_key_exists('startNodeId', $data) && $data['startNodeId'] !== null && ! is_string($data['startNodeId'])) {
             return 'The sub-journey start node id must be text.';
+        }
+
+        return null;
+    }
+
+    private static function apiError(array $data, bool $draft): ?string
+    {
+        $method = $data['method'] ?? null;
+        if (! ($draft && ($method === null || $method === '')) && ! in_array($method, ['GET', 'POST'], true)) {
+            return "An API Request node's method must be GET or POST.";
+        }
+
+        $url = $data['url'] ?? null;
+        if ($url !== null && ! is_string($url)) {
+            return "An API Request node's URL must be text.";
+        }
+        $hasConnection = ($data['apiConnectionId'] ?? null) !== null && ($data['apiConnectionId'] ?? null) !== '';
+        if (! $draft && ! $hasConnection && ! self::nonEmptyString($url)) {
+            return 'An API Request node needs a URL (or a saved API connection).';
+        }
+
+        $output = $data['outputVariable'] ?? null;
+        if (is_string($output) && trim($output) !== '' && ! preg_match(self::VARIABLE_NAME_PATTERN, trim($output))) {
+            return "An API Request node's response variable may contain only letters, digits, '_', '.' or '-' (at most 64).";
+        }
+
+        $mapping = $data['responseMapping'] ?? null;
+        if ($mapping !== null && ! is_array($mapping)) {
+            return "An API Request node's response mapping must be a list of variable = path rows.";
+        }
+        foreach ((array) $mapping as $k => $row) {
+            $variable = is_array($row) ? ($row['key'] ?? null) : $k;
+            if (is_string($variable) && trim($variable) !== '' && ! preg_match(self::VARIABLE_NAME_PATTERN, trim($variable))) {
+                return "Response mapping: '".mb_substr($variable, 0, 40)."' is not a valid variable name.";
+            }
+        }
+
+        return null;
+    }
+
+    private static function externalUrlError(array $data, bool $draft): ?string
+    {
+        $button = $data['buttonText'] ?? null;
+        if (! self::present($button, $draft)) {
+            return 'An External URL node needs a button text.';
+        }
+        if (is_string($button) && mb_strlen(trim($button)) > 20) {
+            return 'WhatsApp allows at most 20 characters of button text.';
+        }
+
+        $url = $data['url'] ?? null;
+        if (! self::present($url, $draft)) {
+            return 'An External URL node needs a URL.';
+        }
+        if (is_string($url) && trim($url) !== '' && ! str_contains($url, '{{') && ! self::httpUrl(trim($url))) {
+            return 'The External URL must be an absolute http(s) link.';
+        }
+
+        return self::optionalText($data, ['body'], 'External URL');
+    }
+
+    private static function locationError(array $data, bool $draft): ?string
+    {
+        foreach (['latitude' => 90, 'longitude' => 180] as $key => $limit) {
+            $value = $data[$key] ?? null;
+            if ($draft && ($value === null || $value === '')) {
+                continue;
+            }
+            if (! is_numeric($value) || abs((float) $value) > $limit) {
+                return "A Location node needs a {$key} between -{$limit} and {$limit}.";
+            }
+        }
+        if (! $draft && (float) $data['latitude'] === 0.0 && (float) $data['longitude'] === 0.0) {
+            return 'A Location node needs its latitude and longitude.';
+        }
+
+        return self::optionalText($data, ['name', 'address'], 'Location');
+    }
+
+    private static function emailError(array $data, bool $draft): ?string
+    {
+        foreach (['to' => 'a recipient', 'subject' => 'a subject', 'body' => 'a body'] as $key => $label) {
+            if (! self::present($data[$key] ?? null, $draft)) {
+                return "An Email node needs {$label}.";
+            }
+        }
+
+        return null;
+    }
+
+    private static function paymentError(array $data, bool $draft): ?string
+    {
+        $amount = $data['amount'] ?? null;
+        if (! ($draft && ($amount === null || $amount === '' || $amount === 0)) && (! is_numeric($amount) || (float) $amount <= 0)) {
+            return 'A Payment node needs an amount greater than 0.';
+        }
+        $currency = $data['currency'] ?? null;
+        if (! ($draft && ($currency === null || $currency === '')) && (! is_string($currency) || ! preg_match('/^[A-Za-z]{3}$/', trim($currency)))) {
+            return 'A Payment node needs a 3-letter currency code, e.g. INR.';
+        }
+
+        return self::optionalText($data, ['description'], 'Payment');
+    }
+
+    /** @param list<string> $keys */
+    private static function optionalText(array $data, array $keys, string $label): ?string
+    {
+        foreach ($keys as $key) {
+            if (array_key_exists($key, $data) && $data[$key] !== null && ! is_string($data[$key])) {
+                return "The {$label} node's {$key} must be text.";
+            }
         }
 
         return null;

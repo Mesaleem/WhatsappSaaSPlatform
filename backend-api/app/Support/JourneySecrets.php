@@ -57,9 +57,9 @@ use Illuminate\Support\Facades\Crypt;
  * that matches nothing is refused (unresolvedMaskErrors()) — it is never
  * stored as if it were the secret.
  *
- * Decryption for a future runtime goes through reveal(); no current
- * runtime path needs it (the `api` node is not runtime-executable —
- * JourneyNodeCatalog::RUNTIME_EXECUTABLE_TYPES).
+ * Decryption goes through reveal() / revealNode(); the only runtime path
+ * that needs it is the API Request node (JourneyApiNodeRunner, since
+ * 2026-10-19), in memory, for the one outbound call.
  */
 final class JourneySecrets
 {
@@ -200,6 +200,27 @@ final class JourneySecrets
         return self::mapBodySecrets($graph, static function (string $path, mixed $value, string $nodeId) use ($stored): mixed {
             return self::protectValue($value, $stored[self::slot($nodeId, 'body', $path)] ?? null);
         });
+    }
+
+    /**
+     * One stored node with every secret decrypted — for the API node's run
+     * (JourneyApiNodeRunner) only; the result must never be serialized to a
+     * client, an audit row or a log.
+     *
+     * @param  array<string, mixed>  $node
+     * @return array<string, mixed>
+     */
+    public static function revealNode(array $node): array
+    {
+        $graph = ['nodes' => [$node]];
+        $graph = self::mapSecretPairs($graph, static function (array $pair): array {
+            $pair['value'] = self::reveal($pair['value'] ?? null);
+
+            return $pair;
+        });
+        $graph = self::mapBodySecrets($graph, static fn (string $path, mixed $value): mixed => self::isEncrypted($value) ? self::reveal($value) : $value);
+
+        return $graph['nodes'][0];
     }
 
     /**

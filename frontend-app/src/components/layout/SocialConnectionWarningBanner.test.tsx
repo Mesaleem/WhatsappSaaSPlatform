@@ -15,11 +15,27 @@ const page = (health_status: string) =>
 describe('SocialConnectionWarningBanner', () => {
   beforeEach(() => vi.restoreAllMocks());
 
+  it('is not shown outside the Social / Ads pages, and loads nothing there (2026-10-19)', () => {
+    const list = vi.spyOn(socialService, 'listAccounts').mockResolvedValue([page('reauth_required')]);
+
+    render(
+      <MemoryRouter initialEntries={['/team']}>
+        <SocialConnectionWarningBanner />
+      </MemoryRouter>,
+    );
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SOCIAL_ACCOUNTS_LOADED_EVENT, { detail: [page('reauth_required')] }));
+    });
+
+    expect(screen.queryByTestId('social-connection-warning')).toBeNull();
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it('clears the reconnect warning as soon as a fresh account list shows the Page connected', async () => {
     vi.spyOn(socialService, 'listAccounts').mockResolvedValue([page('reauth_required')]);
 
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/social/ads']}>
         <SocialConnectionWarningBanner />
       </MemoryRouter>,
     );

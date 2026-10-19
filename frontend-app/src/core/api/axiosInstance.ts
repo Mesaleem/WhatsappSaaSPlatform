@@ -76,7 +76,17 @@ export function friendlyNeedsClientError(error: AxiosError<ApiErrorResponse>, ha
 
 axiosInstance.interceptors.response.use(
   (response) => response,
-  (error: AxiosError<ApiErrorResponse>) => {
+  async (error: AxiosError<ApiErrorResponse>) => {
+    // 2026-10-19: a GET that never reached the server (the network blipped / changed —
+    // net::ERR_NETWORK_CHANGED) is tried again, up to 2 times, before a page shows
+    // "Failed to load …". Only reads, so nothing can happen twice.
+    const config = error.config as (InternalAxiosRequestConfig & { __networkRetries?: number }) | undefined;
+    if (config && !error.response && error.code !== 'ERR_CANCELED' && (config.method ?? 'get').toLowerCase() === 'get' && (config.__networkRetries ?? 0) < 2) {
+      config.__networkRetries = (config.__networkRetries ?? 0) + 1;
+      await new Promise((resolve) => setTimeout(resolve, 400 * config.__networkRetries!));
+      return axiosInstance.request(config);
+    }
+
     // Read-Only Subscription Expired Mode: a 403 SUBSCRIPTION_EXPIRED on a
     // mutating request (SubscriptionGuardMiddleware's server-side backstop
     // — see that middleware's docblock) is no longer turned into a global

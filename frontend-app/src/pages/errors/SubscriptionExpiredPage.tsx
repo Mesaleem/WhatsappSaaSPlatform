@@ -32,7 +32,7 @@ export default function SubscriptionExpiredPage() {
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100">
           <AlertTriangle className="h-6 w-6 text-amber-600" />
         </div>
-        <h1 className="mt-4 text-lg font-semibold text-slate-900">Subscription inactive</h1>
+        <h1 className="mt-4 text-lg font-semibold text-slate-900">Subscription Inactive</h1>
         <p className="mt-2 text-sm text-slate-500">
           {user?.account?.company_name ? `The subscription for ${user.account.company_name}` : 'Your account’s subscription'}{' '}
           is expired or suspended. You can still view your dashboard, analytics, logs, and chatbot rules — actions

@@ -24,7 +24,7 @@ export default function CrmSalesDashboardPage() {
     <div className="p-6">
       <div className="w-full space-y-6">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Sales & receivables</h1>
+          <h1 className="text-xl font-semibold text-slate-900">Sales Dashboard</h1>
           <p className="mt-1 text-sm text-slate-500">What customers owe you, how late it is, and this month's sales.</p>
         </div>
         {needsClient ? (

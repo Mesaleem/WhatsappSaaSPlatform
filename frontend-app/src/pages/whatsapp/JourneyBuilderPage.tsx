@@ -45,6 +45,7 @@ import {
 } from '../../journey/nodeRegistry';
 import JourneyNodeConfigForm from '../../journey/JourneyNodeConfigForm';
 import ManageVariablesModal from '../../journey/ManageVariablesModal';
+import CreateJourneyDialog, { type JourneyPreset } from '../../journey/CreateJourneyDialog';
 import { journeyNodeAvailability, type JourneyEntitlementContext } from '../../journey/nodeEntitlement';
 import { ClearFiltersButton, SearchInput } from '../../components/common/DataTableControls';
 import { TableCard, inputClass } from '../../components/common/Card';
@@ -501,7 +502,7 @@ function FlowsListView({
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h1 className="font-display text-lg font-bold" style={{ color: indigo.ink }}>
-              WhatsApp Journey Builder
+              Journey Builder
             </h1>
             <p className="mt-1 text-sm" style={{ color: indigo.muted }}>
               No-code multi-turn conversation flows — collect answers, branch on them, and save leads automatically.
@@ -702,17 +703,36 @@ interface StickyDragState {
   startNoteY: number;
 }
 
+/** One icon of the Studio tool rail, with its name as the tooltip and accessible label. */
+function RailButton({ label, onClick, active = false, badge, children }: { label: string; onClick: () => void; active?: boolean; badge?: number; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={`relative flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-100 ${active ? 'bg-emerald-50 ring-1 ring-emerald-200' : ''}`}
+    >
+      {children}
+      {badge !== undefined && badge > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-red-500 px-1 text-[9px] font-bold leading-4 text-white">{badge}</span>}
+    </button>
+  );
+}
+
 function JourneyCanvasEditor({
   initialFlow,
+  preset,
   onBack,
   onSaved,
 }: {
   initialFlow: WhatsAppFlow | null;
+  /** A new journey set up on the Create Journey dialog (2026-10-18): name, channels, starting graph. */
+  preset?: JourneyPreset | null;
   onBack: () => void;
   onSaved: () => void;
 }) {
   const isNew = initialFlow === null;
-  const [name, setName] = useState(initialFlow?.name ?? 'Untitled Journey');
+  const [name, setName] = useState(initialFlow?.name ?? preset?.name ?? 'Untitled Journey');
   const [triggerType, setTriggerType] = useState<FlowTriggerType>(initialFlow?.trigger_type ?? 'keyword');
   const [triggerValue, setTriggerValue] = useState(initialFlow?.trigger_value ?? '');
   const [isActive, setIsActive] = useState(initialFlow?.is_active ?? true);
@@ -722,7 +742,7 @@ function JourneyCanvasEditor({
   // on its Create Journey dialog; this mirrors that, using the same
   // linked-numbers list the alerts "Send from" picker already uses
   // (senderNumberService — see its docblock).
-  const [channelIds, setChannelIds] = useState<number[]>(initialFlow?.whatsapp_numbers?.map((n) => n.id) ?? []);
+  const [channelIds, setChannelIds] = useState<number[]>(initialFlow?.whatsapp_numbers?.map((n) => n.id) ?? preset?.channelIds ?? []);
   const [availableChannels, setAvailableChannels] = useState<SenderNumber[]>([]);
   useEffect(() => {
     senderNumberService
@@ -738,10 +758,20 @@ function JourneyCanvasEditor({
     const timer = window.setTimeout(() => startTour(JOURNEY_NODES_TOUR), 700);
     return () => window.clearTimeout(timer);
   }, []);
-  const [graph, setGraph] = useState<JourneyGraph>(() => ensureEndConnections(initialFlow?.graph_data ?? newJourneyGraph()));
+  const [graph, setGraph] = useState<JourneyGraph>(() => ensureEndConnections(initialFlow?.graph_data ?? preset?.graph ?? newJourneyGraph()));
   /** Measured on-canvas height of each node, keyed by id — see the ref callback on the node render below. */
   const [nodeHeights, setNodeHeights] = useState<Record<string, number>>({});
   const nodeHeight = useCallback((id: string) => nodeHeights[id] ?? NODE_HEIGHT, [nodeHeights]);
+  const liveIssues = useMemo(() => {
+    const g = stripEndNodes(graph);
+    const errors = validateJourneyGraph(
+      g.nodes.map((n) => ({ id: n.id, type: n.type, data: n.data as Record<string, unknown> })),
+      g.edges,
+    );
+    return Object.entries(errors).flatMap(([nodeId, fields]) =>
+      Object.values(fields as Record<string, string>).map((message) => ({ nodeId, label: nodeLabel(g.nodes.find((n) => n.id === nodeId)?.type ?? ''), message })),
+    );
+  }, [graph]);
   const [selection, setSelection] = useState<Selection>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -790,6 +820,8 @@ function JourneyCanvasEditor({
   const [aiJourneyGoal, setAiJourneyGoal] = useState('');
   const [isGeneratingJourney, setIsGeneratingJourney] = useState(false);
   const [aiJourneyError, setAiJourneyError] = useState<string | null>(null);
+  // Studio tool rail (2026-10-18, like Connexxa): live validation issues of the canvas, listed in the side panel.
+  const [showIssues, setShowIssues] = useState(false);
   const [aiJourneyProvider, setAiJourneyProvider] = useState<string | null>(null);
 
   const knownVariables = useMemo(
@@ -1309,59 +1341,7 @@ function JourneyCanvasEditor({
           />
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowAiJourneyPanel((v) => !v)}
-            className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold"
-            style={{ borderColor: indigo.border, color: indigo.ink }}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Generate with AI
-          </button>
-          <button
-            onClick={() => setVariablesModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold"
-            style={{ borderColor: indigo.border, color: indigo.ink }}
-          >
-            <Variable className="h-3.5 w-3.5" />
-            Variables
-          </button>
-          <button
-            onClick={() => setShowApiConnectionsModal(true)}
-            className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold"
-            style={{ borderColor: indigo.border, color: indigo.ink }}
-          >
-            <Globe className="h-3.5 w-3.5" />
-            API Connections
-          </button>
-          <button
-            type="button"
-            onClick={() => startTour(JOURNEY_NODES_TOUR, true)}
-            data-testid="journey-tour-button"
-            className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold"
-            style={{ borderColor: indigo.border, color: indigo.ink }}
-            title="A short tour of the canvas and every node"
-          >
-            <HelpCircle className="h-3.5 w-3.5" />
-            How nodes work
-          </button>
-          <button
-            onClick={addStickyNote}
-            className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold"
-            style={{ borderColor: indigo.border, color: indigo.ink }}
-          >
-            <StickyNoteIcon className="h-3.5 w-3.5" />
-            Sticky Note
-          </button>
-          {!isNew && (
-            <button
-              onClick={() => setTestingFlow(initialFlow)}
-              className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold"
-              style={{ borderColor: indigo.border, color: indigo.ink }}
-            >
-              <Send className="h-3.5 w-3.5" />
-              Test Trigger
-            </button>
-          )}
+          {/* Generate with AI, Variables, APIs, Test, notes and the tour live on the Studio tool rail (2026-10-18). */}
           <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: indigo.muted }}>
             <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-emerald-700" />
             Active
@@ -1756,7 +1736,52 @@ function JourneyCanvasEditor({
           </div>
         </div>
 
+        {/* Studio tool rail (2026-10-18, like Connexxa). */}
+        <div className="flex w-11 flex-shrink-0 flex-col items-center gap-1.5 rounded-xl border bg-white py-2" style={{ borderColor: indigo.border }} aria-label="Studio tools">
+          <RailButton label={`${liveIssues.length} validation issue${liveIssues.length === 1 ? '' : 's'}`} active={showIssues} onClick={() => setShowIssues((v) => !v)} badge={liveIssues.length}>
+            <AlertTriangle className={`h-4 w-4 ${liveIssues.length > 0 ? 'text-red-500' : 'text-emerald-600'}`} />
+          </RailButton>
+          {!isNew && (
+            <RailButton label="Test this journey (send it to a number)" onClick={() => setTestingFlow(initialFlow)}>
+              <Send className="h-4 w-4" />
+            </RailButton>
+          )}
+          <RailButton label="Generate with AI" onClick={() => setShowAiJourneyPanel((v) => !v)}>
+            <Sparkles className="h-4 w-4 text-violet-600" />
+          </RailButton>
+          <RailButton label="Manage variables" onClick={() => setVariablesModalOpen(true)}>
+            <Variable className="h-4 w-4" />
+          </RailButton>
+          <RailButton label="Manage APIs (test them live)" onClick={() => setShowApiConnectionsModal(true)}>
+            <Globe className="h-4 w-4 text-amber-600" />
+          </RailButton>
+          <RailButton label="Add a sticky note" onClick={addStickyNote}>
+            <StickyNoteIcon className="h-4 w-4" />
+          </RailButton>
+          <RailButton label="How nodes work" onClick={() => startTour(JOURNEY_NODES_TOUR, true)}>
+            <HelpCircle className="h-4 w-4" />
+          </RailButton>
+        </div>
+
         <div className="w-72 flex-shrink-0 overflow-y-auto rounded-xl border p-4" style={{ borderColor: indigo.border }}>
+          {showIssues && (
+            <div className="mb-4" aria-label="Validation issues">
+              <p className="mb-2 text-xs font-bold" style={{ color: indigo.ink }}>Validation issues ({liveIssues.length})</p>
+              {liveIssues.length === 0 ? (
+                <p className="text-xs text-emerald-700">No issues — this journey is ready to publish.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {liveIssues.map((issue, i) => (
+                    <li key={`${issue.nodeId}-${i}`}>
+                      <button type="button" onClick={() => setSelection({ kind: 'node', id: issue.nodeId })} className="w-full rounded-lg border border-red-100 bg-red-50 px-2.5 py-1.5 text-left text-xs text-red-700 hover:border-red-300">
+                        <span className="font-semibold">{issue.label}:</span> {issue.message}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           {selectedEdge && (
             <EdgeEditorPanel
               edge={selectedEdge}
@@ -2312,6 +2337,9 @@ export default function JourneyBuilderPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [editingFlow, setEditingFlow] = useState<WhatsAppFlow | 'new' | null>(null);
   const [testingFlow, setTestingFlow] = useState<WhatsAppFlow | null>(null);
+  // Create Journey dialog + template gallery (2026-10-18, like Connexxa) before the builder opens.
+  const [creating, setCreating] = useState(false);
+  const [newPreset, setNewPreset] = useState<JourneyPreset | null>(null);
 
   const loadFlows = useCallback(() => {
     setIsLoading(true);
@@ -2360,6 +2388,7 @@ export default function JourneyBuilderPage() {
     return (
       <JourneyCanvasEditor
         initialFlow={editingFlow === 'new' ? null : editingFlow}
+        preset={editingFlow === 'new' ? newPreset : null}
         onBack={() => setEditingFlow(null)}
         onSaved={() => {
           setEditingFlow(null);
@@ -2382,12 +2411,22 @@ export default function JourneyBuilderPage() {
         flows={flows}
         isLoading={isLoading}
         onEdit={setEditingFlow}
-        onCreate={() => setEditingFlow('new')}
+        onCreate={() => setCreating(true)}
         onDelete={handleDelete}
         onToggle={handleToggle}
         onTest={setTestingFlow}
         busyId={busyId}
       />
+      {creating && (
+        <CreateJourneyDialog
+          onClose={() => setCreating(false)}
+          onCreate={(preset) => {
+            setNewPreset(preset);
+            setCreating(false);
+            setEditingFlow('new');
+          }}
+        />
+      )}
       {pendingDelete && (
         <ConfirmModal
           title="Delete journey"

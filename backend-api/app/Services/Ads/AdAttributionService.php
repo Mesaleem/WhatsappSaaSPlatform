@@ -75,6 +75,9 @@ class AdAttributionService
             'contact_phone' => self::phone($contactPhone),
             'ad_campaign_id' => $campaignId,
             'referral_received_at' => now(),
+            // 2026-10-19 (like Connexxa's "New / Existing") — whether this number was already a
+            // contact before the click. Read-only; nothing in the capture / CRM path changes.
+            'contact_existing' => $this->contactExisting($accountId, $contactPhone),
             'metadata' => array_filter([
                 'headline' => self::str($referral['headline'] ?? null, 255),
                 'source_url' => self::str($referral['source_url'] ?? null, 500),
@@ -478,6 +481,23 @@ class AdAttributionService
             0 => [null, 'no_launcher_campaign'],
             default => [null, 'ambiguous_launcher_campaigns'],
         };
+    }
+
+    /**
+     * 2026-10-19 — was this number already a contact of the account before the click? A contact
+     * created in the last minute (by this very lead's capture) counts as new. Never throws: an
+     * unknown answer is stored as null.
+     */
+    private function contactExisting(int $accountId, string $phone): ?bool
+    {
+        try {
+            $normalized = PhoneNumberNormalizer::normalize($phone);
+
+            return $normalized !== '' && \App\Models\Contact::query()->where('account_id', $accountId)
+                ->where('phone_number', $normalized)->where('created_at', '<', now()->subMinute())->exists();
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     private static function phone(string $phone): ?string

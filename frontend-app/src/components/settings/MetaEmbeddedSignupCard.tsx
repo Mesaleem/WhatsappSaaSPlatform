@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, LogIn, Loader2, XCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../core/context/AuthContext';
 import whatsappService from '../../services/whatsappService';
 import type { MetaAppCredentialsResponse } from '../../types/whatsapp';
@@ -28,8 +29,9 @@ const inputClass =
  * some other setup). Both write to the same WhatsAppSession row, so
  * either path leaves the tenant in the same "configured" state.
  */
-export default function MetaEmbeddedSignupCard() {
-  const { hasRole } = useAuth();
+/** `onConnected` (Channels wizard, 2026-10-18): called after a successful connect instead of reloading the page. */
+export default function MetaEmbeddedSignupCard({ onConnected }: { onConnected?: () => void } = {}) {
+  const { hasRole, isSuperAdmin } = useAuth();
   const isAdmin = hasRole('admin');
 
   const [appConfig, setAppConfig] = useState<MetaAppCredentialsResponse | null>(null);
@@ -46,6 +48,8 @@ export default function MetaEmbeddedSignupCard() {
   const [saveAppSuccess, setSaveAppSuccess] = useState<string | null>(null);
 
   const [isConnecting, setIsConnecting] = useState(false);
+  // 2026-10-18: the client's own Meta app is optional -- with the platform's app it only clicks Connect.
+  const [ownAppOpen, setOwnAppOpen] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [connectSuccess, setConnectSuccess] = useState<string | null>(null);
 
@@ -160,7 +164,10 @@ export default function MetaEmbeddedSignupCard() {
         phone_number_id: phoneNumberId,
       });
 
-      setConnectSuccess(result.message || 'WhatsApp channel connected.');
+      setConnectSuccess((result.message || 'WhatsApp channel connected.') + ' Refreshing…');
+      // The number, WhatsApp Business Account and token came back from Meta: show the connected state.
+      if (onConnected) onConnected();
+      else window.setTimeout(() => window.location.reload(), 1500);
     } catch (err) {
       const described = describeApiError(err, 'Could not complete sign-in with Meta.');
       setConnectError(err instanceof Error && !('response' in err) ? err.message : described.message);
@@ -180,20 +187,28 @@ export default function MetaEmbeddedSignupCard() {
     );
   }
 
+  // Owner request (2026-10-19): a client only ever sees "Connect with Facebook", like Connexxa.
+  // Their own Meta app is for the Super Admin (or a client that already set one up).
+  const expert = isSuperAdmin() || !!appConfig?.own_app;
+
   return (
     <div className="mt-6 border-t border-slate-200 pt-6">
       <div className="flex items-center gap-2">
-        {appConfig?.configured ? (
-          <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-        ) : (
-          <XCircle className="h-4 w-4 text-amber-500" />
-        )}
+        {appConfig?.configured ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <XCircle className="h-4 w-4 text-amber-500" />}
         <span className="text-sm font-medium text-slate-900">Connect with Facebook (recommended)</span>
       </div>
       <p className="mt-1 text-xs text-slate-500">
-        Create your own Facebook App for WhatsApp Embedded Signup in Meta's Developer Console first (App
-        Review approval for WhatsApp permissions may take a few days), then paste its credentials below.
+        {appConfig?.configured
+          ? 'Log in with Facebook, pick your WhatsApp Business Account and phone number, and enter your two-step PIN. We fill in your Phone Number ID, WhatsApp Business Account ID and access token for you.'
+          : expert
+            ? 'Connecting with Facebook is not set up on this platform yet: set the platform Meta app and its WhatsApp signup configuration ID in Admin → Social settings, or use an own Meta app / the manual details below.'
+            : 'Connecting your WhatsApp number is not switched on yet — our team has to finish a one-time setup first. Raise a support request and we will get your number connected.'}
       </p>
+      {!appConfig?.configured && !expert && (
+        <Link to="/support" className="mt-2 inline-flex text-xs font-semibold text-emerald-700 hover:underline">
+          Contact support →
+        </Link>
+      )}
 
       {loadError && (
         <DismissibleAlert className="mt-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -202,119 +217,136 @@ export default function MetaEmbeddedSignupCard() {
         </DismissibleAlert>
       )}
 
-      <form onSubmit={(e) => void handleSaveAppCredentials(e)} noValidate className="mt-4 space-y-4">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div>
-            <label htmlFor="meta-app-id" className="text-sm font-medium text-slate-700">
-              App ID <span className="text-red-500">*</span>
-            </label>
-            <input
-              id="meta-app-id"
-              type="text"
-              value={metaAppId}
-              onChange={(e) => {
-                setMetaAppId(e.target.value);
-                clearFieldError('meta_app_id');
-              }}
-              placeholder="e.g. 987654321098765"
-              aria-invalid={Boolean(fieldErrors.meta_app_id)}
-              className={inputClass}
-            />
-            {fieldErrors.meta_app_id && <p className="mt-1.5 text-xs text-red-600">{fieldErrors.meta_app_id}</p>}
-          </div>
-
-          <div>
-            <label htmlFor="meta-app-secret" className="text-sm font-medium text-slate-700">
-              App Secret <span className="text-red-500">*</span>
-            </label>
-            <input
-              id="meta-app-secret"
-              type="password"
-              value={metaAppSecret}
-              onChange={(e) => {
-                setMetaAppSecret(e.target.value);
-                clearFieldError('meta_app_secret');
-              }}
-              placeholder={appConfig?.configured ? 'Leave filled in only to replace' : '••••••••'}
-              autoComplete="off"
-              aria-invalid={Boolean(fieldErrors.meta_app_secret)}
-              className={inputClass}
-            />
-            {fieldErrors.meta_app_secret && (
-              <p className="mt-1.5 text-xs text-red-600">{fieldErrors.meta_app_secret}</p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="meta-config-id" className="text-sm font-medium text-slate-700">
-              Embedded Signup Config ID <span className="text-red-500">*</span>
-            </label>
-            <input
-              id="meta-config-id"
-              type="text"
-              value={metaConfigId}
-              onChange={(e) => {
-                setMetaConfigId(e.target.value);
-                clearFieldError('meta_config_id');
-              }}
-              placeholder="e.g. 123123123123123"
-              aria-invalid={Boolean(fieldErrors.meta_config_id)}
-              className={inputClass}
-            />
-            {fieldErrors.meta_config_id && (
-              <p className="mt-1.5 text-xs text-red-600">{fieldErrors.meta_config_id}</p>
-            )}
-          </div>
-        </div>
-
-        {saveAppError && (
-          <DismissibleAlert className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            <XCircle className="h-4 w-4 flex-shrink-0" />
-            {saveAppError}
-          </DismissibleAlert>
-        )}
-        {saveAppSuccess && (
-          <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-            <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
-            {saveAppSuccess}
-          </div>
-        )}
-
-        <div className="flex items-center gap-3 pt-1">
-          <button
-            type="submit"
-            disabled={isSavingApp}
-            className="flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-          >
-            {isSavingApp ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {appConfig?.configured ? 'Update App Credentials' : 'Save App Credentials'}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => void handleConnectWithFacebook()}
+          disabled={!appConfig?.configured || isConnecting}
+          title={!appConfig?.configured ? 'Not switched on yet — see the note above' : undefined}
+          className="flex items-center gap-2 rounded-lg bg-[#1877F2] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#1465D8] disabled:opacity-60"
+        >
+          {isConnecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
+          Connect with Facebook
+        </button>
+        {expert && (
+          <button type="button" onClick={() => setOwnAppOpen((o) => !o)} className="text-xs font-medium text-slate-500 hover:text-slate-700 hover:underline">
+            {ownAppOpen || appConfig?.own_app ? 'Hide own Meta app settings' : 'Use your own Meta app (advanced)'}
           </button>
+        )}
+      </div>
 
-          <button
-            type="button"
-            onClick={() => void handleConnectWithFacebook()}
-            disabled={!appConfig?.configured || isConnecting}
-            title={!appConfig?.configured ? 'Save your App credentials first' : undefined}
-            className="flex items-center gap-2 rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#1465D8] disabled:opacity-60"
-          >
-            {isConnecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
-            Connect with Facebook
-          </button>
+      {connectError && (
+        <DismissibleAlert className="mt-3 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <XCircle className="h-4 w-4 flex-shrink-0" />
+          {connectError}
+        </DismissibleAlert>
+      )}
+      {connectSuccess && (
+        <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
+          {connectSuccess}
         </div>
+      )}
 
-        {connectError && (
-          <DismissibleAlert className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            <XCircle className="h-4 w-4 flex-shrink-0" />
-            {connectError}
-          </DismissibleAlert>
-        )}
-        {connectSuccess && (
-          <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-            <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
-            {connectSuccess}
-          </div>
-        )}
-      </form>
+      {expert && (ownAppOpen || appConfig?.own_app) && (
+        <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <p className="text-xs text-slate-600">
+            Your own Facebook App for WhatsApp Embedded Signup (Meta Developer Console; App Review for WhatsApp permissions may take a few days). When saved, it is used instead of the platform's app.
+          </p>
+          <form onSubmit={(e) => void handleSaveAppCredentials(e)} noValidate className="mt-4 space-y-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div>
+                <label htmlFor="meta-app-id" className="text-sm font-medium text-slate-700">
+                  App ID <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="meta-app-id"
+                  type="text"
+                  value={metaAppId}
+                  onChange={(e) => {
+                    setMetaAppId(e.target.value);
+                    clearFieldError('meta_app_id');
+                  }}
+                  placeholder="e.g. 987654321098765"
+                  aria-invalid={Boolean(fieldErrors.meta_app_id)}
+                  className={inputClass}
+                />
+                {fieldErrors.meta_app_id && <p className="mt-1.5 text-xs text-red-600">{fieldErrors.meta_app_id}</p>}
+              </div>
+
+              <div>
+                <label htmlFor="meta-app-secret" className="text-sm font-medium text-slate-700">
+                  App Secret <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="meta-app-secret"
+                  type="password"
+                  value={metaAppSecret}
+                  onChange={(e) => {
+                    setMetaAppSecret(e.target.value);
+                    clearFieldError('meta_app_secret');
+                  }}
+                  placeholder={appConfig?.own_app ? 'Leave filled in only to replace' : '••••••••'}
+                  autoComplete="off"
+                  aria-invalid={Boolean(fieldErrors.meta_app_secret)}
+                  className={inputClass}
+                />
+                {fieldErrors.meta_app_secret && (
+                  <p className="mt-1.5 text-xs text-red-600">{fieldErrors.meta_app_secret}</p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="meta-config-id" className="text-sm font-medium text-slate-700">
+                  Embedded Signup Config ID <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="meta-config-id"
+                  type="text"
+                  value={metaConfigId}
+                  onChange={(e) => {
+                    setMetaConfigId(e.target.value);
+                    clearFieldError('meta_config_id');
+                  }}
+                  placeholder="e.g. 123123123123123"
+                  aria-invalid={Boolean(fieldErrors.meta_config_id)}
+                  className={inputClass}
+                />
+                {fieldErrors.meta_config_id && (
+                  <p className="mt-1.5 text-xs text-red-600">{fieldErrors.meta_config_id}</p>
+                )}
+              </div>
+            </div>
+
+            {saveAppError && (
+              <DismissibleAlert className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                <XCircle className="h-4 w-4 flex-shrink-0" />
+                {saveAppError}
+              </DismissibleAlert>
+            )}
+            {saveAppSuccess && (
+              <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
+                {saveAppSuccess}
+              </div>
+            )}
+
+            <div className="flex items-center gap-3 pt-1">
+              <button
+                type="submit"
+                disabled={isSavingApp}
+                className="flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                {isSavingApp ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {appConfig?.own_app ? 'Update App Credentials' : 'Save App Credentials'}
+              </button>
+
+    
+            </div>
+
+          </form>
+        </div>
+      )}
     </div>
   );
 }

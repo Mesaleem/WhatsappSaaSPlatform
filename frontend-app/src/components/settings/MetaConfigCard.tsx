@@ -54,8 +54,12 @@ function isTestResultBody(data: unknown): data is TestMetaConnectionResult {
  * only offers the form to Admins, matching the backend gate exactly.
  */
 export default function MetaConfigCard() {
-  const { hasRole, isReadOnly } = useAuth();
+  const { hasRole, isReadOnly, isSuperAdmin } = useAuth();
   const isAdmin = hasRole('admin');
+  // Owner request (2026-10-19): Phone Number ID / WABA ID / token are not something a client
+  // should have to know — Connect with Facebook fills them. Only the Super Admin sees this form;
+  // a client sees its number's status (and Disconnect) once it is connected.
+  const expert = isSuperAdmin();
 
   const [config, setConfig] = useState<MetaConfigResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -243,6 +247,31 @@ export default function MetaConfigCard() {
       <div className="mt-6 flex items-center gap-2 text-sm text-slate-500">
         <Loader2 className="h-4 w-4 animate-spin" />
         Loading Meta configuration…
+      </div>
+    );
+  }
+
+  if (!expert && !config?.configured) {
+    return null;
+  }
+
+  if (!expert) {
+    return (
+      <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-6" data-testid="meta-client-status">
+        <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+        <span className="text-sm font-medium text-slate-900">Your WhatsApp number is connected</span>
+        {config?.connection_status && config.connection_status !== 'connected' && (
+          <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">Not reachable right now — connect with Facebook again</span>
+        )}
+        <button
+          type="button"
+          onClick={() => void handleDisconnect()}
+          disabled={isDisconnecting || isReadOnly()}
+          className="ml-auto flex items-center gap-2 rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+        >
+          {isDisconnecting && <Loader2 className="h-4 w-4 animate-spin" />}
+          Disconnect
+        </button>
       </div>
     );
   }

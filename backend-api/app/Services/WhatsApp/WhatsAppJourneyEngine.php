@@ -257,7 +257,10 @@ class WhatsAppJourneyEngine
      * 'reply_button' branches). continueSession() refuses to resume at
      * anything outside this list.
      */
-    private const PAUSABLE_NODE_TYPES = ['question', 'list', 'reply_button'];
+    private const PAUSABLE_NODE_TYPES = ['question', 'list', 'reply_button', 'location_request', 'address_request'];
+
+    /** 2026-10-19 — nodes that call something slow; run on the journeys worker only (parkForWorker()). */
+    private const WORKER_NODE_TYPES = ['api', 'email', 'payment', 'classifier'];
 
     /**
      * P5-7 — how long a session paused at a question waits for the answer.
@@ -1055,7 +1058,7 @@ class WhatsAppJourneyEngine
      * or save_lead). current_node_id keeps the node it ended on; no timer,
      * no retry counter, no error.
      */
-    private function complete(WhatsAppFlowSession $session): bool
+    private function complete(WhatsAppFlowSession $session, bool $returnToParent = true): bool
     {
         $done = $this->transition($session, [
             'status' => WhatsAppFlowSession::STATUS_COMPLETED,
@@ -1066,6 +1069,11 @@ class WhatsAppJourneyEngine
 
         if ($done) {
             $this->trace($session, Ev::SESSION_COMPLETED, ['node_type' => $this->nodeType]);
+
+            // 2026-10-19 — a finished sub-journey hands back to the journey that called it.
+            if ($returnToParent) {
+                $this->returnFromSubJourney($session);
+            }
         }
 
         return $done;
@@ -1350,6 +1358,11 @@ class WhatsAppJourneyEngine
         // Task 24 — 'list'/'reply_button' route by the TAPPED option, not
         // a captured variable + single NEXT edge; see that method's own
         // docblock for the matching/fallback rules.
+        // 2026-10-19 — the shared location / address (or typed text) answers the request.
+        if ($nodeType === 'location_request' || $nodeType === 'address_request') {
+            return $this->captureRichReply($account, $flow, $session, $graph, $node, $trimmed);
+        }
+
         if ($nodeType !== 'question') {
             return $this->continueInteractiveOptionReply($account, $flow, $session, $graph, $node, $trimmed);
         }
@@ -2388,6 +2401,177 @@ class WhatsAppJourneyEngine
                 continue;
             }
 
+            // 2026-10-19 — the nodes that call something slow (an outside
+            // API, the mail server, an AI model, the CRM + payment gateway)
+            // never run inside the inbound webhook / manual test request:
+            // the session is parked at this node, due now, and the journeys
+            // worker runs it through resumeDueSession() — same claim, lease,
+            // retry/backoff and cancellation as the AI nodes above.
+            if (in_array($type, self::WORKER_NODE_TYPES, true) && ! $resumed) {
+                $this->parkForWorker($session, $node, (string) $type);
+
+                return;
+            }
+
+            // 2026-10-19 — API Request (JourneyApiNodeRunner): one guarded
+            // outbound call, its answer stored in the session's variables.
+            if ($type === 'api') {
+                $this->trace($session, Ev::NODE_STARTED, ['node_type' => $type]);
+                $result = app(JourneyApiNodeRunner::class)->run($session, $node);
+                $session->forceFill(['context_data' => $result['context']]);
+                $this->nodeSucceeded($session, 'api_'.$result['status'], ['http_status' => $result['status'], 'time_ms' => $result['time_ms'], 'method' => $result['method']]);
+
+                $next = Collection::make($graph->outgoingEdges($node['id']))->first();
+
+                if (! $next) {
+                    $this->complete($session);
+
+                    return;
+                }
+
+                $nodeId = (string) $next['target'];
+
+                continue;
+            }
+
+            // 2026-10-19 — Email (JourneyEmailNodeRunner): platform mail settings, capped per account.
+            if ($type === 'email') {
+                $this->trace($session, Ev::NODE_STARTED, ['node_type' => $type]);
+                $result = app(JourneyEmailNodeRunner::class)->run($session, $node);
+                $this->nodeSucceeded($session, 'emailed', ['recipients' => $result['recipients']]);
+
+                $next = Collection::make($graph->outgoingEdges($node['id']))->first();
+
+                if (! $next) {
+                    $this->complete($session);
+
+                    return;
+                }
+
+                $nodeId = (string) $next['target'];
+
+                continue;
+            }
+
+            // 2026-10-19 — Classifier: the AI picks a branch (JourneyAiNodeRunner::classify()).
+            if ($type === 'classifier') {
+                $this->trace($session, Ev::NODE_STARTED, ['node_type' => $type]);
+                $result = app(JourneyAiNodeRunner::class)->classify($account, $session, $node);
+                $session->forceFill(['context_data' => JourneyAiNodeRunner::contextAfter($session->context_data ?? [], $result)]);
+
+                $target = Collection::make($graph->outgoingEdges($node['id']))
+                    ->first(fn (array $edge) => ($edge['sourceHandle'] ?? null) === $result['handle']);
+                $this->nodeSucceeded($session, $result['matched'] ? 'classified' : 'classifier_fallback', ['branch' => $result['handle'], 'ai_operation_id' => $result['operation_id']]);
+
+                if (! $target) {
+                    // An unwired branch is a valid dead end (same as a conditional's).
+                    $this->complete($session);
+
+                    return;
+                }
+
+                $nodeId = (string) $target['target'];
+
+                continue;
+            }
+
+            // 2026-10-19 — Payment: a CRM invoice for the customer, its pay link sent on WhatsApp.
+            if ($type === 'payment') {
+                $this->trace($session, Ev::NODE_STARTED, ['node_type' => $type]);
+                $prepared = app(JourneyPaymentNodeRunner::class)->prepare($account, $session, $node, fn (array $context) => $this->transition($session, ['context_data' => $context]));
+                $session->forceFill(['context_data' => $prepared['context']]);
+                $sent = $this->sendText($account, $subscription, $session->phone_number, $prepared['message'], $flow->id);
+                $this->requireSent($resumed, $sent, $node['id']);
+                $session->forceFill(['context_data' => JourneyPaymentNodeRunner::contextAfter($session->context_data ?? [], (string) $node['id'])]);
+                $this->nodeSucceeded($session, 'sent', ['crm_document_id' => $prepared['invoice_id']]);
+
+                $next = Collection::make($graph->outgoingEdges($node['id']))->first();
+
+                if (! $next) {
+                    $this->complete($session);
+
+                    return;
+                }
+
+                $nodeId = (string) $next['target'];
+
+                continue;
+            }
+
+            // 2026-10-19 — Sticker / Location / External URL: one message, then on.
+            if (in_array($type, ['sticker', 'location', 'external_url'], true)) {
+                $this->trace($session, Ev::NODE_STARTED, ['node_type' => $type]);
+                $sent = match ($type) {
+                    'sticker' => $this->sendMedia($account, $subscription, $session->phone_number, 'sticker', $data, $flow->id),
+                    'location' => $this->sendLocation($account, $subscription, $session, $data, $flow->id),
+                    default => $this->sendCtaUrl($account, $subscription, $session, $data, $flow->id),
+                };
+                $this->requireSent($resumed, $sent, $node['id']);
+                $this->nodeSucceeded($session, 'sent');
+
+                $next = Collection::make($graph->outgoingEdges($node['id']))->first();
+
+                if (! $next) {
+                    $this->complete($session);
+
+                    return;
+                }
+
+                $nodeId = (string) $next['target'];
+
+                continue;
+            }
+
+            // 2026-10-19 — Request Location / Request Address (Meta): an
+            // interactive request that PAUSES the session like a question;
+            // the customer's shared location / address is stored when it
+            // arrives (continueSession() → captureRichReply()).
+            if ($type === 'location_request' || $type === 'address_request') {
+                $this->trace($session, Ev::NODE_STARTED, ['node_type' => $type]);
+                $sent = $this->sendRichRequest($account, $subscription, $session, (string) $type, $data, $flow->id);
+                $this->requireSent($resumed, $sent, $node['id']);
+                $this->nodeSucceeded($session, 'prompted');
+
+                $this->transition($session, [
+                    'current_node_id' => $node['id'],
+                    'status' => WhatsAppFlowSession::STATUS_ACTIVE,
+                    'wait_until' => null,
+                    'last_interaction_at' => now(),
+                ]);
+
+                return;
+            }
+
+            // 2026-10-19 — Human Handover: optional message, the Inbox marks
+            // the conversation "Needs an agent" and the bot stays quiet for
+            // this customer until someone resolves it. Terminal, like save_lead.
+            if ($type === 'human_intervention') {
+                $this->trace($session, Ev::NODE_STARTED, ['node_type' => $type]);
+                $varSystem = JourneyActionConfig::systemVariables($session->phone_number, (int) $session->account_id, (int) $session->flow_id, (int) $session->id);
+                $message = trim(JourneyActionConfig::renderText((string) ($data['message'] ?? ''), $session->context_data ?? [], $varSystem));
+
+                if ($message !== '') {
+                    $sent = $this->sendText($account, $subscription, $session->phone_number, $message, $flow->id);
+                    $this->requireSent($resumed, $sent, $node['id']);
+                }
+
+                app(WhatsAppInbox::class)->startHandover((int) $session->account_id, (string) $session->phone_number, trim((string) ($data['queueId'] ?? '')) ?: null);
+                $this->nodeSucceeded($session, 'handover');
+                $this->complete($session, returnToParent: false);
+
+                return;
+            }
+
+            // 2026-10-19 — Sub-journey: jump into another published journey
+            // (variables carried over); when it ends, this journey continues
+            // from the node's outgoing connection. See jumpToSubJourney().
+            if ($type === 'journey') {
+                $this->trace($session, Ev::NODE_STARTED, ['node_type' => $type]);
+                $this->jumpToSubJourney($account, $graph, $session, $node);
+
+                return;
+            }
+
             Log::warning("WhatsAppJourneyEngine: session #{$session->id} — unknown node type '{$type}'. Marking expired.");
             // Unchanged outcome (expired); Phase 7 Task 5 records why.
             $this->expire($session, "Node '{$nodeId}' has type '{$type}', which the engine cannot execute.", 'unsupported_node');
@@ -2742,7 +2926,7 @@ class WhatsAppJourneyEngine
         $content = [
             'media_type' => $mediaType,
             'url' => trim((string) $data['mediaUrl']),
-            'caption' => $mediaType === 'audio' ? null : (($data['caption'] ?? null) ?: null),
+            'caption' => in_array($mediaType, ['audio', 'sticker'], true) ? null : (($data['caption'] ?? null) ?: null),
             'filename' => $mediaType === 'document' ? (($data['filename'] ?? null) ?: null) : null,
         ];
 
@@ -2865,5 +3049,307 @@ class WhatsAppJourneyEngine
         $this->lastDispatchLogId = (int) MessageDispatchLog::record($account->id, 'journey', $phone, success: true, referenceType: 'whatsapp_flow', referenceId: $flowId, messagePreview: $preview, hasMedia: $hasMedia, mediaUrl: $mediaUrl, gatewayMessageId: $result['message_id'] ?? null)->id;
 
         return true;
+    }
+
+    /**
+     * 2026-10-19 — whether this customer's journey is waiting at a Request
+     * Location / Request Address node (the Meta webhook forwards a shared
+     * location / address only then).
+     */
+    public function awaitsRichReply(int $accountId, string $phone): bool
+    {
+        $session = WhatsAppFlowSession::findActive($accountId, $phone);
+
+        if (! $session || $session->wait_until !== null || ! $session->flow) {
+            return false;
+        }
+
+        $node = $this->graphFor($session, $session->flow)->findNode($session->current_node_id);
+
+        return in_array($node['type'] ?? null, ['location_request', 'address_request'], true);
+    }
+
+    /**
+     * 2026-10-19 — hand the session to the journeys worker at this node, due
+     * now (same parking as the AI nodes: status 'waiting', wait_until now).
+     *
+     * @param  array<string, mixed>  $node
+     */
+    private function parkForWorker(WhatsAppFlowSession $session, array $node, string $type): void
+    {
+        $parked = $this->transition($session, [
+            'status' => WhatsAppFlowSession::STATUS_WAITING,
+            'current_node_id' => $node['id'],
+            'wait_until' => now(),
+            'attempts' => 0,
+            'last_error' => null,
+            'last_interaction_at' => now(),
+        ]);
+
+        if ($parked) {
+            $this->trace($session, Ev::SESSION_WAITING, ['node_type' => $type, 'result' => 'worker_queued', 'scheduled_for' => $session->wait_until]);
+            ResumeJourneySessionJob::dispatch((int) $session->id)->onConnection('database')->onQueue('journeys');
+        }
+    }
+
+    /** @param array<string, mixed> $data */
+    private function sendLocation(Account $account, ?Subscription $subscription, WhatsAppFlowSession $session, array $data, ?int $flowId): bool
+    {
+        $location = array_filter([
+            'latitude' => (float) $data['latitude'],
+            'longitude' => (float) $data['longitude'],
+            'name' => trim((string) ($data['name'] ?? '')) ?: null,
+            'address' => trim((string) ($data['address'] ?? '')) ?: null,
+        ], static fn ($v) => $v !== null);
+        $preview = '[Location] '.($location['name'] ?? $location['latitude'].','.$location['longitude']);
+        // The QR engine takes a `location` field; the Cloud API a `location` message.
+        $metaData = $subscription?->engine_type === 'qr' ? ['location' => $location] : ['type' => 'location', 'location' => $location];
+
+        return $this->send($account, $subscription, $session->phone_number, '', $metaData, $flowId, $preview);
+    }
+
+    /** External URL node: a Cloud API call-to-action URL button. @param array<string, mixed> $data */
+    private function sendCtaUrl(Account $account, ?Subscription $subscription, WhatsAppFlowSession $session, array $data, ?int $flowId): bool
+    {
+        $context = $session->context_data ?? [];
+        $varSystem = JourneyActionConfig::systemVariables($session->phone_number, (int) $session->account_id, (int) $session->flow_id, (int) $session->id);
+        $body = trim(JourneyActionConfig::renderText((string) ($data['body'] ?? ''), $context, $varSystem)) ?: 'Tap the button below to open the link.';
+        $url = trim(JourneyActionConfig::renderText((string) $data['url'], $context, $varSystem));
+
+        if (! preg_match('#^https?://#i', $url)) {
+            $this->lastSendError = 'the link is not an http(s) URL once its variables are filled in';
+            $this->lastSendCategory = 'invalid_configuration';
+            $this->lastSendRetryable = false;
+
+            return false;
+        }
+
+        $metaData = [
+            'type' => 'interactive',
+            'interactive' => [
+                'type' => 'cta_url',
+                'body' => ['text' => mb_substr($body, 0, 1024)],
+                'action' => ['name' => 'cta_url', 'parameters' => ['display_text' => mb_substr(trim((string) $data['buttonText']), 0, 20), 'url' => $url]],
+            ],
+        ];
+
+        return $this->send($account, $subscription, $session->phone_number, $body, $metaData, $flowId, $body."\n".$url);
+    }
+
+    /** Request Location / Request Address: the Cloud API interactive request. @param array<string, mixed> $data */
+    private function sendRichRequest(Account $account, ?Subscription $subscription, WhatsAppFlowSession $session, string $type, array $data, ?int $flowId): bool
+    {
+        $varSystem = JourneyActionConfig::systemVariables($session->phone_number, (int) $session->account_id, (int) $session->flow_id, (int) $session->id);
+        $body = mb_substr(trim(JourneyActionConfig::renderText((string) $data['body'], $session->context_data ?? [], $varSystem)), 0, 1024);
+
+        $interactive = $type === 'location_request'
+            ? ['type' => 'location_request_message', 'body' => ['text' => $body], 'action' => ['name' => 'send_location']]
+            : ['type' => 'address_message', 'body' => ['text' => $body], 'action' => ['name' => 'address_message', 'parameters' => ['country' => strtoupper(trim((string) ($data['country'] ?? ''))) ?: 'IN']]];
+
+        return $this->send($account, $subscription, $session->phone_number, $body, ['type' => 'interactive', 'interactive' => $interactive], $flowId, $body);
+    }
+
+    /**
+     * The reply to a Request Location / Request Address node: the shared
+     * location / address (flattened by the Meta webhook into
+     * "[Location] {json}" / "[Address] {json}"), or whatever the customer
+     * typed instead -- stored, then the journey continues.
+     *
+     * Variables: `location` ("lat,long"), location_latitude, location_longitude,
+     * location_name, location_address -- or `address` (one line) and
+     * address_<field> for each field WhatsApp returns (name, phone_number,
+     * in_pin_code, house_number, building_name, landmark_area, city, state, ...).
+     * The node's own `variable_name`, when set, receives the main value instead.
+     *
+     * @param  array<string, mixed>  $node
+     */
+    private function captureRichReply(Account $account, WhatsAppFlow $flow, WhatsAppFlowSession $session, WhatsAppFlowVersion|WhatsAppFlow $graph, array $node, string $reply): bool
+    {
+        $type = (string) $node['type'];
+        $prefix = $type === 'location_request' ? 'location' : 'address';
+        $context = $session->context_data ?? [];
+        $structured = null;
+
+        if (preg_match('/^\[(Location|Address)\]\s*(\{.*\})\s*$/s', $reply, $m)) {
+            $decoded = json_decode($m[2], true);
+            $structured = is_array($decoded) ? $decoded : null;
+        }
+
+        if ($structured !== null && $prefix === 'location') {
+            $main = ($structured['latitude'] ?? '').','.($structured['longitude'] ?? '');
+            foreach (['latitude', 'longitude', 'name', 'address'] as $key) {
+                if (isset($structured[$key]) && is_scalar($structured[$key])) {
+                    $context['location_'.$key] = $structured[$key];
+                }
+            }
+        } elseif ($structured !== null) {
+            foreach ($structured as $key => $value) {
+                if (is_string($key) && is_scalar($value) && preg_match('/^[a-z0-9_]{1,40}$/', $key)) {
+                    $context['address_'.$key] = mb_substr((string) $value, 0, 500);
+                }
+            }
+            $parts = array_filter(array_map(static fn ($k) => is_scalar($structured[$k] ?? null) ? trim((string) $structured[$k]) : '', ['house_number', 'floor_number', 'tower_number', 'building_name', 'address', 'landmark_area', 'city', 'state', 'in_pin_code']));
+            $main = implode(', ', $parts);
+        } else {
+            $main = mb_substr($reply, 0, 1000);
+        }
+
+        $variable = trim((string) ($node['data']['variable_name'] ?? ''));
+        $context[$variable !== '' && preg_match(JourneyActionConfig::VARIABLE_NAME_PATTERN, $variable) ? $variable : $prefix] = $main;
+        $session->forceFill(['context_data' => $context, 'last_interaction_at' => now()]);
+        $this->trace($session, Ev::REPLY_RECEIVED, ['node_type' => $type, 'result' => $structured !== null ? 'shared' : 'typed']);
+
+        $nextEdge = Collection::make($graph->outgoingEdges($node['id']))->first();
+
+        if (! $nextEdge) {
+            $this->complete($session);
+
+            return true;
+        }
+
+        $session->wait_until = $this->runLease();
+        $this->runImmediate($account, $flow, $session, (string) $nextEdge['target']);
+
+        return true;
+    }
+
+    /** Context key: where a sub-journey returns to -- a stack of {flow_id, version_id, node_id}. */
+    public const RETURN_STACK_KEY = '@return';
+
+    /** Nested sub-journeys (A → B → C ...) a session may be inside at once. */
+    public const MAX_SUB_JOURNEY_DEPTH = 5;
+
+    /** Sub-journey jumps (and returns) in ONE engine call -- stops an A → B → A loop. */
+    private const MAX_JUMPS_PER_RUN = 10;
+
+    private int $jumpsThisRun = 0;
+
+    /**
+     * 2026-10-19 — the Sub-journey node. Static: a journey of this account
+     * (optionally a node in it). Dynamic: the journey id and node id come
+     * from `{{variable}}` expressions at run time. The target must be active
+     * and published; it runs its published version.
+     *
+     * This session completes ('sub_journey') and a NEW session starts in the
+     * target journey with this session's variables. When the node has an
+     * outgoing connection, where to come back is pushed onto the variables'
+     * RETURN_STACK_KEY: when the sub-journey completes, complete() starts
+     * this journey again (same pinned version) at that connection, with the
+     * variables the sub-journey collected.
+     *
+     * @param  array<string, mixed>  $node
+     */
+    private function jumpToSubJourney(Account $account, WhatsAppFlowVersion|WhatsAppFlow $graph, WhatsAppFlowSession $session, array $node): void
+    {
+        $nodeId = (string) $node['id'];
+        $data = is_array($node['data'] ?? null) ? $node['data'] : [];
+        $context = $session->context_data ?? [];
+
+        if (++$this->jumpsThisRun > self::MAX_JUMPS_PER_RUN) {
+            $this->expire($session, "Sub-journey '{$nodeId}': stopped after ".self::MAX_JUMPS_PER_RUN.' jumps in one run (journeys calling each other in a loop).', 'execution_limit');
+
+            return;
+        }
+
+        if (($data['mode'] ?? 'static') === 'dynamic') {
+            $varSystem = JourneyActionConfig::systemVariables($session->phone_number, (int) $session->account_id, (int) $session->flow_id, (int) $session->id);
+            $journeyId = trim(JourneyActionConfig::renderText((string) ($data['journeyIdTemplate'] ?? ''), $context, $varSystem));
+            $startNodeId = trim(JourneyActionConfig::renderText((string) ($data['nodeIdTemplate'] ?? ''), $context, $varSystem));
+        } else {
+            $journeyId = trim((string) ($data['journeyId'] ?? ''));
+            $startNodeId = trim((string) ($data['startNodeId'] ?? ''));
+        }
+
+        $target = ctype_digit($journeyId) ? WhatsAppFlow::query()->where('account_id', $account->id)->find((int) $journeyId) : null;
+        $version = $target?->is_active ? $target->publishedVersion : null;
+
+        if (! $version) {
+            $this->failSession($session, "Sub-journey '{$nodeId}': journey '".mb_substr($journeyId, 0, 40)."' is not an active, published journey of this account.", 'invalid_configuration');
+
+            return;
+        }
+
+        if ($startNodeId === '') {
+            $trigger = $version->triggerNode();
+            $edge = $trigger ? Collection::make($version->outgoingEdges($trigger['id']))->first() : null;
+            $startNodeId = $edge ? (string) $edge['target'] : '';
+        }
+
+        if ($startNodeId === '' || ! $version->findNode($startNodeId)) {
+            $this->failSession($session, "Sub-journey '{$nodeId}': the journey has no node '".mb_substr($startNodeId, 0, 60)."' to start at.", 'invalid_configuration');
+
+            return;
+        }
+
+        $stack = is_array($context[self::RETURN_STACK_KEY] ?? null) ? $context[self::RETURN_STACK_KEY] : [];
+        $back = Collection::make($graph->outgoingEdges($nodeId))->first();
+
+        if ($back) {
+            if (count($stack) >= self::MAX_SUB_JOURNEY_DEPTH) {
+                $this->failSession($session, "Sub-journey '{$nodeId}': more than ".self::MAX_SUB_JOURNEY_DEPTH.' sub-journeys inside each other.', 'execution_limit');
+
+                return;
+            }
+            $stack[] = ['flow_id' => (int) $session->flow_id, 'version_id' => $session->flow_version_id !== null ? (int) $session->flow_version_id : null, 'node_id' => (string) $back['target']];
+        }
+
+        $context[self::RETURN_STACK_KEY] = $stack;
+        if ($stack === []) {
+            unset($context[self::RETURN_STACK_KEY]);
+        }
+
+        $this->nodeSucceeded($session, 'sub_journey', ['journey_id' => (int) $target->id]);
+        $this->complete($session, returnToParent: false);
+        $this->startLinkedSession($account, $target, $version, (string) $session->phone_number, $context, $startNodeId, 'sub_journey');
+    }
+
+    /**
+     * After a session completes: if it was a sub-journey with somewhere to
+     * return to, start the calling journey again there.
+     */
+    private function returnFromSubJourney(WhatsAppFlowSession $child): void
+    {
+        $context = $child->context_data ?? [];
+        $stack = is_array($context[self::RETURN_STACK_KEY] ?? null) ? $context[self::RETURN_STACK_KEY] : [];
+
+        if ($stack === [] || ++$this->jumpsThisRun > self::MAX_JUMPS_PER_RUN) {
+            return;
+        }
+
+        $frame = array_pop($stack);
+        $context[self::RETURN_STACK_KEY] = $stack;
+        if ($stack === []) {
+            unset($context[self::RETURN_STACK_KEY]);
+        }
+
+        $account = Account::with('currentSubscription')->find($child->account_id);
+        $parent = is_array($frame) ? WhatsAppFlow::query()->where('account_id', $child->account_id)->find((int) ($frame['flow_id'] ?? 0)) : null;
+        $version = $parent && ($frame['version_id'] ?? null) !== null ? WhatsAppFlowVersion::query()->where('flow_id', $parent->id)->find((int) $frame['version_id']) : $parent?->publishedVersion;
+
+        if (! $account || ! $parent || ! $parent->is_active || ! $version || ! $version->findNode((string) ($frame['node_id'] ?? ''))) {
+            Log::info("WhatsAppJourneyEngine: session #{$child->id} — the calling journey is no longer available; not returning to it.");
+
+            return;
+        }
+
+        $this->startLinkedSession($account, $parent, $version, (string) $child->phone_number, $context, (string) $frame['node_id'], 'sub_journey_return');
+    }
+
+    /** A new session for $flow at $nodeId (sub-journey jump or return), run like a fresh start. @param array<string, mixed> $context */
+    private function startLinkedSession(Account $account, WhatsAppFlow $flow, WhatsAppFlowVersion $version, string $phone, array $context, string $nodeId, string $reason): void
+    {
+        $session = WhatsAppFlowSession::create([
+            'account_id' => $account->id,
+            'flow_id' => $flow->id,
+            'flow_version_id' => $version->id,
+            'phone_number' => $phone,
+            'status' => WhatsAppFlowSession::STATUS_ACTIVE,
+            'context_data' => $context,
+            'last_interaction_at' => now(),
+            'wait_until' => $this->runLease(),
+            'current_node_id' => $nodeId,
+        ]);
+        $this->trace($session, Ev::SESSION_STARTED, ['node_id' => $nodeId, 'node_type' => $version->findNode($nodeId)['type'] ?? null, 'result' => $reason]);
+        $this->runImmediate($account, $flow, $session, $nodeId);
     }
 }

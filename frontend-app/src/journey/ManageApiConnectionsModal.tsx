@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { FlaskConical, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import ApiTesterPanel, { type ApiTesterSeed } from './ApiTesterPanel';
 
 import { inputClass } from '../components/common/Card';
 import { indigo, activeGradient } from '../theme/signalIndigo';
@@ -91,6 +92,8 @@ export default function ManageApiConnectionsModal({ onClose, onChanged }: { onCl
   const [draftNotes, setDraftNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  // Live API tester (2026-10-18): null = the saved connections list; a seed = testing (optionally from a connection).
+  const [tester, setTester] = useState<ApiTesterSeed | null>(null);
 
   const load = () => {
     setLoadError(null);
@@ -174,14 +177,29 @@ export default function ManageApiConnectionsModal({ onClose, onChanged }: { onCl
       <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-xl">
         <div className="flex items-center justify-between gap-2 border-b px-6 py-4" style={{ borderColor: indigo.border }}>
           <h2 className="font-display text-base font-bold" style={{ color: indigo.ink }}>
-            Manage API Connections
+            {tester ? 'Test a request' : 'Manage API Connections'}
           </h2>
-          <button type="button" onClick={onClose} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-50" aria-label="Close">
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTester(tester ? null : {})}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <FlaskConical className="h-3.5 w-3.5" /> {tester ? 'Saved connections' : 'Test a request'}
+            </button>
+            <button type="button" onClick={onClose} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-50" aria-label="Close">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-4">
+        {tester && (
+          <div className="flex-1 overflow-y-auto px-6 py-4">
+            <ApiTesterPanel seed={tester} />
+          </div>
+        )}
+
+        <div className={`flex-1 overflow-y-auto px-6 py-4 ${tester ? 'hidden' : ''}`}>
           <p className="mb-3 text-xs" style={{ color: indigo.muted }}>
             A saved connection's base URL and headers/query can be picked by name from any API Request node — no need to
             retype them each time. Credential-looking values (Authorization, API keys, tokens) are encrypted and never
@@ -218,6 +236,9 @@ export default function ManageApiConnectionsModal({ onClose, onChanged }: { onCl
                     )}
                   </div>
                   <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => setTester({ url: c.base_url ?? '', headers: c.headers, query: c.query })} className="text-slate-400 hover:text-emerald-700" aria-label={`Test ${c.name}`} title="Test it live">
+                      <FlaskConical className="h-3.5 w-3.5" />
+                    </button>
                     <button type="button" onClick={() => startEdit(c)} className="text-slate-400 hover:text-emerald-700" aria-label={`Edit ${c.name}`}>
                       <Pencil className="h-3.5 w-3.5" />
                     </button>

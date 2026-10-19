@@ -235,6 +235,18 @@ class MetaWebhookTest extends TestCase
         $this->get(self::ENDPOINT.'?hub_mode=subscribe&hub_challenge=c')->assertStatus(403);
     }
 
+    /** 2026-10-19: the platform Meta app registers this webhook once, before any client is connected. */
+    public function test_verification_accepts_the_platform_meta_app_verify_token(): void
+    {
+        SocialProviderConfig::where('provider', 'meta')->delete();
+        SocialProviderConfig::create(['provider' => 'meta', 'client_id' => '651', 'client_secret' => 'sec', 'webhook_verify_token' => 'PlatformVerify987', 'is_active' => true]);
+        Cache::flush();
+
+        $this->get(self::ENDPOINT.'?hub_mode=subscribe&hub_verify_token=PlatformVerify987&hub_challenge=CH_PLATFORM')
+            ->assertOk()->assertSeeText('CH_PLATFORM');
+        $this->get(self::ENDPOINT.'?hub_mode=subscribe&hub_verify_token=platformverify987&hub_challenge=x')->assertStatus(403);
+    }
+
     /** Regression: utf8mb4_unicode_ci made the SQL comparison case-insensitive. */
     public function test_verification_token_comparison_is_case_sensitive(): void
     {

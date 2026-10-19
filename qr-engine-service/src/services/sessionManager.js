@@ -180,6 +180,12 @@ async function fetchMediaBuffer(url) {
  * @throws {MediaFetchError} if media is present but its URL can't be fetched as a usable file.
  */
 async function buildContent(message, media) {
+  // 2026-10-19: journey Location node -- no file to fetch.
+  if (media?.type === 'location') {
+    const { latitude, longitude, name, address } = media.location;
+    return { location: { degreesLatitude: Number(latitude), degreesLongitude: Number(longitude), name: name || undefined, address: address || undefined } };
+  }
+
   if (!media || !media.type || !media.url) {
     return { text: message };
   }
@@ -195,6 +201,9 @@ async function buildContent(message, media) {
       return { video: buffer, caption, mimetype };
     case 'document':
       return { document: buffer, caption, fileName: media.filename || 'document', mimetype };
+    case 'sticker':
+      // 2026-10-19: journey Sticker node (WhatsApp stickers are WebP images).
+      return { sticker: buffer, mimetype: contentType || 'image/webp' };
     case 'audio':
       // WhatsApp audio messages carry no caption -- Baileys' own audio
       // content type has no such field, unlike image/video/document.

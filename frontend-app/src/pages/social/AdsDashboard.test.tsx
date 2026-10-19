@@ -231,6 +231,28 @@ describe('Ads Dashboard', () => {
     expect(within(beta).getAllByText('—').length).toBeGreaterThanOrEqual(3);
   });
 
+  it('shows clicks, CTR, CPM, CPC and new vs existing ad leads (2026-10-19, like Connexxa)', async () => {
+    const base = dashboard();
+    dash.dashboard.mockResolvedValue(
+      dashboard({
+        spend: { ...base.spend, clicks: { value: 200, status: 'available' }, ctr: { value: 0.8, status: 'available' }, cpm: { value: 16, status: 'available' }, cpc: { value: 2, status: 'available' } },
+        attribution: { ...base.attribution, new_contacts: 4, existing_contacts: 1 },
+        campaigns: [row(1, 'Alpha', { clicks: 120, ctr: 1.5, cpm: 40, new_contacts: 3, existing_contacts: 1 })],
+      }),
+    );
+    renderDashboard();
+
+    const clicks = await screen.findByTestId('card-clicks');
+    expect(clicks.textContent).toContain('200');
+    expect(clicks.textContent).toContain('CTR 0.8%');
+    expect(clicks.textContent).toContain('CPM ₹16.00');
+    expect(clicks.textContent).toContain('CPC ₹2.00');
+    expect(screen.getByTestId('card-new-existing').textContent).toContain('4 new · 1 existing');
+    const alpha = within(screen.getByTestId('ads-campaign-table')).getByText('Alpha').closest('tr') as HTMLElement;
+    expect(within(alpha).getByText('1.5%')).toBeTruthy();
+    expect(within(alpha).getByText('3 / 1')).toBeTruthy();
+  });
+
   it('labels unknown values instead of showing 0', async () => {
     dash.dashboard.mockResolvedValue(
       dashboard({

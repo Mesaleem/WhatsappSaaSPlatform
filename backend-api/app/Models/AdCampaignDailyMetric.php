@@ -22,6 +22,7 @@ class AdCampaignDailyMetric extends Model
         'metric_date',
         'spend',
         'impressions',
+        'clicks',
         'leads',
         'cpl',
     ];
@@ -33,6 +34,7 @@ class AdCampaignDailyMetric extends Model
             'spend' => 'decimal:2',
             'cpl' => 'decimal:2',
             'impressions' => 'integer',
+            'clicks' => 'integer',
             'leads' => 'integer',
         ];
     }

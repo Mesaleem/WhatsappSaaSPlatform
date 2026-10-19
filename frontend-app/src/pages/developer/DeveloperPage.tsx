@@ -1373,7 +1373,7 @@ export default function DeveloperPage() {
     <PageShell maxWidthClassName="max-w-full">
       <PageHeader
         icon={Code2}
-        title="Developer Portal"
+        title="Developer API"
         subtitle="Manage API keys and outbound webhook subscriptions."
       />
 

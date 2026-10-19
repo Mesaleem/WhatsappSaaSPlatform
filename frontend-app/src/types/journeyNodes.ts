@@ -578,6 +578,8 @@ export type JourneyFieldType =
   | 'aiAgent'
   /** Phase 8 Task 15 — one of the edited account's saved API connections (options loaded from the API). */
   | 'apiConnection'
+  /** 2026-10-18 — one of the account's published Meta WhatsApp Flows, or a typed Flow ID (the Flow node). */
+  | 'metaFlow'
   /** Phase 8 Task 16 — the classifier node's up-to-5 named branches, positionally mapped to CLASSIFIER_BRANCH_HANDLES. */
   | 'classifierBranches'
   /** Task 25 — one of the edited account's OTHER journeys, for a sub-journey node's Static-mode target (options loaded from the API). */

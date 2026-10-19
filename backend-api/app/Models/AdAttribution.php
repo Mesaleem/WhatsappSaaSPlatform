@@ -36,7 +36,7 @@ class AdAttribution extends Model
 
     protected $fillable = [
         'account_id', 'provider', 'channel', 'source_type', 'source_id', 'click_id', 'referral_message_id',
-        'whatsapp_session_id', 'contact_phone', 'ad_campaign_id', 'capture_lead_id', 'crm_lead_id', 'flow_session_id',
+        'whatsapp_session_id', 'contact_phone', 'contact_existing', 'ad_campaign_id', 'capture_lead_id', 'crm_lead_id', 'flow_session_id',
         'referral_received_at', 'lead_linked_at', 'journey_started_at', 'converted_at',
         'conversion_value', 'conversion_currency', 'metadata',
     ];
@@ -45,6 +45,7 @@ class AdAttribution extends Model
     {
         return [
             'referral_received_at' => 'datetime',
+            'contact_existing' => 'boolean',
             'lead_linked_at' => 'datetime',
             'journey_started_at' => 'datetime',
             'converted_at' => 'datetime',

@@ -112,6 +112,16 @@ class WhatsAppInboxController extends Controller
         return response()->json(['message' => 'Reply sent.', 'data' => WaMessage::query()->where('wa_conversation_id', $conversation->id)->latest('id')->first()], 201);
     }
 
+    /** Journey Human Handover (2026-10-19): the agent is done -- the chatbot and journeys answer this customer again. */
+    public function resolveHandover(Request $request, int $id): JsonResponse
+    {
+        $account = $this->requireAccount($request, 'Select a client account first (pass ?account_id=).');
+        $conversation = WaConversation::query()->where('account_id', $account->id)->findOrFail($id);
+        $conversation->forceFill(['handover_at' => null, 'handover_note' => null])->save();
+
+        return response()->json(['message' => 'Handed back to the bot.', 'thread' => $this->present($conversation, $account->currentSubscription?->engine_type)]);
+    }
+
     /** @return array<string, mixed> */
     private function present(WaConversation $c, ?string $engine): array
     {
@@ -126,6 +136,9 @@ class WhatsAppInboxController extends Controller
             'unread_count' => (int) $c->unread_count,
             // Meta only: whether a free-text reply is allowed right now.
             'can_reply_freely' => $engine !== 'meta' || $c->withinServiceWindow(),
+            // A journey's Human Handover node handed this customer to a person (bot paused).
+            'with_agent' => $c->withAgent(),
+            'handover_note' => $c->withAgent() ? $c->handover_note : null,
         ];
     }
 }

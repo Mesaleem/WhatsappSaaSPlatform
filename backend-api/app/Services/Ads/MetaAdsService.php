@@ -870,7 +870,8 @@ class MetaAdsService
                     // leads are extracted from it by action_type below,
                     // since Meta's Insights API has no first-class 'leads'
                     // field, only the generic 'actions' array.
-                    'fields' => 'spend,impressions,actions',
+                    // 2026-10-19: + clicks, for CTR / CPC (CPM comes from spend / impressions).
+                    'fields' => 'spend,impressions,clicks,actions',
                     'date_preset' => 'today',
                 ]
             );
@@ -892,7 +893,7 @@ class MetaAdsService
             // No spend yet today (e.g. a campaign that just launched) —
             // Meta's Insights API returns an empty data set rather than a
             // zeroed row in this case, not an error.
-            return ['spend' => 0.0, 'impressions' => 0, 'leads' => 0, 'conversations' => 0, 'cpl' => null];
+            return ['spend' => 0.0, 'impressions' => 0, 'clicks' => 0, 'leads' => 0, 'conversations' => 0, 'cpl' => null];
         }
 
         $spend = (float) ($row['spend'] ?? 0);
@@ -920,7 +921,7 @@ class MetaAdsService
 
         $cpl = $leads > 0 ? round($spend / $leads, 2) : null;
 
-        return ['spend' => $spend, 'impressions' => $impressions, 'leads' => $leads, 'conversations' => $conversations, 'cpl' => $cpl];
+        return ['spend' => $spend, 'impressions' => $impressions, 'clicks' => (int) ($row['clicks'] ?? 0), 'leads' => $leads, 'conversations' => $conversations, 'cpl' => $cpl];
     }
 
     /**
@@ -1230,6 +1231,13 @@ class MetaAdsService
             $linkData['picture'] = $creative['image_url'];
         }
 
+        // 2026-10-19 (like Connexxa) — Click-to-WhatsApp chat start: the greeting the business
+        // sends first and the text pre-filled in the customer's chat box.
+        $welcome = self::welcomeMessageSpec($objective, $creative);
+        if ($welcome !== null) {
+            $linkData['page_welcome_message'] = $welcome;
+        }
+
         $response = $this->post($accessToken, "/{$adAccountId}/adcreatives", [
             'name' => $creative['headline'],
             'object_story_spec' => array_filter([
@@ -1244,6 +1252,41 @@ class MetaAdsService
         ]);
 
         return $this->createdId($response);
+    }
+
+    /**
+     * 2026-10-19 — `link_data.page_welcome_message` for a Click-to-WhatsApp creative:
+     * Meta's "visual editor" welcome-message JSON (greeting + autofill message). [Hypothesis],
+     * same disclosure tier as the rest of the creative: the documented shape of messaging-ad
+     * welcome messages. Null when neither text is set or the ad is not Click-to-WhatsApp, so
+     * every other ad is built exactly as before.
+     *
+     * @param  array<string, mixed>  $creative
+     */
+    public static function welcomeMessageSpec(string $objective, array $creative): ?string
+    {
+        $greeting = trim((string) ($creative['welcome_message'] ?? ''));
+        $autofill = trim((string) ($creative['autofill_message'] ?? ''));
+
+        if ($objective !== 'CLICK_TO_WHATSAPP' || ($greeting === '' && $autofill === '')) {
+            return null;
+        }
+
+        return (string) json_encode([
+            'type' => 'VISUAL_EDITOR',
+            'version' => 2,
+            'landing_screen_type' => 'welcome_message',
+            'media_type' => 'text',
+            'text_format' => [
+                'customer_action_type' => 'autofill_message',
+                'message' => array_filter([
+                    'text' => $greeting !== '' ? $greeting : null,
+                    'autofill_message' => $autofill !== '' ? ['content' => $autofill] : null,
+                ], fn ($v) => $v !== null),
+            ],
+            'user_edit' => false,
+            'surface' => 'visual_editor_new',
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
     private function createAd(string $adAccountId, string $accessToken, string $metaAdsetId, string $creativeId, string $name): string

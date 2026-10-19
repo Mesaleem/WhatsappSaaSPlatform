@@ -317,9 +317,13 @@ app.post('/api/qr/logout', requireInternalSecret, async (req, res) => {
 // convention of caption-is-part-of-the-media-object rather than a
 // separate text body).
 app.post('/api/message/send', requireInternalSecret, async (req, res) => {
-  const { account_id: accountIdRaw, to, message, media_type: mediaType, media_url: mediaUrl, caption, filename } = req.body ?? {};
+  const { account_id: accountIdRaw, to, message, media_type: mediaType, media_url: mediaUrl, caption, filename, location } = req.body ?? {};
   const accountId = sessionKeyFrom(req.body) ?? accountIdRaw;
-  const media = mediaType && mediaUrl ? { type: mediaType, url: mediaUrl, caption, filename } : null;
+  // 2026-10-19: a journey Location node sends { location: { latitude, longitude, name?, address? } }.
+  const hasLocation = location && Number.isFinite(Number(location.latitude)) && Number.isFinite(Number(location.longitude));
+  const media = hasLocation
+    ? { type: 'location', location }
+    : mediaType && mediaUrl ? { type: mediaType, url: mediaUrl, caption, filename } : null;
 
   if (!accountId || !to || (!message && !media)) {
     return res.status(422).json({ success: false, error: 'account_id, to, and either message or media_type+media_url are required.' });

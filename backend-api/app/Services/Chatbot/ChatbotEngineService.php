@@ -102,6 +102,12 @@ class ChatbotEngineService
                     // chatbot rule answers (evaluated lazily, only if one exists).
                     $ruleMatches = fn (): bool => $this->specificRuleMatches($accountId, $incomingMessage);
 
+                    // 2026-10-19 — a journey's Human Handover gave this customer to a person: no
+                    // automatic answers (journey or chatbot) until an agent resolves it in the Inbox.
+                    if (app(\App\Services\WhatsApp\WhatsAppInbox::class)->isWithAgent($accountId, $senderPhone)) {
+                        return null;
+                    }
+
                     if (app(WhatsAppJourneyEngine::class)->handleInboundMessage($accountId, $senderPhone, $incomingMessage, $referral, $inboundEventId, $ruleMatches)) {
                         // Consumed by a Journey — no ChatbotLog row is created for
                         // it (flows do not yet have their own log table, a

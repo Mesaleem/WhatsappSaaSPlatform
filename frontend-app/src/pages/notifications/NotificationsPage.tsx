@@ -55,7 +55,7 @@ export default function NotificationsPage() {
     <PageShell maxWidthClassName="max-w-full">
       <PageHeader
         icon={Megaphone}
-        title="Broadcast & Notifications"
+        title="Notifications"
         subtitle="Compose platform notifications, manage reusable templates, and review past broadcasts."
       />
 

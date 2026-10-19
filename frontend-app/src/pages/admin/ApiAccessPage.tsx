@@ -60,7 +60,8 @@ export default function ApiAccessPage() {
   const btn = 'rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 
   return (
-    <div className="space-y-6">
+    <div className="p-6">
+    <div className="w-full space-y-6">
       <div>
         <h1 className="text-xl font-semibold text-slate-900">API Access</h1>
         <p className="text-sm text-slate-500">Authorized-server bindings for Public API keys. Keys and credentials are never shown here.</p>
@@ -163,6 +164,7 @@ export default function ApiAccessPage() {
           </ul>
         </section>
       )}
+    </div>
     </div>
   );
 }

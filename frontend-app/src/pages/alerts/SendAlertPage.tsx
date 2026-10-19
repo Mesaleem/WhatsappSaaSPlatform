@@ -229,11 +229,12 @@ export default function SendAlertPage() {
               <AlertTriangle className="h-4 w-4 flex-shrink-0" />
               <span className="font-medium">WhatsApp Disconnected</span>
             </div>
+            {/* 2026-10-19: a Meta plan connects its number on Channels (WhatsApp Setup is hidden for it). */}
             <Link
-              to={superAdmin ? '/admin/device-settings' : '/settings/whatsapp'}
+              to={superAdmin ? '/admin/device-settings' : user?.account?.engine_type === 'meta' ? '/channels' : '/settings/whatsapp'}
               className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-semibold text-amber-800 hover:bg-amber-100"
             >
-              {superAdmin ? 'Go to Device Settings to Connect' : 'Go to WhatsApp Setup to Connect'}
+              {superAdmin ? 'Go to Device Settings to Connect' : user?.account?.engine_type === 'meta' ? 'Connect a number on Channels' : 'Go to WhatsApp Setup to Connect'}
             </Link>
           </div>
         )}
@@ -255,12 +256,15 @@ export default function SendAlertPage() {
  * Developer API Documentation box below shows the exact external-API
  * call this same send would look like from outside the platform.
  */
-function TemplateMessageTab({ disabled, readOnly }: { disabled: boolean; readOnly: boolean }) {
+/** Also the Broadcast page's form (2026-10-18): `initialBulk` starts it in bulk mode (many numbers / CSV). */
+export function TemplateMessageTab({ disabled, readOnly, initialBulk = false }: { disabled: boolean; readOnly: boolean; initialBulk?: boolean }) {
   // Strict Bulk Messaging Limit & Tier-Based Cooldown -- "group_messaging_permission"
   // maps to this app's existing contact_groups module flag (see the
   // backend BulkMessageCooldown class's own docblock for why there's
   // no separate permission by that literal name).
   const { hasModule, user } = useAuth();
+  // 2026-10-18: QR (Baileys) and Meta templates are named apart so they are never confused.
+  const myTemplatesLabel = user?.account?.current_subscription?.engine_type === 'meta' ? 'My Meta templates' : 'My QR templates';
   const hasGroupMessagingPermission = hasModule('contact_groups');
 
   const [templates, setTemplates] = useState<AvailableTemplate[]>([]);
@@ -281,7 +285,7 @@ function TemplateMessageTab({ disabled, readOnly }: { disabled: boolean; readOnl
   // extra loading flicker for no real benefit.
   const [recipientType, setRecipientType] = useState<'individual' | 'group'>('individual');
   // Bulk: several numbers typed at once, sent from the ticked numbers in turn (recipientType stays 'individual').
-  const [isBulk, setIsBulk] = useState(false);
+  const [isBulk, setIsBulk] = useState(initialBulk);
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [isLoadingGroups, setIsLoadingGroups] = useState(true);
   const [groupsLoadError, setGroupsLoadError] = useState<string | null>(null);
@@ -925,20 +929,23 @@ function TemplateMessageTab({ disabled, readOnly }: { disabled: boolean; readOnl
             onClick={() => setShowMyTemplates(true)}
             className="text-sm font-medium text-emerald-700 hover:text-emerald-800"
           >
-            View My Templates
+            View {myTemplatesLabel}
           </button>
-          <button
-            type="button"
-            onClick={handleSelectNoTemplate}
-            className="text-sm font-medium text-slate-600 hover:text-slate-800"
-          >
-            Send without a template
-          </button>
+          {/* Broadcast (2026-10-18): bulk sends on Meta must use an approved template. */}
+          {!initialBulk && (
+            <button
+              type="button"
+              onClick={handleSelectNoTemplate}
+              className="text-sm font-medium text-slate-600 hover:text-slate-800"
+            >
+              Send without a template
+            </button>
+          )}
         </div>
         {showRequestTemplate && (
           <RequestTemplateModal onClose={() => setShowRequestTemplate(false)} onSubmitted={handleTemplateRequested} />
         )}
-        {showMyTemplates && <MyTemplatesModal onClose={() => setShowMyTemplates(false)} />}
+        {showMyTemplates && <MyTemplatesModal heading={myTemplatesLabel} onClose={() => setShowMyTemplates(false)} />}
       </div>
     );
   }
@@ -1036,7 +1043,7 @@ function TemplateMessageTab({ disabled, readOnly }: { disabled: boolean; readOnl
                 onClick={() => setShowMyTemplates(true)}
                 className="text-xs font-medium text-emerald-700 hover:text-emerald-800"
               >
-                My Templates
+                {myTemplatesLabel}
               </button>
               <button
                 type="button"
@@ -1052,13 +1059,13 @@ function TemplateMessageTab({ disabled, readOnly }: { disabled: boolean; readOnl
             value={templateId}
             noTemplate={noTemplate}
             onSelect={(id) => handleSelectTemplate(id)}
-            onSelectNoTemplate={handleSelectNoTemplate}
+            onSelectNoTemplate={initialBulk ? undefined : handleSelectNoTemplate}
           />
           {requestSuccess && <p className="mt-1.5 text-xs text-emerald-600">{requestSuccess}</p>}
           {showRequestTemplate && (
             <RequestTemplateModal onClose={() => setShowRequestTemplate(false)} onSubmitted={handleTemplateRequested} />
           )}
-          {showMyTemplates && <MyTemplatesModal onClose={() => setShowMyTemplates(false)} />}
+          {showMyTemplates && <MyTemplatesModal heading={myTemplatesLabel} onClose={() => setShowMyTemplates(false)} />}
         </div>
 
         {recipientType === 'individual' ? (

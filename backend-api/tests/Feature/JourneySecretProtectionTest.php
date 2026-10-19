@@ -296,9 +296,10 @@ class JourneySecretProtectionTest extends TestCase
         $response = $this->actingAs($user)->postJson(self::FLOWS, $this->payload($this->apiNode(), ['trigger_type' => 'nope']))->assertStatus(422);
         $this->assertNoSecretIn($response->getContent(), 'validation error');
 
-        // Publishing the non-executable journey (P5-7) fails without echoing it.
-        $response = $this->actingAs($user)->postJson(self::FLOWS, $this->payload($this->apiNode(), ['publish' => true]))->assertStatus(422);
-        $this->assertNoSecretIn($response->getContent(), 'publish refusal');
+        // Publishing it (the API node runs since 2026-10-19) answers without echoing it.
+        $response = $this->actingAs($user)->postJson(self::FLOWS, $this->payload($this->apiNode(), ['publish' => true]))->assertCreated();
+        $this->assertNoSecretIn($response->getContent(), 'publish response');
+        \App\Models\WhatsAppFlow::query()->delete();
 
         // The node entitlement refusal (403) names types only.
         AccountEntitlement::where('account_id', $account->id)->where('capability_id', Capability::where('slug', 'external_api')->value('id'))->update(['revoked_at' => now()]);

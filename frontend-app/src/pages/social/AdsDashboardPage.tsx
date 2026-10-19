@@ -49,6 +49,8 @@ const CAMPAIGN_STATUS_LABEL: Record<string, string> = {
 
 const percent = (v: number) => `${(v * 100).toFixed(1)}%`;
 const times = (v: number) => `${v.toFixed(2)}×`;
+/** A metric an older backend does not send yet. */
+const NA: AdsMetric = { value: null, status: 'unavailable' };
 
 function Unknown({ status }: { status: AdsMetricStatus }) {
   return <span className="text-sm font-normal text-slate-400">{STATUS_TEXT[status === 'available' ? 'unavailable' : status]}</span>;
@@ -230,8 +232,23 @@ export default function AdsDashboardPage() {
                   <Card label="Impressions" testId="card-impressions">
                     <MetricValue metric={data.spend.impressions} format={(v) => v.toLocaleString()} />
                   </Card>
+                  <Card
+                    label="Clicks"
+                    testId="card-clicks"
+                    sub={
+                      <>
+                        CTR <MetricValue metric={data.spend.ctr ?? NA} format={(v) => `${v}%`} /> · CPM <MetricValue metric={data.spend.cpm ?? NA} format={money} /> · CPC{' '}
+                        <MetricValue metric={data.spend.cpc ?? NA} format={money} />
+                      </>
+                    }
+                  >
+                    <MetricValue metric={data.spend.clicks ?? NA} format={(v) => v.toLocaleString()} />
+                  </Card>
                   <Card label="Referrals" testId="card-referrals" sub={`${a.conversations.toLocaleString()} conversation(s)`}>
                     {a.referrals.toLocaleString()}
+                  </Card>
+                  <Card label="Ad leads: new vs existing" testId="card-new-existing" sub="Existing = already a contact before the click">
+                    {(a.new_contacts ?? 0).toLocaleString()} new · {(a.existing_contacts ?? 0).toLocaleString()} existing
                   </Card>
                   <Card label="CRM leads" testId="card-leads" sub={`${a.journeys.toLocaleString()} journey start(s)`}>
                     {a.leads.toLocaleString()}
@@ -320,7 +337,7 @@ export default function AdsDashboardPage() {
                     <table className="min-w-full divide-y divide-slate-200 text-sm" data-testid="ads-campaign-table">
                       <thead className="bg-slate-50">
                         <tr>
-                          {['Campaign', 'Status', 'Spend', 'Impressions', 'Referrals', 'Conversations', 'Leads', 'Journeys', 'Conversions', 'Conv. rate', 'Cost / lead', 'Cost / conv.', 'Conv. value', 'ROAS'].map((h) => (
+                          {['Campaign', 'Status', 'Spend', 'Impressions', 'Clicks', 'CTR', 'CPM', 'New / existing', 'Referrals', 'Conversations', 'Leads', 'Journeys', 'Conversions', 'Conv. rate', 'Cost / lead', 'Cost / conv.', 'Conv. value', 'ROAS'].map((h) => (
                             <th key={h} className="whitespace-nowrap px-4 py-3 text-left font-semibold text-slate-600">
                               {h}
                             </th>
@@ -346,6 +363,10 @@ export default function AdsDashboardPage() {
                                 {c.spend !== null ? money(c.spend) : <span className="text-xs text-slate-400" title={SPEND_REASON[c.spend_status]}>{STATUS_TEXT[c.spend_status === 'available' ? 'unavailable' : c.spend_status]}</span>}
                               </td>
                               <td className="px-4 py-3 tabular-nums text-slate-700"><Cell value={c.impressions} format={(v) => v.toLocaleString()} reason="No insights stored for this campaign in the period" /></td>
+                              <td className="px-4 py-3 tabular-nums text-slate-700"><Cell value={c.clicks ?? null} format={(v) => v.toLocaleString()} reason="No clicks stored for this campaign in the period" /></td>
+                              <td className="px-4 py-3 tabular-nums text-slate-700"><Cell value={c.ctr ?? null} format={(v) => `${v}%`} reason="Needs stored clicks and impressions" /></td>
+                              <td className="px-4 py-3 tabular-nums text-slate-700"><Cell value={c.cpm ?? null} format={money} reason="Needs stored spend and impressions" /></td>
+                              <td className="px-4 py-3 tabular-nums text-slate-700">{c.new_contacts ?? 0} / {c.existing_contacts ?? 0}</td>
                               <td className="px-4 py-3 tabular-nums text-slate-700">{c.referrals}</td>
                               <td className="px-4 py-3 tabular-nums text-slate-700">{c.conversations}</td>
                               <td className="px-4 py-3 tabular-nums text-slate-700">{c.leads}</td>

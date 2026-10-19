@@ -473,6 +473,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware(['role:super_admin'])->get('/admin/custom-plan-requests', [\App\Http\Controllers\Api\CustomPlanRequestController::class, 'index']);
     Route::middleware(['role:super_admin'])->patch('/admin/custom-plan-requests/{id}', [\App\Http\Controllers\Api\CustomPlanRequestController::class, 'update'])->whereNumber('id');
     // Website visitor analytics: who visited the public website, from where, which pages and for how long.
+    // WhatsApp Embedded Signup with the platform's Meta app (2026-10-18): clients just "Connect with Facebook".
+    Route::middleware(['role:super_admin'])->get('/admin/meta-whatsapp-signup', [MetaConfigController::class, 'platformSignup']);
+    Route::middleware(['role:super_admin'])->put('/admin/meta-whatsapp-signup', [MetaConfigController::class, 'savePlatformSignup']);
     Route::middleware(['role:super_admin'])->get('/admin/site-analytics', [\App\Http\Controllers\Api\SiteAnalyticsController::class, 'report']);
     Route::middleware(['role:super_admin'])->get('/admin/site-analytics/visits', [\App\Http\Controllers\Api\SiteAnalyticsController::class, 'visits']);
     // Free daily AI credits (AiDailyAllowance): the header chip for the user's own account, and the
@@ -558,6 +561,7 @@ Route::middleware('auth:sanctum')->group(function () {
                 Route::get('/threads', [\App\Http\Controllers\Api\WhatsAppInboxController::class, 'threads']);
                 Route::get('/threads/{id}/messages', [\App\Http\Controllers\Api\WhatsAppInboxController::class, 'messages'])->whereNumber('id');
                 Route::post('/threads/{id}/reply', [\App\Http\Controllers\Api\WhatsAppInboxController::class, 'reply'])->whereNumber('id');
+                Route::post('/threads/{id}/resolve-handover', [\App\Http\Controllers\Api\WhatsAppInboxController::class, 'resolveHandover'])->whereNumber('id');
             });
             Route::get('/numbers/change-requests', [WhatsAppNumberChangeController::class, 'index']);
 
@@ -574,6 +578,7 @@ Route::middleware('auth:sanctum')->group(function () {
                 // Self-service number change on a disconnected slot -- no approval needed.
                 Route::put('/numbers/{id}', [WhatsAppNumberController::class, 'update'])->whereNumber('id');
                 Route::put('/numbers/{id}/default', [WhatsAppNumberController::class, 'setDefault'])->whereNumber('id');
+                Route::put('/numbers/{id}/label', [WhatsAppNumberController::class, 'rename'])->whereNumber('id');
                 Route::delete('/numbers/{id}', [WhatsAppNumberController::class, 'destroy'])->whereNumber('id');
                 // A slot holding a wrongly entered number: the client asks for a change; a Super Admin or agent decides.
                 Route::post('/numbers/{id}/change-requests', [WhatsAppNumberChangeController::class, 'store'])->whereNumber('id');
@@ -725,6 +730,30 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::middleware('permission:manage-chatbot|whatsapp.create')->post('/', [JourneyApiConnectionController::class, 'store']);
             Route::middleware('permission:manage-chatbot|whatsapp.edit')->put('/{id}', [JourneyApiConnectionController::class, 'update']);
             Route::middleware('permission:manage-chatbot|whatsapp.delete')->delete('/{id}', [JourneyApiConnectionController::class, 'destroy']);
+            // Live API tester (2026-10-18): send a request, see the real response. Public addresses only (OutboundUrlGuard).
+            Route::middleware(['permission:manage-chatbot|whatsapp.edit', 'throttle:30,1'])->post('/test', [\App\Http\Controllers\Api\JourneyApiTesterController::class, 'send']);
+        });
+
+        // Global journey variables (2026-10-18): declared once, offered in every journey. Journey Builder gates.
+        Route::middleware(['module.guard:chatbot', 'capability.guard:journey_automation'])->prefix('whatsapp/global-variables')->group(function () {
+            Route::middleware('permission:manage-chatbot|whatsapp.view')->get('/', [\App\Http\Controllers\Api\JourneyGlobalVariableController::class, 'index']);
+            Route::middleware('permission:manage-chatbot|whatsapp.edit')->put('/', [\App\Http\Controllers\Api\JourneyGlobalVariableController::class, 'replace']);
+        });
+
+        // Meta WhatsApp Flows -- in-chat forms (2026-10-18). Same gates as the Journey Builder; the
+        // controller also requires a Meta-engine plan (MetaFlowController::metaAccount).
+        Route::middleware(['module.guard:chatbot', 'capability.guard:journey_automation'])->prefix('whatsapp/meta-flows')->group(function () {
+            $c = \App\Http\Controllers\Api\MetaFlowController::class;
+            Route::middleware('permission:manage-chatbot|whatsapp.view')->get('/', [$c, 'index']);
+            Route::middleware('permission:manage-chatbot|whatsapp.create')->post('/', [$c, 'store']);
+            Route::middleware(['permission:manage-chatbot|whatsapp.create', 'throttle:20,1'])->post('/ai-generate', [$c, 'generate']);
+            Route::middleware('permission:manage-chatbot|whatsapp.view')->get('/{id}', [$c, 'show'])->whereNumber('id');
+            Route::middleware('permission:manage-chatbot|whatsapp.edit')->put('/{id}', [$c, 'update'])->whereNumber('id');
+            Route::middleware('permission:manage-chatbot|whatsapp.delete')->delete('/{id}', [$c, 'destroy'])->whereNumber('id');
+            Route::middleware('permission:manage-chatbot|whatsapp.edit')->post('/{id}/sync', [$c, 'sync'])->whereNumber('id');
+            Route::middleware('permission:manage-chatbot|whatsapp.edit')->post('/{id}/publish', [$c, 'publish'])->whereNumber('id');
+            Route::middleware('permission:manage-chatbot|whatsapp.view')->get('/{id}/preview', [$c, 'preview'])->whereNumber('id');
+            Route::middleware('permission:manage-chatbot|whatsapp.create')->post('/{id}/clone', [$c, 'clone'])->whereNumber('id');
         });
 
         // Phase 8 Task 9 — Knowledge Base foundation (retrieval for the future

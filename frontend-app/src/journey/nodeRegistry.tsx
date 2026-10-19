@@ -637,7 +637,10 @@ const INTERACTIVE_NODES: JourneyNodeDefinition[] = [
     sourceHandles: NEXT,
     hasTargetHandle: true,
     defaultConfig: { body: '' },
-    configSchema: [{ key: 'body', label: 'Body', type: 'textarea', required: true }],
+    configSchema: [
+      { key: 'body', label: 'Body', type: 'textarea', required: true },
+      { key: 'variable_name', label: 'Save the location as', type: 'variable', placeholder: 'location', help: 'Waits for the customer to share a location: "lat,long" goes here (default: location), plus location_latitude, location_longitude, location_name and location_address.' },
+    ],
     summarize: (c) => (str(c, 'body') ? truncate(str(c, 'body')) : null),
   },
   {
@@ -652,8 +655,12 @@ const INTERACTIVE_NODES: JourneyNodeDefinition[] = [
     providers: ['meta'],
     sourceHandles: NEXT,
     hasTargetHandle: true,
-    defaultConfig: { body: '' },
-    configSchema: [{ key: 'body', label: 'Body', type: 'textarea', required: true }],
+    defaultConfig: { body: '', country: 'IN' },
+    configSchema: [
+      { key: 'body', label: 'Body', type: 'textarea', required: true },
+      { key: 'country', label: 'Country code', type: 'text', placeholder: 'IN', help: "WhatsApp's address form (India: IN). Two letters." },
+      { key: 'variable_name', label: 'Save the address as', type: 'variable', placeholder: 'address', help: 'Waits for the form: one line goes here (default: address), each field as address_<field> — e.g. address_city, address_in_pin_code.' },
+    ],
     summarize: (c) => (str(c, 'body') ? truncate(str(c, 'body')) : null),
   },
 ];
@@ -677,7 +684,7 @@ const ADVANCED_NODES: JourneyNodeDefinition[] = [
     hasTargetHandle: true,
     defaultConfig: { flowId: '', flowCta: '', screenName: '' },
     configSchema: [
-      { key: 'flowId', label: 'Meta Flow ID', type: 'text', required: true },
+      { key: 'flowId', label: 'WhatsApp Flow', type: 'metaFlow', required: true, help: 'One of your published flows (WhatsApp Flows page), or the ID of a flow made in WhatsApp Manager.' },
       { key: 'flowCta', label: 'Button label (CTA)', type: 'text', required: true, help: "Shown on the button that opens the Flow — Meta's flow_cta." },
       { key: 'screenName', label: 'Starting screen', type: 'text', required: true, help: 'The first screen id to open in the Flow, as defined in Meta Flow Builder.' },
       { key: 'body', label: 'Body', type: 'textarea' },
@@ -710,9 +717,9 @@ const ADVANCED_NODES: JourneyNodeDefinition[] = [
       { key: 'url', label: 'URL', type: 'url', required: true, placeholder: 'https://api.example.com/v1/thing' },
       { key: 'headers', label: 'Headers', type: 'keyvalue', help: 'Values of credential-like headers (e.g. Authorization) are encrypted on save and never shown again — leave a saved value blank to keep it.' },
       { key: 'query', label: 'Query parameters', type: 'keyvalue', help: 'Values of credential-like parameters are encrypted on save and never shown again.' },
-      { key: 'body', label: 'Request body', type: 'textarea' },
-      { key: 'credentialRef', label: 'Server credential', type: 'text', help: 'Names a credential configured on the server. The secret itself never reaches this form.' },
-      { key: 'responseMapping', label: 'Response mapping', type: 'keyvalue', help: 'variable = json.path' },
+      { key: 'body', label: 'Request body (POST)', type: 'textarea', help: 'JSON, form (a=1&b=2) or text. {{variable}} works here, in the URL and in header / query values.' },
+      { key: 'responseMapping', label: 'Response mapping', type: 'keyvalue', help: 'variable = json.path, e.g. order_id = data.items[0].id. The HTTP status is always saved as api_status (0 = no answer) — branch on it with a Condition.' },
+      { key: 'outputVariable', label: 'Save the whole response as', type: 'variable', placeholder: 'e.g. api_response', help: 'Optional. Runs on the server (public addresses only, 15 s timeout); a GET with no answer is retried, a POST is not.' },
     ],
     validate: (c): JourneyNodeConfigErrors => {
       const method = str(c, 'method');
@@ -724,7 +731,7 @@ const ADVANCED_NODES: JourneyNodeDefinition[] = [
   {
     type: 'payment',
     label: 'Payment',
-    description: 'Collect a payment. Gateway-independent configuration.',
+    description: "Send a pay link: issues a CRM invoice and the customer pays it with your own gateway (CRM → Sales settings → Online payments). Saves payment_link and payment_invoice_number.",
     category: 'advanced',
     icon: CreditCard,
     color: '#ea580c',
@@ -738,8 +745,7 @@ const ADVANCED_NODES: JourneyNodeDefinition[] = [
     configSchema: [
       { key: 'amount', label: 'Amount', type: 'number', required: true, min: 0 },
       { key: 'currency', label: 'Currency', type: 'text', required: true, placeholder: 'INR' },
-      { key: 'description', label: 'Description', type: 'text' },
-      { key: 'gatewayRef', label: 'Gateway configuration', type: 'text', help: 'Names a gateway configured on the server. No key or secret is stored on the node.' },
+      { key: 'description', label: 'Description', type: 'text', help: 'Shown on the invoice and in the message. {{variable}} works.' },
     ],
     validate: (c): JourneyNodeConfigErrors => (Number(c.amount) > 0 ? {} : { amount: 'Amount must be greater than 0.' }),
     summarize: (c) => (Number(c.amount) > 0 ? `${str(c, 'currency') || ''} ${c.amount}`.trim() : null),
@@ -954,7 +960,7 @@ const ADVANCED_NODES: JourneyNodeDefinition[] = [
   {
     type: 'human_intervention',
     label: 'Human Handover',
-    description: 'Transfer the conversation to a live agent.',
+    description: 'Hand the chat to a person: the Inbox marks it "Needs an agent" and the bot stays quiet for this customer.',
     category: 'advanced',
     icon: Headphones,
     color: '#dc2626',
@@ -965,8 +971,8 @@ const ADVANCED_NODES: JourneyNodeDefinition[] = [
     hasTargetHandle: true,
     defaultConfig: {},
     configSchema: [
-      { key: 'queueId', label: 'Queue', type: 'text' },
-      { key: 'message', label: 'Handover message', type: 'textarea' },
+      { key: 'message', label: 'Handover message', type: 'textarea', placeholder: 'Connecting you to our team…', help: 'Optional. Sent before the handover.' },
+      { key: 'queueId', label: 'Team / note for the agent', type: 'text', help: 'Shown in the Inbox. The bot stays quiet for this customer until an agent clicks "Hand back to bot" (or 24 hours pass). The journey ends here.' },
     ],
     summarize: (c) => str(c, 'queueId') || null,
   },
@@ -1082,7 +1088,7 @@ const UTILITY_NODES: JourneyNodeDefinition[] = [
     configSchema: [
       { key: 'to', label: 'To', type: 'text', required: true, placeholder: 'ops@example.com', help: 'SMTP credentials come from the server configuration, never from this node.' },
       { key: 'subject', label: 'Subject', type: 'text', required: true },
-      { key: 'body', label: 'Body', type: 'textarea', required: true },
+      { key: 'body', label: 'Body', type: 'textarea', required: true, help: 'Plain text; {{variable}} works in To, Subject and Body. Up to 5 addresses (comma separated) and 300 journey emails a day per account.' },
     ],
     validate: (c): JourneyNodeConfigErrors => {
       const to = str(c, 'to');
@@ -1455,6 +1461,12 @@ export const RUNTIME_EXECUTABLE_NODE_TYPES: readonly string[] = [
   // closed expression language of this platform's own (JourneyCodeSandbox
   // on the backend). Mirrors backend's JourneyNodeCatalog::RUNTIME_EXECUTABLE_TYPES.
   'code',
+  // 2026-10-19 — the last 11 palette nodes run too (API first): API Request,
+  // Human Handover, External URL, Location, Request Location / Address,
+  // Sticker, Email, Sub-journey, Payment, Classifier. Mirrors backend's
+  // JourneyNodeCatalog::RUNTIME_EXECUTABLE_TYPES.
+  'api', 'human_intervention', 'external_url', 'location', 'location_request', 'address_request',
+  'sticker', 'email', 'journey', 'payment', 'classifier',
 ];
 
 export function isRuntimeExecutableNodeType(type: string): boolean {

@@ -212,7 +212,8 @@ class JourneyRuntimeSafetyTest extends TestCase
     public function test_the_runtime_executable_list_is_exact_and_every_other_palette_node_is_unsupported(): void
     {
         $this->assertSame(
-            ['trigger', 'message', 'question', 'condition', 'save_lead', 'delay', 'conditional', 'text', 'image', 'video', 'document', 'audio', 'prompt', 'agent', 'rag', 'template', 'catalog', 'product', 'flow', 'list', 'reply_button', 'code'],
+            ['trigger', 'message', 'question', 'condition', 'save_lead', 'delay', 'conditional', 'text', 'image', 'video', 'document', 'audio', 'prompt', 'agent', 'rag', 'template', 'catalog', 'product', 'flow', 'list', 'reply_button', 'code',
+                'api', 'human_intervention', 'external_url', 'location', 'location_request', 'address_request', 'sticker', 'email', 'journey', 'payment', 'classifier'],
             JourneyNodeCatalog::RUNTIME_EXECUTABLE_TYPES
         );
 
@@ -228,8 +229,9 @@ class JourneyRuntimeSafetyTest extends TestCase
         // drops from 14 to 12. Task 26: 'code' became executable (its
         // own closed expression-language sandbox, NOT real JavaScript —
         // JourneyCodeSandbox) — drops from 12 to 11.
+        // 2026-10-19: the last 11 (api ... classifier) got runtimes — none is left.
         $unsupported = array_values(array_diff(WhatsAppFlow::NODE_TYPES, JourneyNodeCatalog::RUNTIME_EXECUTABLE_TYPES));
-        $this->assertCount(11, $unsupported);
+        $this->assertSame([], $unsupported);
         $this->assertSame([], array_diff(JourneyNodeCatalog::RUNTIME_EXECUTABLE_TYPES, WhatsAppFlow::NODE_TYPES));
 
         $this->assertTrue(JourneyNodeCatalog::isRuntimeExecutable('template'));
@@ -241,7 +243,7 @@ class JourneyRuntimeSafetyTest extends TestCase
         $this->assertTrue(JourneyNodeCatalog::isRuntimeExecutable('code'));
 
         foreach (['api', 'payment', 'email', 'journey', 'human_intervention', 'sticker', 'external_url', 'location', 'location_request', 'address_request', 'classifier'] as $type) {
-            $this->assertFalse(JourneyNodeCatalog::isRuntimeExecutable($type), $type);
+            $this->assertTrue(JourneyNodeCatalog::isRuntimeExecutable($type), $type);
         }
     }
 
@@ -273,41 +275,24 @@ class JourneyRuntimeSafetyTest extends TestCase
         $this->assertNotNull($response->json('data.published_version_id'));
     }
 
-    public function test_2_a_journey_with_an_unsupported_node_cannot_be_published_but_saves_as_a_draft(): void
+    public function test_2_a_journey_with_an_api_node_now_publishes(): void
     {
+        // 2026-10-19: every palette node has a runtime, so none blocks publishing any more.
+        // (A stored node of a type the engine does not know still does — test 2b.)
         $account = $this->account();
         $this->grantManually($account, 'external_api');
         $admin = $this->admin($account);
         $nodes = [$this->text('a', 'Hi'), ['id' => 'x', 'type' => 'api', 'data' => ['method' => 'GET', 'url' => 'https://api.test/v1']], $this->msg('b', 'Bye')];
 
-        $this->actingAs($admin)->postJson(self::FLOWS, $this->payload($nodes))
-            ->assertStatus(422)
-            ->assertJsonPath('error_code', 'JOURNEY_NOT_PUBLISHABLE')
-            ->assertJsonStructure(['errors' => ['graph_data.nodes.2.type']]);
-        $this->assertSame(0, WhatsAppFlow::count(), 'nothing persisted on a refused publish');
-
-        // A draft keeps the builder usable, but never becomes runnable.
-        $draft = $this->actingAs($admin)->postJson(self::FLOWS, $this->payload($nodes, ['publish' => false]))->assertCreated();
-        $flowId = $draft->json('data.id');
-        $this->assertNull($draft->json('data.published_version_id'));
-
-        $versionId = WhatsAppFlow::findOrFail($flowId)->versions()->value('id');
-        $this->actingAs($admin)->postJson(self::FLOWS."/{$flowId}/versions/{$versionId}/publish")
-            ->assertStatus(422)->assertJsonPath('error_code', 'JOURNEY_NOT_PUBLISHABLE');
-        $this->actingAs($admin)->putJson(self::FLOWS."/{$flowId}", $this->payload($nodes))
-            ->assertStatus(422)->assertJsonPath('error_code', 'JOURNEY_NOT_PUBLISHABLE');
-        $this->assertNull(WhatsAppFlow::findOrFail($flowId)->published_version_id);
-
-        $this->inbound($account, 'go');
-        $this->assertSame([], $this->sent($account));
-        $this->assertNull($this->flowSession($account));
+        $created = $this->actingAs($admin)->postJson(self::FLOWS, $this->payload($nodes))->assertCreated();
+        $this->assertNotNull($created->json('data.published_version_id'));
     }
 
     public function test_2b_activating_a_journey_whose_published_version_cannot_run_is_refused(): void
     {
         $account = $this->account();
         // Legacy data: published before P5-7 with a node the runtime cannot execute.
-        $flow = $this->flow($account, [$this->text('a', 'Hi'), ['id' => 'x', 'type' => 'email', 'data' => ['to' => 'a@b.test', 'subject' => 's', 'body' => 'b']]]);
+        $flow = $this->flow($account, [$this->text('a', 'Hi'), ['id' => 'x', 'type' => 'retired_widget', 'data' => []]]);
         $flow->forceFill(['is_active' => false])->save();
 
         $this->actingAs($this->admin($account))->postJson(self::FLOWS."/{$flow->id}/toggle")
@@ -319,8 +304,8 @@ class JourneyRuntimeSafetyTest extends TestCase
     {
         $client = $this->account();
 
-        // An api node: still has no runtime (code nodes do now), same example as test 2.
-        $this->actingAs($this->superAdmin())->postJson(self::FLOWS."?account_id={$client->id}", $this->payload([['id' => 'x', 'type' => 'api', 'data' => ['method' => 'GET', 'url' => 'https://api.test/v1']]]))
+        // A node the engine would refuse (empty text) -- the same check as for the client.
+        $this->actingAs($this->superAdmin())->postJson(self::FLOWS."?account_id={$client->id}", $this->payload([$this->text('a', '')]))
             ->assertStatus(422)->assertJsonPath('error_code', 'JOURNEY_NOT_PUBLISHABLE');
 
         // Management itself is unchanged: an executable journey still saves for the client.
@@ -409,7 +394,7 @@ class JourneyRuntimeSafetyTest extends TestCase
         $this->assertSame(['Q?', 'Gold!'], $this->sent($account, '919800000002'));
     }
 
-    public function test_8_an_unsupported_node_never_executes(): void
+    public function test_8_an_api_node_never_calls_out_inside_the_inbound_request(): void
     {
         $account = $this->account();
         $this->grantManually($account, 'external_api');
@@ -417,11 +402,11 @@ class JourneyRuntimeSafetyTest extends TestCase
 
         $this->inbound($account, 'go');
 
+        // 2026-10-19: the API node runs -- on the journeys worker, never in the webhook request.
         $s = $this->flowSession($account);
-        $this->assertSame([WhatsAppFlowSession::STATUS_EXPIRED, 'x'], [$s->status, $s->current_node_id]);
+        $this->assertSame([WhatsAppFlowSession::STATUS_WAITING, 'x'], [$s->status, $s->current_node_id]);
         $this->assertSame(['Hi'], $this->sent($account));
-        $this->assertCount(0, collect($this->calls)->filter(fn ($c) => str_contains($c['url'], 'api.test')), 'no outbound API call was made');
-        $this->assertSame('unsupported_node', JourneyExecutionEvent::where('session_id', $s->id)->where('event', JourneyExecutionEvent::SESSION_EXPIRED)->value('error_category'));
+        $this->assertCount(0, collect($this->calls)->filter(fn ($c) => str_contains($c['url'], 'api.test')), 'no outbound API call in the inbound request');
     }
 
     public function test_9_a_capability_revoked_after_publication_is_denied_at_run_time(): void

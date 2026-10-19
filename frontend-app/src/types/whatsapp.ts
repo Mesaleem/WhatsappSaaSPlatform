@@ -23,6 +23,8 @@ export type WhatsAppNumberStatus = 'pending_payment' | 'unlinked' | 'linked' | '
 export interface WhatsAppNumberRow {
   id: number;
   phone_number: string;
+  /** The client's own name for the channel (2026-10-18). */
+  label?: string | null;
   /** True for a default slot auto-created with no number typed yet -- show a friendly label, not phone_number as-is. */
   has_pending_number: boolean;
   is_included: boolean;
@@ -133,7 +135,12 @@ export interface SaveMetaConfigResponse extends MetaConfigResponse {
  * MetaConfigController::appCredentials()/saveAppCredentials().
  */
 export interface MetaAppCredentialsResponse {
+  /** True when "Connect with Facebook" can run (own app or the platform's, 2026-10-18). */
   configured: boolean;
+  /** The client saved its own Meta app (used instead of the platform's). */
+  own_app?: boolean;
+  /** The platform's Meta app + Embedded Signup config are set up by the Super Admin. */
+  platform_app?: boolean;
   meta_app_id: string | null;
   meta_config_id: string | null;
 }

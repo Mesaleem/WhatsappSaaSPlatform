@@ -3,7 +3,7 @@ import { Bookmark, Globe2, Heart, ImageOff, MessageCircle, MoreHorizontal, Send,
 import { indigo } from '../../theme/signalIndigo';
 import type { MediaType } from '../../types/media';
 
-type PreviewTab = 'facebook' | 'instagram_post' | 'instagram_story';
+type PreviewTab = 'facebook' | 'instagram_post' | 'instagram_story' | 'whatsapp';
 
 const TABS: { key: PreviewTab; label: string }[] = [
   { key: 'facebook', label: 'FB Feed' },
@@ -22,6 +22,8 @@ interface AdPreviewProps {
   mediaType: MediaType | null;
   /** True when this preview represents a real budget-spending campaign (shows "Sponsored") vs a free organic post (shows a relative timestamp instead). */
   isSponsored: boolean;
+  /** 2026-10-19 — Click-to-WhatsApp: adds a "WhatsApp chat" tab showing what opens after the tap. */
+  whatsappChat?: { greeting: string; autofill: string } | null;
 }
 
 function InitialsAvatar({ name }: { name: string }) {
@@ -90,8 +92,11 @@ export default function AdPreview({
   mediaUrl,
   mediaType,
   isSponsored,
+  whatsappChat = null,
 }: AdPreviewProps) {
-  const [tab, setTab] = useState<PreviewTab>('facebook');
+  const [chosenTab, setTab] = useState<PreviewTab>('facebook');
+  // The WhatsApp tab exists only for a Click-to-WhatsApp ad; fall back when the objective changes.
+  const tab: PreviewTab = chosenTab === 'whatsapp' && !whatsappChat ? 'facebook' : chosenTab;
   const displayName = businessName.trim() || 'Your Business';
   const displayHeadline = headline.trim() || 'Your headline will appear here';
   const displayText = primaryText.trim() || 'Your primary text will appear here — write it in the fields on the left, or generate it with AI.';
@@ -99,7 +104,7 @@ export default function AdPreview({
   return (
     <div className="flex flex-col">
       <div className="mb-3 flex gap-1 rounded-lg bg-slate-100 p-1">
-        {TABS.map((t) => (
+        {[...TABS, ...(whatsappChat ? [{ key: 'whatsapp' as const, label: 'WhatsApp' }] : [])].map((t) => (
           <button
             key={t.key}
             type="button"
@@ -186,6 +191,30 @@ export default function AdPreview({
               </span>
             </div>
           )}
+        </div>
+      )}
+
+      {tab === 'whatsapp' && whatsappChat && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 shadow-sm" data-testid="ad-preview-whatsapp">
+          <div className="flex items-center gap-2 bg-emerald-700 px-3 py-2.5 text-white">
+            <InitialsAvatar name={displayName} />
+            <p className="truncate text-[13px] font-semibold">{displayName}</p>
+          </div>
+          <div className="flex min-h-[220px] flex-col gap-2 bg-[#efeae2] p-3">
+            <p className="mx-auto rounded-md bg-white/80 px-2 py-0.5 text-[10px] text-slate-500">From your ad: {displayHeadline}</p>
+            {whatsappChat.greeting.trim() && (
+              <div className="max-w-[85%] self-start whitespace-pre-line rounded-lg rounded-tl-none bg-white px-3 py-2 text-[13px] text-slate-800 shadow-sm">{whatsappChat.greeting.trim()}</div>
+            )}
+            {!whatsappChat.greeting.trim() && <p className="text-center text-[11px] text-slate-500">No greeting — WhatsApp shows the chat empty.</p>}
+          </div>
+          <div className="flex items-center gap-2 border-t border-slate-200 bg-slate-50 px-3 py-2">
+            <span className={`flex-1 truncate rounded-full bg-white px-3 py-1.5 text-[12px] ${whatsappChat.autofill.trim() ? 'text-slate-800' : 'text-slate-400'}`}>
+              {whatsappChat.autofill.trim() || 'Message'}
+            </span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-600 text-white">
+              <Send className="h-3.5 w-3.5" />
+            </span>
+          </div>
         </div>
       )}
 

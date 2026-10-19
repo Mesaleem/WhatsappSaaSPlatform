@@ -601,12 +601,11 @@ describe('security', () => {
     }
   });
 
-  it('points the API and payment nodes at a server-side credential instead', () => {
-    const api = getJourneyNode('api')!.configSchema.find((f) => f.key === 'credentialRef');
-    const payment = getJourneyNode('payment')!.configSchema.find((f) => f.key === 'gatewayRef');
-
-    expect(api!.help).toContain('server');
-    expect(payment!.help).toContain('server');
+  it('points the API node at saved connections and the payment node at the business gateway instead', () => {
+    // 2026-10-19: secrets live in a saved API connection (encrypted on the server); the payment
+    // node uses the business's own gateway from CRM settings -- neither collects a key.
+    expect(getJourneyNode('api')!.configSchema.some((f) => f.key === 'apiConnectionId')).toBe(true);
+    expect(getJourneyNode('payment')!.description).toContain('Online payments');
   });
 
   it('never renders a credential in the node body', () => {
@@ -653,14 +652,15 @@ describe('runtime-executable node types', () => {
       expect(isRuntimeExecutableNodeType(legacy)).toBe(true);
     }
     // Phase 8 Task 7: prompt + agent run (metered AI); Task 10: rag.
-    expect(ALL_JOURNEY_NODE_TYPES.filter((t) => !isRuntimeExecutableNodeType(t))).toHaveLength(12);
+    // 2026-10-19: every node runs except the builder-only End marker.
+    expect(ALL_JOURNEY_NODE_TYPES.filter((t) => !isRuntimeExecutableNodeType(t))).toEqual(['end']);
     expect(isRuntimeExecutableNodeType('prompt')).toBe(true);
     expect(isRuntimeExecutableNodeType('agent')).toBe(true);
     expect(isRuntimeExecutableNodeType('rag')).toBe(true);
   });
 
   it('reports each blocking type of a graph once', () => {
-    expect(nonExecutableNodeTypes([{ type: 'trigger' }, { type: 'api' }, { type: 'text' }, { type: 'api' }, { type: 'email' }])).toEqual(['api', 'email']);
+    expect(nonExecutableNodeTypes([{ type: 'trigger' }, { type: 'retired_a' }, { type: 'text' }, { type: 'retired_a' }, { type: 'retired_b' }])).toEqual(['retired_a', 'retired_b']);
     expect(nonExecutableNodeTypes([{ type: 'trigger' }, { type: 'delay' }])).toEqual([]);
   });
 });

@@ -186,10 +186,12 @@ class JourneyActionExecutionTest extends TestCase
             'message', 'question', 'save_lead', 'template', 'catalog', 'product', 'flow', 'classifier',
             'list', 'reply_button', 'journey', 'code', 'text', 'image', 'video', 'document', 'audio',
             'prompt', 'agent', 'rag',
+            // 2026-10-19 — the last palette nodes got runtimes and contracts.
+            'api', 'human_intervention', 'external_url', 'location', 'location_request', 'address_request', 'sticker', 'email', 'payment',
         ], JourneyActionConfig::ACTION_TYPES);
 
-        // Everything else is either control flow with its own contract or not executable.
-        foreach (['trigger', 'delay', 'condition', 'conditional', 'email', 'api'] as $type) {
+        // Everything else is control flow with its own contract (or a type the engine does not know).
+        foreach (['trigger', 'delay', 'condition', 'conditional', 'retired_widget'] as $type) {
             $this->assertNull(JourneyActionConfig::error($type, 'anything'), $type);
         }
     }
@@ -197,7 +199,8 @@ class JourneyActionExecutionTest extends TestCase
     public function test_a_non_executable_palette_node_expires_with_a_recorded_reason_and_nothing_after_it(): void
     {
         $account = $this->account();
-        $this->flow($account, [$this->msg('a', 'A'), ['id' => 'x', 'type' => 'api', 'data' => ['method' => 'GET', 'url' => 'https://e.x']], $this->msg('b', 'B')]);
+        // 2026-10-19: every palette type runs; a type stored before it was retired does not.
+        $this->flow($account, [$this->msg('a', 'A'), ['id' => 'x', 'type' => 'retired_widget', 'data' => []], $this->msg('b', 'B')]);
 
         $this->inbound($account, 'go');
 
@@ -205,7 +208,7 @@ class JourneyActionExecutionTest extends TestCase
         $s = $this->flowSession($account);
         $this->assertSame(WhatsAppFlowSession::STATUS_EXPIRED, $s->status);
         $this->assertSame('x', $s->current_node_id);
-        $this->assertStringContainsString("type 'api'", $s->last_error);
+        $this->assertStringContainsString("type 'retired_widget'", $s->last_error);
     }
 
     // ==================================================================

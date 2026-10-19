@@ -147,6 +147,10 @@ export interface AdCreative {
   call_to_action?: AdCallToAction;
   /** QA fixes (2026-10-14): the instant form a lead-generation ad opens. */
   lead_gen_form_id?: string | null;
+  /** 2026-10-19 (Click-to-WhatsApp, like Connexxa): the first message the business sends after the click. */
+  welcome_message?: string | null;
+  /** 2026-10-19: the text pre-filled in the customer's WhatsApp chat box. */
+  autofill_message?: string | null;
 }
 
 /** GET /api/social/ads/lead-forms — the connected Page's instant forms. */

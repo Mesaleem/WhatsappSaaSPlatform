@@ -361,7 +361,7 @@ class JourneyObservabilityTest extends TestCase
         return [
             'malformed config' => [['id' => 'x', 'type' => 'text', 'data' => ['text' => '']], 'invalid_configuration', 'session_failed'],
             'node entitlement' => [['id' => 'x', 'type' => 'image', 'data' => ['mediaUrl' => 'https://cdn.example.com/a.png']], 'entitlement_blocked', 'session_failed'],
-            'unsupported node' => [['id' => 'x', 'type' => 'api', 'data' => []], 'unsupported_node', 'session_expired'],
+            'unsupported node' => [['id' => 'x', 'type' => 'retired_widget', 'data' => []], 'unsupported_node', 'session_expired'],
         ];
     }
 

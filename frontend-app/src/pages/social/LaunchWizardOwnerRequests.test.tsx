@@ -223,6 +223,23 @@ describe('Launch form', () => {
     expect(button.disabled).toBe(true);
   });
 
+  it('click-to-WhatsApp sends the welcome greeting and the pre-filled message, shown in the WhatsApp preview (2026-10-19)', async () => {
+    const user = userEvent.setup();
+    await openWizard(user);
+    await user.selectOptions(screen.getByRole('combobox', { name: /Objective/ }), 'CLICK_TO_WHATSAPP');
+    await stepOne(user);
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await stepThree(user);
+    await user.type(screen.getByLabelText(/Welcome greeting/), 'Hi! How can we help?');
+    await user.type(screen.getByLabelText(/pre-filled message/), 'Tell me more');
+    await user.click(screen.getByRole('button', { name: 'WhatsApp' }));
+    expect(screen.getByTestId('ad-preview-whatsapp').textContent).toContain('Tell me more');
+
+    await user.click(screen.getByRole('button', { name: /launch campaign/i }));
+    await waitFor(() => expect(ads.launch).toHaveBeenCalledTimes(1));
+    expect(ads.launch.mock.calls[0][0].creative).toMatchObject({ welcome_message: 'Hi! How can we help?', autofill_message: 'Tell me more' });
+  });
+
   it('server validation errors take the user to the right step, at the top and under the field', async () => {
     ads.launch.mockRejectedValue({
       response: { status: 422, data: { message: 'The given data was invalid.', errors: { 'targeting_specs.locations': ['Choose at least one location.'] } } },

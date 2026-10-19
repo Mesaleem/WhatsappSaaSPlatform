@@ -166,11 +166,9 @@ final class JourneyNodeCatalog
      *            prompt + agent (Phase 8 T7 — through MeteredAiService),
      *            rag (Phase 8 T10 — KnowledgeRetriever + MeteredAiService)
      *
-     * The other 14 palette types depend on integrations this platform does
-     * not have yet (an outbound HTTP runner, email sending from a
-     * journey, payment links, commerce catalogs, template sends from a
-     * journey, sub-journeys, human hand-off) — they stay persistable as
-     * DRAFTS, never publishable. The frontend registry's
+     * Since 2026-10-19 every palette type is listed here; a stored node of
+     * any OTHER type (e.g. one retired later) stays persistable only as a
+     * DRAFT, never publishable, and a session reaching it expires. The frontend registry's
      * `RUNTIME_EXECUTABLE_NODE_TYPES` export mirrors this list and
      * JourneyRuntimeSafetyTest fails on any disagreement.
      */
@@ -207,6 +205,16 @@ final class JourneyNodeCatalog
         // var_local/var_system, writing one output variable. No loops,
         // no function calls, no eval of any kind.
         'code',
+        // 2026-10-19 — the last 11 palette nodes (API first), each wired
+        // into WhatsAppJourneyEngine: api (JourneyApiNodeRunner, through
+        // OutboundUrlGuard), human_intervention (Inbox handover, bot
+        // paused), external_url / location / sticker (one send),
+        // location_request / address_request (send, then wait for the
+        // shared location / address), email (JourneyEmailNodeRunner),
+        // journey (sub-journey with return), payment (CRM invoice + pay
+        // link, JourneyPaymentNodeRunner), classifier (AI branch pick).
+        'api', 'human_intervention', 'external_url', 'location', 'location_request', 'address_request',
+        'sticker', 'email', 'journey', 'payment', 'classifier',
     ];
 
     public static function isRuntimeExecutable(mixed $nodeType): bool

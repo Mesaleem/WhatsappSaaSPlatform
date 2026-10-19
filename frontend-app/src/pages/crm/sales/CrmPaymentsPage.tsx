@@ -56,7 +56,7 @@ export default function CrmPaymentsPage() {
       <div className="w-full space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold text-slate-900">Payments received</h1>
+            <h1 className="text-xl font-semibold text-slate-900">Payments Received</h1>
             <p className="mt-1 text-sm text-slate-500">Cash, UPI, bank and online payments from your customers, and the invoices they paid.</p>
           </div>
           {!needsClient && (

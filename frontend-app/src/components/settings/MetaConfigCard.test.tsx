@@ -35,11 +35,14 @@ vi.mock('../../services/whatsappService', () => ({
 
 let isAdmin = true;
 let readOnly = false;
+// 2026-10-19: the manual form is the Super Admin's (a client only uses Connect with Facebook).
+let superAdmin = true;
 
 vi.mock('../../core/context/AuthContext', () => ({
   useAuth: () => ({
     hasRole: (role: string) => (role === 'admin' ? isAdmin : false),
     isReadOnly: () => readOnly,
+    isSuperAdmin: () => superAdmin,
   }),
 }));
 
@@ -97,6 +100,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   isAdmin = true;
   readOnly = false;
+  superAdmin = true;
   service.getMetaConfig.mockResolvedValue(unconfigured());
 });
 
@@ -428,6 +432,22 @@ describe('credential hygiene and tenant safety', () => {
     ).toBeInTheDocument();
     expect(screen.queryByLabelText(/permanent access token/i)).not.toBeInTheDocument();
     expect(service.getMetaConfig).not.toHaveBeenCalled();
+  });
+
+  it('shows a client no manual credential fields — not before connecting, only status + Disconnect after (2026-10-19)', async () => {
+    superAdmin = false;
+    const { container, unmount } = render(<MetaConfigCard />);
+    await waitFor(() => expect(service.getMetaConfig).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText(/loading meta configuration/i)).not.toBeInTheDocument());
+    expect(screen.queryByLabelText(/permanent access token/i)).not.toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/manual credentials/i);
+    unmount();
+
+    service.getMetaConfig.mockResolvedValue({ ...unconfigured(), configured: true, connection_status: 'connected', meta_access_token_masked: 'EAAG…6789' } as MetaConfigResponse);
+    render(<MetaConfigCard />);
+    expect(await screen.findByTestId('meta-client-status')).toHaveTextContent('Your WhatsApp number is connected');
+    expect(screen.queryByLabelText(/phone number id/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /disconnect/i })).toBeInTheDocument();
   });
 
   it('disables saving while the subscription is read-only', async () => {

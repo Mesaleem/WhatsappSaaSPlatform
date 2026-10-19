@@ -47,7 +47,7 @@ export default function CrmDocumentsPage() {
       <div className="w-full space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold text-slate-900">Sales documents</h1>
+            <h1 className="text-xl font-semibold text-slate-900">Quotes &amp; Invoices</h1>
             <p className="mt-1 text-sm text-slate-500">Quotations, proposals, orders and invoices you send to customers.</p>
           </div>
           {!needsClient && type !== 'credit_note' && (

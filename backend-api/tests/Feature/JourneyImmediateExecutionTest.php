@@ -188,7 +188,7 @@ class JourneyImmediateExecutionTest extends TestCase
         WhatsAppFlow::create([
             'account_id' => $account->id, 'name' => 'Palette', 'trigger_type' => 'keyword', 'trigger_value' => 'go', 'is_active' => true,
             'graph_data' => [
-                'nodes' => [['id' => 't', 'type' => 'trigger', 'data' => []], ['id' => 'm', 'type' => 'message', 'data' => ['text' => 'Hi']], ['id' => 'x', 'type' => 'email', 'data' => []]],
+                'nodes' => [['id' => 't', 'type' => 'trigger', 'data' => []], ['id' => 'm', 'type' => 'message', 'data' => ['text' => 'Hi']], ['id' => 'x', 'type' => 'retired_widget', 'data' => []]],
                 'edges' => [['id' => 'e1', 'source' => 't', 'target' => 'm'], ['id' => 'e2', 'source' => 'm', 'target' => 'x']],
             ],
         ]);

@@ -32,6 +32,10 @@ const ApiAccessPage = lazy(() => import('./pages/admin/ApiAccessPage'));
 const AdminDeviceSettingsPage = lazy(() => import('./pages/admin/AdminDeviceSettingsPage'));
 const DeveloperPage = lazy(() => import('./pages/developer/DeveloperPage'));
 const ChatbotPage = lazy(() => import('./pages/chatbot/ChatbotPage'));
+const MetaFlowsPage = lazy(() => import('./pages/whatsapp/MetaFlowsPage'));
+const MetaTemplatesPage = lazy(() => import('./pages/whatsapp/MetaTemplatesPage'));
+const BroadcastPage = lazy(() => import('./pages/whatsapp/BroadcastPage'));
+const ChannelsPage = lazy(() => import('./pages/whatsapp/ChannelsPage'));
 const JourneyBuilderPage = lazy(() => import('./pages/whatsapp/JourneyBuilderPage'));
 const ContactGroupsPage = lazy(() => import('./pages/whatsapp/ContactGroupsPage'));
 const UsersPage = lazy(() => import('./pages/users/UsersPage'));
@@ -174,11 +178,20 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+            {/* 2026-10-19 (owner request): QR templates and Meta templates each have their own page. */}
             <Route
               path="/admin/templates"
               element={
                 <ProtectedRoute permission="manage-templates">
-                  <TemplateManagerPage />
+                  <TemplateManagerPage engine="qr" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/templates/meta"
+              element={
+                <ProtectedRoute permission="manage-templates">
+                  <TemplateManagerPage engine="meta" />
                 </ProtectedRoute>
               }
             />
@@ -345,6 +358,40 @@ export default function App() {
               element={
                 <ProtectedRoute anyPermission={['manage-chatbot', 'whatsapp.view']} module="chatbot" capability="journey_automation">
                   <JourneyBuilderPage />
+                </ProtectedRoute>
+              }
+            />
+            {/* Meta plans (2026-10-18): Meta Templates and Broadcast, same gates as Send Notification. */}
+            <Route
+              path="/meta-templates"
+              element={
+                <ProtectedRoute permission="send-messages" module="send_alert">
+                  <MetaTemplatesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/channels"
+              element={
+                <ProtectedRoute permission="manage-whatsapp-setup" module="whatsapp_setup">
+                  <ChannelsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/broadcast"
+              element={
+                <ProtectedRoute permission="send-messages" module="send_alert">
+                  <BroadcastPage />
+                </ProtectedRoute>
+              }
+            />
+            {/* Meta WhatsApp Flows (2026-10-18): Meta plans only — the API refuses other plans (META_PLAN_REQUIRED). */}
+            <Route
+              path="/whatsapp/meta-flows"
+              element={
+                <ProtectedRoute anyPermission={['manage-chatbot', 'whatsapp.view']} module="chatbot" capability="journey_automation">
+                  <MetaFlowsPage />
                 </ProtectedRoute>
               }
             />

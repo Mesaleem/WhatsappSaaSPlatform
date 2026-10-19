@@ -230,7 +230,9 @@ class JourneyRemainingNodesTest extends TestCase
     {
         // Derived from the catalog the engine/publish check use, not a hand list
         // (a hand list here went stale as template/product/flow/code/list got runtimes).
-        $cases = [];
+        // 2026-10-19: every palette type runs now; a type the engine does not
+        // know (e.g. one stored before it was retired) is what is left.
+        $cases = ['retired type' => ['retired_widget']];
         foreach (array_diff(WhatsAppFlow::PALETTE_NODE_TYPES, \App\Support\JourneyNodeCatalog::RUNTIME_EXECUTABLE_TYPES) as $type) {
             $cases[$type] = [$type];
         }
@@ -258,9 +260,10 @@ class JourneyRemainingNodesTest extends TestCase
             : $this->assertEnded($this->flowSession($account), WhatsAppFlowSession::STATUS_FAILED, 'x', $configError);
     }
 
-    public function test_exactly_eleven_palette_types_remain_unimplemented(): void
+    public function test_no_palette_type_remains_unimplemented(): void
     {
-        $this->assertCount(11, self::unimplemented());
+        // 2026-10-19: the last eleven (api ... classifier) got their runtimes.
+        $this->assertSame(['retired type'], array_keys(self::unimplemented()));
     }
 
     // ==================================================================

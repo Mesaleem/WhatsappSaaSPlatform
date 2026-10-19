@@ -36,7 +36,8 @@ export default function TemplateSearchSelect({
   value: number | '';
   noTemplate: boolean;
   onSelect: (id: number) => void;
-  onSelectNoTemplate: () => void;
+  /** Omitted where a template is required (Broadcast, 2026-10-18): the "No template" option is hidden. */
+  onSelectNoTemplate?: () => void;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -111,14 +112,16 @@ export default function TemplateSearchSelect({
 
       {open && (
         <div className="absolute z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => pick(onSelectNoTemplate)}
-            className={`block w-full px-3 py-2 text-left text-sm hover:bg-slate-50 ${noTemplate ? 'bg-emerald-50 text-emerald-800' : 'text-slate-700'}`}
-          >
-            No template (write your own message)
-          </button>
+          {onSelectNoTemplate && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(onSelectNoTemplate)}
+              className={`block w-full px-3 py-2 text-left text-sm hover:bg-slate-50 ${noTemplate ? 'bg-emerald-50 text-emerald-800' : 'text-slate-700'}`}
+            >
+              No template (write your own message)
+            </button>
+          )}
 
           {filtered.length === 0 && (
             <p className="px-3 py-2 text-sm text-slate-400">No templates match "{query}".</p>

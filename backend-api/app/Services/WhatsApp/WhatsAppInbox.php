@@ -118,6 +118,36 @@ class WhatsAppInbox
         return self::$conversationIds[$key] = (int) $this->conversation($accountId, $phone)->id;
     }
 
+    /** A Human Handover lasts this long unless someone resolves it sooner in the Inbox. */
+    public const HANDOVER_HOURS = 24;
+
+    /**
+     * Journey Human Handover node (2026-10-19): hand this customer's conversation to a person.
+     * The chatbot and journeys stay quiet for them (ChatbotEngineService checks withAgent())
+     * until an agent resolves it in the Inbox, or HANDOVER_HOURS pass.
+     */
+    public function startHandover(int $accountId, string $phone, ?string $note = null): void
+    {
+        $phone = $this->normalize($phone);
+        if ($phone === '') {
+            return;
+        }
+
+        $this->conversation($accountId, $phone)->forceFill([
+            'handover_at' => now(),
+            'handover_note' => $note !== null && trim($note) !== '' ? mb_substr(trim($note), 0, 500) : null,
+        ])->save();
+    }
+
+    /** Whether a person (not the bot) is handling this customer right now. */
+    public function isWithAgent(int $accountId, string $phone): bool
+    {
+        $phone = $this->normalize($phone);
+
+        return $phone !== '' && (bool) WaConversation::query()->where('account_id', $accountId)->where('contact_phone', $phone)
+            ->where('handover_at', '>', now()->subHours(self::HANDOVER_HOURS))->exists();
+    }
+
     /** Tests: forget remembered conversation ids. */
     public static function flushMemo(): void
     {

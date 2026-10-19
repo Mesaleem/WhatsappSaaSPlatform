@@ -216,7 +216,7 @@ class JourneyPhase7ReleaseReadinessTest extends TestCase
         return [
             'invalid configuration → permanent failure' => [[['id' => 'x', 'type' => 'image', 'data' => ['mediaUrl' => 'file:///etc/passwd']]], null, 'failed', 'invalid_configuration', false],
             'missing node → permanent failure' => [[$x], 'ghost-edge', 'failed', 'missing_node', false],
-            'unsupported node → permanent (terminal expired)' => [[['id' => 'x', 'type' => 'email', 'data' => []]], null, 'expired', 'unsupported_node', false],
+            'unsupported node → permanent (terminal expired)' => [[['id' => 'x', 'type' => 'retired_widget', 'data' => []]], null, 'expired', 'unsupported_node', false],
             'provider failure → retry' => [[$x], 'provider', 'waiting', 'provider_failure', true],
             'crm failure → retry' => [[['id' => 'x', 'type' => 'save_lead', 'data' => []]], 'crm', 'waiting', 'crm_failure', true],
             'quota exhausted → retry' => [[$x], 'quota', 'waiting', 'quota_failure', true],

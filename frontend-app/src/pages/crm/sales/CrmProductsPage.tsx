@@ -32,7 +32,7 @@ export default function CrmProductsPage() {
       <div className="w-full space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold text-slate-900">Products & services</h1>
+            <h1 className="text-xl font-semibold text-slate-900">Products</h1>
             <p className="mt-1 text-sm text-slate-500">What you sell, with price, GST and HSN/SAC, ready to add to quotations and invoices.</p>
           </div>
           {!needsClient && (

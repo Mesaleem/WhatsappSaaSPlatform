@@ -602,7 +602,7 @@ class JourneyProductionHardeningTest extends TestCase
         return [
             'malformed config' => [[['id' => 'x', 'type' => 'text', 'data' => ['text' => '']]], null, 'failed', 'invalid_configuration', false],
             'missing node' => [[['id' => 'x', 'type' => 'text', 'data' => ['text' => 'X']]], 'ghost-edge', 'failed', 'missing_node', false],
-            'unsupported node' => [[['id' => 'x', 'type' => 'api', 'data' => []]], null, 'expired', 'unsupported_node', false],
+            'unsupported node' => [[['id' => 'x', 'type' => 'retired_widget', 'data' => []]], null, 'expired', 'unsupported_node', false],
             'quota exhausted' => [[$x], 'quota', 'waiting', 'quota_failure', true],
             'expired plan' => [[$x], 'expired-plan', 'waiting', 'quota_failure', true],
             'suspended account' => [[$x], 'suspended', 'failed', 'entitlement_blocked', false],

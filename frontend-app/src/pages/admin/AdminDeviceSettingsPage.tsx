@@ -240,7 +240,7 @@ export default function AdminDeviceSettingsPage() {
       <div className="w-full">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-xl font-semibold text-slate-900">WhatsApp Device Settings</h1>
+            <h1 className="text-xl font-semibold text-slate-900">Device Settings</h1>
             <p className="mt-1 text-sm text-slate-500">
               Link, view status, disconnect, or reconnect any client's WhatsApp device.
             </p>

@@ -215,6 +215,8 @@ export interface Account {
   user_limit?: number | null;
   /** Meta plans (2026-10-17): the message wallet balance in rupees. */
   message_wallet_balance?: number;
+  /** The plan's WhatsApp engine (2026-10-18): Meta-only areas (WhatsApp Flows) need 'meta'. /auth/me only. */
+  engine_type?: 'qr' | 'meta' | 'none' | null;
   /** True when the plan includes API access (the external_api capability). */
   api_access?: boolean;
   /** False once the plan has expired: the key is kept, but sending from it is paused. */

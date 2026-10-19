@@ -124,7 +124,7 @@ export interface JourneyEdge {
   sourceHandle?: string;
 }
 
-export type JourneyVariableDataType = 'string' | 'number' | 'boolean' | 'json';
+export type JourneyVariableDataType = 'string' | 'number' | 'boolean' | 'json' | 'date' | 'list' | 'dictionary';
 
 /**
  * A declared "Local Variable" — see ManageVariablesModal.tsx. UI-only:
@@ -172,6 +172,11 @@ export interface JourneyGraph {
   variables?: JourneyVariableDeclaration[];
   /** Canvas annotations — see JourneyStickyNote. Absent on every graph saved before this feature. */
   stickyNotes?: JourneyStickyNote[];
+  /**
+   * Create Journey setup (2026-10-18, like Connexxa): description, data-use purposes, consent step,
+   * starting template. Rides along in graph_data like variables / stickyNotes (not validated, not run).
+   */
+  meta?: { description?: string; purposes?: string[]; needs_consent?: boolean; template?: string };
 }
 
 export interface WhatsAppFlow {

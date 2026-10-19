@@ -129,6 +129,10 @@ interface NavItem {
   requiresCapability?: string;
   /** Phase 11 Task 1 — "industry.module" key that must be in /auth/me `industry_modules` (Super Admin has no own account, so never sees these). */
   requiresIndustryModule?: string;
+  /** Only on a plan that runs on the official Meta API (account.engine_type 'meta'); Super Admin always sees it. */
+  requiresMetaEngine?: boolean;
+  /** Hidden on a Meta-engine plan, where a Meta-named item replaces it (e.g. WhatsApp Setup -> Channels). */
+  hideForMetaEngine?: boolean;
   /**
    * Social Media Marketing & Meta Ads Automation Expansion (Phase 1).
    * Hides this item for the listed exact role slugs, regardless of
@@ -217,7 +221,9 @@ const NAV_ITEMS: NavItem[] = [
   // page docblock), so there is no case where Super Admin still needs this
   // duplicate entry point. Unaffected for every non-Super-Admin caller.
   // QA fixes (2026-10-14): connecting / disconnecting is admin-level (manage-whatsapp-setup).
-  { label: 'WhatsApp Setup', to: '/settings/whatsapp', icon: QrCode, tint: NAV_TINTS.whatsapp, permission: 'manage-whatsapp-setup', requiresAccount: true, requiresModule: 'whatsapp_setup', hiddenForRoles: ['social_marketer'], hiddenForSuperAdmin: true },
+  { label: 'WhatsApp Setup', to: '/settings/whatsapp', icon: QrCode, tint: NAV_TINTS.whatsapp, permission: 'manage-whatsapp-setup', requiresAccount: true, requiresModule: 'whatsapp_setup', hiddenForRoles: ['social_marketer'], hiddenForSuperAdmin: true, hideForMetaEngine: true },
+  // Meta plans (2026-10-18, like Connexxa): the same setup page, named for what it holds -- the connected numbers.
+  { label: 'Channels', to: '/channels', icon: Smartphone, tint: NAV_TINTS.whatsapp, permission: 'manage-whatsapp-setup', requiresAccount: true, requiresModule: 'whatsapp_setup', hiddenForRoles: ['social_marketer'], hiddenForSuperAdmin: true, requiresMetaEngine: true },
   // [Bugfix, disclosed]: hiddenForSuperAdmin dropped - Super Admin already
   // holds 'send-messages' (PERMISSIONS) and the /alerts/send route has no
   // extra guard, so this was reachable by direct URL even while hidden
@@ -236,6 +242,9 @@ const NAV_ITEMS: NavItem[] = [
   // ONE item - see isNavItemVisible's requiresAccount check.
   { label: 'Send Notification', to: '/alerts/send', icon: Send, tint: NAV_TINTS.send, requiresAccount: true, alwaysForSuperAdmin: true, permission: 'send-messages', requiresModule: 'send_alert' },
   // QA fixes (2026-10-14): customers' WhatsApp conversations, with replies.
+  // Meta plans (2026-10-18): own templates with Meta's status, and bulk template sending.
+  { label: 'Meta Templates', to: '/meta-templates', icon: FileText, tint: NAV_TINTS.send, requiresAccount: true, permission: 'send-messages', requiresModule: 'send_alert', hiddenForSuperAdmin: true, requiresMetaEngine: true },
+  { label: 'Broadcast', to: '/broadcast', icon: Megaphone, tint: NAV_TINTS.send, requiresAccount: true, permission: 'send-messages', requiresModule: 'send_alert', hiddenForSuperAdmin: true, requiresMetaEngine: true },
   { label: 'WhatsApp Inbox', to: '/whatsapp/inbox', icon: Inbox, tint: NAV_TINTS.whatsapp, requiresAccount: true, permission: 'send-messages', requiresModule: 'send_alert' },
   // Group Messaging — Module-to-UI Sync architecture rule (explicit
   // instruction): gated by requiresModule: 'contact_groups' like every
@@ -264,7 +273,9 @@ const NAV_ITEMS: NavItem[] = [
   // the 'agent' role too (RolePermissionSeeder) -- so visibility here
   // stays in lockstep with the backend's own Super-Admin-or-Agent gate
   // (MessageTemplateController) without a second flag to keep in sync.
-  { label: 'Template Manager', to: '/admin/templates', icon: Sparkles, tint: NAV_TINTS.accounts, permission: 'manage-templates' },
+  // 2026-10-19 (owner request): QR and Meta templates are managed apart.
+  { label: 'QR Templates', to: '/admin/templates', icon: Sparkles, tint: NAV_TINTS.accounts, permission: 'manage-templates' },
+  { label: 'Meta Templates', to: '/admin/templates/meta', icon: FileText, tint: NAV_TINTS.accounts, permission: 'manage-templates', superAdminOnly: true },
   // whatsapp.view (Team permission matrix) opens the rules too, like the API (QA fixes, 2026-10-14).
   { label: 'Chatbot Rules', to: '/chatbot', icon: Bot, tint: NAV_TINTS.chatbot, anyPermission: ['manage-chatbot', 'whatsapp.view'], requiresModule: 'chatbot' },
   // Module 5 — No-Code WhatsApp Journey Builder. Same permission/module
@@ -272,6 +283,8 @@ const NAV_ITEMS: NavItem[] = [
   // for why this reuses that tier rather than a new permission slug).
   // QA fixes (2026-10-14): journeys need the journey_automation capability (the API refuses without it).
   { label: 'Journey Builder', to: '/chatbot/journeys', icon: Target, tint: NAV_TINTS.chatbot, anyPermission: ['manage-chatbot', 'whatsapp.view'], requiresModule: 'chatbot', requiresCapability: 'journey_automation' },
+  // Meta WhatsApp Flows -- in-chat forms (2026-10-18): Meta plans only.
+  { label: 'WhatsApp Flows', to: '/whatsapp/meta-flows', icon: ClipboardList, tint: NAV_TINTS.chatbot, anyPermission: ['manage-chatbot', 'whatsapp.view'], requiresModule: 'chatbot', requiresCapability: 'journey_automation', requiresMetaEngine: true },
   { label: 'Developer API', to: '/developer', icon: Code2, tint: NAV_TINTS.developer, permission: 'manage-developer-settings', requiresModule: 'developer_api' },
   // Social Media Marketing & Meta Ads Automation Expansion (Phase 1).
   // "Module & Feature Access" modal reorganization: 'social_accounts' is
@@ -323,7 +336,7 @@ const NAV_ITEMS: NavItem[] = [
   // nav items above/below it.
   // Phase 5 Task 12 — plan management, Super Admin only.
   { label: 'Plans', to: '/admin/plans', icon: Layers, tint: NAV_TINTS.gateway, superAdminOnly: true },
-  { label: 'Admin Gateway Settings', to: '/admin/billing/gateway-settings', icon: Settings, tint: NAV_TINTS.gateway, superAdminOnly: true },
+  { label: 'Payment Gateway Settings', to: '/admin/billing/gateway-settings', icon: Settings, tint: NAV_TINTS.gateway, superAdminOnly: true },
   // Social Media Marketing & Meta Ads Automation Expansion (Phase 2).
   { label: 'Social Gateway Settings', to: '/admin/social-settings', icon: Settings, tint: NAV_TINTS.social, superAdminOnly: true },
   // Phase 8 Task 12 (continued) — platform AI provider/model settings, same tier as the two gateway-settings items above.
@@ -392,6 +405,7 @@ function isNavItemVisible(
     hasRole: (roleName: string) => boolean;
     hasCapability: (slug: string) => boolean;
     hasIndustryModule?: (key: string) => boolean;
+    metaEngine?: boolean;
   },
 ): boolean {
   if (item.superAdminOnly) return opts.isSuperAdmin;
@@ -404,6 +418,8 @@ function isNavItemVisible(
   if (item.requiresModule && !opts.isSuperAdmin && !opts.hasModule(item.requiresModule)) return false;
   if (item.requiresCapability && !opts.isSuperAdmin && !opts.hasCapability(item.requiresCapability)) return false;
   if (item.requiresIndustryModule && !(opts.hasIndustryModule?.(item.requiresIndustryModule) ?? false)) return false;
+  if (item.requiresMetaEngine && !opts.isSuperAdmin && !opts.metaEngine) return false;
+  if (item.hideForMetaEngine && !opts.isSuperAdmin && opts.metaEngine) return false;
   return true;
 }
 
@@ -480,13 +496,15 @@ function AppShell() {
   // Phase 11 — usable "industry.module" keys for the account being viewed (own account, or the selected client).
   const { keys: industryKeys } = useIndustryModuleKeys();
   const hasIndustryModuleKey = useCallback((key: string) => hasIndustryModule(industryKeys, key), [industryKeys]);
+  // Meta-only areas (WhatsApp Flows): the plan runs on the official Meta API.
+  const metaEngine = user?.account?.engine_type === 'meta';
 
   const visibleItems = useMemo(
     () =>
       NAV_ITEMS.filter((item) =>
-        isNavItemVisible(item, { isSuperAdmin: superAdmin, isAgent, hasAccount, hasPermission, hasModule, hasRole, hasCapability, hasIndustryModule: hasIndustryModuleKey }),
+        isNavItemVisible(item, { isSuperAdmin: superAdmin, isAgent, hasAccount, hasPermission, hasModule, hasRole, hasCapability, hasIndustryModule: hasIndustryModuleKey, metaEngine }),
       ),
-    [superAdmin, isAgent, hasAccount, hasPermission, hasModule, hasRole, hasCapability, hasIndustryModuleKey],
+    [superAdmin, isAgent, hasAccount, hasPermission, hasModule, hasRole, hasCapability, hasIndustryModuleKey, metaEngine],
   );
 
   // Session Re-hydration & Refresh (Module-to-UI Sync architecture

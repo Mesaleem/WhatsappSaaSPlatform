@@ -95,6 +95,7 @@ class CheckAdPerformanceRules extends Command
         $campaign->forceFill([
             'last_spend' => $insights['spend'],
             'last_impressions' => $insights['impressions'],
+            'last_clicks' => $insights['clicks'] ?? null,
             'last_leads' => $insights['leads'],
             'last_cpl' => $insights['cpl'],
             'last_checked_at' => now(),
@@ -121,6 +122,7 @@ class CheckAdPerformanceRules extends Command
                 'account_id' => $campaign->account_id,
                 'spend' => $insights['spend'],
                 'impressions' => $insights['impressions'],
+                'clicks' => $insights['clicks'] ?? null,
                 'leads' => $insights['leads'],
                 'cpl' => $insights['cpl'],
             ]

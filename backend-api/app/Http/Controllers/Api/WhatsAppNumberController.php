@@ -68,6 +68,17 @@ class WhatsAppNumberController extends Controller
         return response()->json(['message' => 'Number updated.', 'data' => $this->present($number)]);
     }
 
+    /** PUT /api/whatsapp/numbers/{id}/label {label} -- the channel's own name (2026-10-18). */
+    public function rename(Request $request, int $id): JsonResponse
+    {
+        $account = $this->requireAccount($request, 'Select a client account first (pass ?account_id=).');
+        $data = $request->validate(['label' => ['nullable', 'string', 'max:60']]);
+        $number = WhatsAppNumber::query()->where('account_id', $account->id)->findOrFail($id);
+        $number->forceFill(['label' => filled($data['label'] ?? null) ? trim($data['label']) : null])->save();
+
+        return response()->json(['message' => 'Channel name saved.', 'data' => $this->present($number)]);
+    }
+
     /** PUT /api/whatsapp/numbers/{id}/default */
     public function setDefault(Request $request, int $id): JsonResponse
     {
@@ -112,6 +123,7 @@ class WhatsAppNumberController extends Controller
         return [
             'id' => $number->id,
             'phone_number' => $number->phone_number,
+            'label' => $number->label,
             // True for a default slot auto-created with no number typed yet (see
             // WhatsAppNumber::PENDING_PLACEHOLDER_PREFIX's own docblock) -- the
             // frontend must not show phone_number as-is, nor treat it as a real

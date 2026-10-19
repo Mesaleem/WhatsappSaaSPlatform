@@ -89,6 +89,10 @@ class AdCampaignController extends Controller
             'creative.call_to_action' => ['nullable', 'string', Rule::in(array_unique(array_merge(...array_values(MetaAdsService::CALL_TO_ACTIONS))))],
             // QA fixes (2026-10-14): the instant form a lead-generation ad opens.
             'creative.lead_gen_form_id' => ['nullable', 'string', 'max:64', 'regex:/^[0-9]+$/'],
+            // 2026-10-19 (like Connexxa): Click-to-WhatsApp chat start — the business's first
+            // message and the text pre-filled in the customer's chat box.
+            'creative.welcome_message' => ['nullable', 'string', 'max:500'],
+            'creative.autofill_message' => ['nullable', 'string', 'max:200'],
         ]);
 
         self::assertHasLocation($data);

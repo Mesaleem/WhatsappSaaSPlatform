@@ -11,6 +11,9 @@ export interface WaThread {
   unread_count: number;
   /** Meta only: false when more than 24 h passed since the customer wrote (template needed). */
   can_reply_freely: boolean;
+  /** 2026-10-19 — a journey's Human Handover gave this chat to a person; the bot is quiet until resolved. */
+  with_agent?: boolean;
+  handover_note?: string | null;
 }
 
 export interface WaMessage {

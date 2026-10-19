@@ -41,9 +41,12 @@ export default function SocialConnectionWarningBanner() {
   const capabilities = user?.capabilities;
   const hasSocial = !capabilities || capabilities.social === true;
   const hasAds = !!capabilities && capabilities.ads === true;
-  const canManageSocial = hasPermission('manage-social-accounts') && hasModule('social_accounts') && hasSocial;
-  const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
   const { pathname } = useLocation();
+  // Owner request (2026-10-19): only on the Social / Ads pages it is about (it looked out of
+  // place on Team Users, Send Notification, …) — not on every page any more.
+  const onSocialPage = pathname === '/social' || pathname.startsWith('/social/');
+  const canManageSocial = hasPermission('manage-social-accounts') && hasModule('social_accounts') && hasSocial && onSocialPage;
+  const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
 
   // Any page that reloads the list (reconnect, Check, disconnect) refreshes the banner too.
   useEffect(() => {

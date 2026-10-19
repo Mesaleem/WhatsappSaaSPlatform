@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import journeyGlobalVariableService, { type GlobalVariable } from '../services/journeyGlobalVariableService';
 import { Download, Pencil, Trash2, Upload, X } from 'lucide-react';
 
 import { inputClass } from '../components/common/Card';
@@ -28,8 +29,13 @@ const DATA_TYPES: { value: JourneyVariableDataType; label: string }[] = [
   { value: 'string', label: 'String' },
   { value: 'number', label: 'Number' },
   { value: 'boolean', label: 'Boolean' },
+  { value: 'date', label: 'Date' },
   { value: 'json', label: 'JSON' },
+  { value: 'list', label: 'List' },
+  { value: 'dictionary', label: 'Dictionary' },
 ];
+
+type Scope = 'local' | 'global';
 
 function genId(): string {
   return `var_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -49,6 +55,20 @@ export default function ManageVariablesModal({
   onClose: () => void;
 }) {
   const [variables, setVariables] = useState<JourneyVariableDeclaration[]>(initialVariables);
+  // Global variables (2026-10-18): the account's own list, shared by every journey; saved with "Save".
+  const [globals, setGlobals] = useState<GlobalVariable[] | null>(null);
+  const [globalsChanged, setGlobalsChanged] = useState(false);
+  const [globalsError, setGlobalsError] = useState<string | null>(null);
+  const [scope, setScope] = useState<Scope>('local');
+  const [editingGlobal, setEditingGlobal] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    journeyGlobalVariableService
+      .list()
+      .then(setGlobals)
+      .catch(() => setGlobals([]));
+  }, []);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
   const [draftType, setDraftType] = useState<JourneyVariableDataType>('string');
@@ -59,6 +79,7 @@ export default function ManageVariablesModal({
 
   const resetForm = () => {
     setEditingId(null);
+    setEditingGlobal(null);
     setDraftName('');
     setDraftType('string');
     setDraftDefault('');
@@ -80,6 +101,22 @@ export default function ManageVariablesModal({
 
   const submitForm = () => {
     const name = draftName.trim();
+
+    if (scope === 'global') {
+      if (!name || !isValidName(name)) {
+        setFormError(name ? 'Use letters, numbers and underscores only, starting with a letter or underscore.' : 'A variable name is required.');
+        return;
+      }
+      if ((globals ?? []).some((g) => g.name === name && g.name !== editingGlobal)) {
+        setFormError(`A global variable named "${name}" already exists.`);
+        return;
+      }
+      const row: GlobalVariable = { name, data_type: draftType, default_value: draftDefault || null };
+      setGlobals((list) => (editingGlobal ? (list ?? []).map((g) => (g.name === editingGlobal ? row : g)) : [...(list ?? []), row]));
+      setGlobalsChanged(true);
+      resetForm();
+      return;
+    }
 
     if (!name) {
       setFormError('A variable name is required.');
@@ -195,12 +232,13 @@ export default function ManageVariablesModal({
           <div>
             <label className="block text-xs font-medium text-slate-700">
               Variable Type
-              <select className={`${inputClass} !mt-1 max-w-xs`} value="local" disabled>
+              <select className={`${inputClass} !mt-1 max-w-xs`} value={scope} onChange={(e) => setScope(e.target.value as Scope)} disabled={editingId !== null || editingGlobal !== null}>
                 <option value="local">Local Variable</option>
+                <option value="global">Global Variable</option>
               </select>
             </label>
             <p className="mt-1 text-[11px]" style={{ color: indigo.muted }}>
-              Global Variable (shared across every journey) isn't built yet — it would need its own account-wide storage.
+              {scope === 'local' ? 'Local: only in this journey.' : 'Global: shared by every journey of this account.'}
             </p>
           </div>
 
@@ -333,13 +371,66 @@ export default function ManageVariablesModal({
               </tbody>
             </table>
           </div>
+          <div className="overflow-hidden rounded-xl border" style={{ borderColor: indigo.border }} aria-label="Global Variables">
+            <div className="border-b px-3 py-2 text-xs font-bold" style={{ borderColor: indigo.border, color: indigo.ink }}>
+              Global Variables <span className="font-normal" style={{ color: indigo.muted }}>— shared by every journey</span>
+            </div>
+            {globals === null ? (
+              <p className="px-3 py-3 text-xs" style={{ color: indigo.muted }}>Loading…</p>
+            ) : globals.length === 0 ? (
+              <p className="px-3 py-3 text-xs" style={{ color: indigo.muted }}>No global variables yet. Choose "Global Variable" above to add one.</p>
+            ) : (
+              <table className="w-full text-left text-xs">
+                <tbody>
+                  {globals.map((g) => (
+                    <tr key={g.name} className="border-b last:border-0" style={{ borderColor: indigo.border }}>
+                      <td className="px-3 py-2 font-semibold" style={{ color: indigo.ink }}>{g.name}</td>
+                      <td className="px-3 py-2">{DATA_TYPES.find((t) => t.value === g.data_type)?.label ?? g.data_type}</td>
+                      <td className="px-3 py-2" style={{ color: indigo.muted }}>{g.default_value || '—'}</td>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center justify-end gap-2">
+                          <button type="button" onClick={() => { setScope('global'); setEditingGlobal(g.name); setDraftName(g.name); setDraftType(g.data_type); setDraftDefault(g.default_value ?? ''); setFormError(null); }} className="text-slate-400 hover:text-emerald-700" aria-label={`Edit global ${g.name}`}>
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button type="button" onClick={() => { setGlobals((list) => (list ?? []).filter((x) => x.name !== g.name)); setGlobalsChanged(true); }} className="text-slate-400 hover:text-red-600" aria-label={`Delete global ${g.name}`}>
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+          {globalsError && <p className="text-xs font-medium text-red-600">{globalsError}</p>}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t px-6 py-4" style={{ borderColor: indigo.border }}>
           <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2 text-xs font-semibold" style={{ borderColor: indigo.border, color: indigo.ink }}>
             Cancel
           </button>
-          <button type="button" onClick={() => onSave(variables)} className="rounded-lg px-4 py-2 text-xs font-semibold text-white" style={{ background: activeGradient }}>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={async () => {
+              if (globalsChanged && globals) {
+                setSaving(true);
+                setGlobalsError(null);
+                try {
+                  await journeyGlobalVariableService.save(globals);
+                } catch {
+                  setGlobalsError('Could not save the global variables. Try again.');
+                  setSaving(false);
+                  return;
+                }
+                setSaving(false);
+              }
+              onSave(variables);
+            }}
+            className="rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
+            style={{ background: activeGradient }}
+          >
             Save
           </button>
         </div>

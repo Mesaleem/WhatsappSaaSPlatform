@@ -15,6 +15,13 @@ const whatsappInboxService = {
       .then((res) => res.data);
   },
 
+  /** Journey Human Handover (2026-10-19): the agent is done; the chatbot and journeys answer again. */
+  resolveHandover(threadId: number) {
+    return axiosInstance
+      .post<{ message: string; thread: WaThread }>(`/whatsapp/inbox/threads/${threadId}/resolve-handover`)
+      .then((res) => res.data);
+  },
+
   reply(threadId: number, text: string) {
     return axiosInstance
       .post<{ message: string; data: WaMessage }>(`/whatsapp/inbox/threads/${threadId}/reply`, { text })

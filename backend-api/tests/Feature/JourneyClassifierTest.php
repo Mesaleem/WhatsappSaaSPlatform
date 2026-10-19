@@ -133,14 +133,14 @@ class JourneyClassifierTest extends TestCase
     // 1. Catalog / palette wiring
     // ==================================================================
 
-    public function test_classifier_is_in_the_palette_but_not_runtime_executable(): void
+    public function test_classifier_is_in_the_palette_and_runtime_executable(): void
     {
         $this->assertContains('classifier', WhatsAppFlow::PALETTE_NODE_TYPES);
         $this->assertArrayHasKey('classifier', JourneyNodeCatalog::NODES);
         $this->assertSame(['ai'], JourneyNodeCatalog::NODES['classifier']['capabilities']);
         $this->assertSame(['none'], JourneyNodeCatalog::NODES['classifier']['providers']);
-        $this->assertFalse(JourneyNodeCatalog::isRuntimeExecutable('classifier'));
-        $this->assertNotContains('classifier', JourneyNodeCatalog::RUNTIME_EXECUTABLE_TYPES);
+        // 2026-10-19: the classifier runs (JourneyAiNodeRunner::classify()).
+        $this->assertTrue(JourneyNodeCatalog::isRuntimeExecutable('classifier'));
     }
 
     // ==================================================================
@@ -310,7 +310,7 @@ class JourneyClassifierTest extends TestCase
     //    not-yet-wired palette types (see JourneyRuntimeSafetyTest).
     // ==================================================================
 
-    public function test_a_journey_containing_a_classifier_cannot_be_published(): void
+    public function test_a_journey_containing_a_classifier_can_be_published(): void
     {
         $t = $this->aiTenant();
 
@@ -320,8 +320,9 @@ class JourneyClassifierTest extends TestCase
             publish: true,
         ));
 
-        $response->assertStatus(422)->assertJsonPath('error_code', 'JOURNEY_NOT_PUBLISHABLE');
-        $this->assertSame(0, WhatsAppFlow::count());
+        // 2026-10-19: it has a runtime now, so it publishes.
+        $response->assertCreated();
+        $this->assertSame(1, WhatsAppFlow::count());
     }
 
     public function test_the_same_journey_saves_fine_as_a_draft(): void

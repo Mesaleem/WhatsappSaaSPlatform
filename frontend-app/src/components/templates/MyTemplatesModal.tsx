@@ -37,7 +37,8 @@ function formatDate(value: string): string {
   return new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-export default function MyTemplatesModal({ onClose }: { onClose: () => void }) {
+/** `heading` (2026-10-18): "My QR templates" / "My Meta templates", so the two are never confused. */
+export default function MyTemplatesModal({ onClose, heading = 'My Templates' }: { onClose: () => void; heading?: string }) {
   const [templates, setTemplates] = useState<MyTemplateSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Developer API: unique `template_code` -- One-Click Copy button, same
@@ -77,7 +78,7 @@ export default function MyTemplatesModal({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-base font-semibold text-slate-900">
             <FileText className="h-4 w-4 text-emerald-700" />
-            My Templates
+            {heading}
           </h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
             <XCircle className="h-5 w-5" />

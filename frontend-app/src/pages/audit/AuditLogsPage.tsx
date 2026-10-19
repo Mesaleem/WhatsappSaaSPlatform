@@ -138,7 +138,7 @@ export default function AuditLogsPage() {
     <PageShell maxWidthClassName="max-w-full">
       <PageHeader
         icon={History}
-        title="Audit Logs & Login History"
+        title="Audit Logs"
         subtitle={
           superAdmin
             ? 'Platform-wide login attempts. Select a client in the header to narrow this to one account.'

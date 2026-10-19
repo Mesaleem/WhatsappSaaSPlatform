@@ -970,7 +970,7 @@ export default function ChatbotPage() {
           </Link>
           <h1 className="mt-2 flex items-center gap-2 text-xl font-semibold text-slate-900">
             <Bot className="h-5 w-5 text-emerald-700" />
-            Chatbot Engine
+            Chatbot Rules
           </h1>
           <p className="mt-1 text-sm text-slate-500">Keyword auto-responder rules and their execution history.</p>
         </div>

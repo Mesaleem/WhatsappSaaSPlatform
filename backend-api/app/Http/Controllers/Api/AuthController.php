@@ -637,6 +637,8 @@ class AuthController extends Controller
             $user->account->setAttribute('subscription_active', $user->account->hasActiveSubscription());
             // Account override, else the plan's team-user limit (null = unlimited).
             $user->account->setAttribute('user_limit', $user->account->userLimit());
+            // The plan's WhatsApp engine (qr / meta / none): Meta-only areas such as WhatsApp Flows (2026-10-18).
+            $user->account->setAttribute('engine_type', $user->account->currentSubscription?->engine_type);
             // Meta plans (2026-10-17): the message wallet balance, for the header.
             if (\App\Services\Billing\MessageWalletService::appliesTo($user->account->currentSubscription)) {
                 $user->account->setAttribute('message_wallet_balance', app(\App\Services\Billing\MessageWalletService::class)->walletFor($user->account)->balance_milli / 1000);

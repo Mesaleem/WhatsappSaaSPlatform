@@ -92,7 +92,7 @@ export default function RequestTemplateModal({
         <div className="flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-base font-semibold text-slate-900">
             <FileText className="h-4 w-4 text-emerald-700" />
-            Request a Template
+            {isMeta ? 'Request a Meta template' : 'Request a QR message template'}
           </h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600" disabled={isSubmitting}>
             <XCircle className="h-5 w-5" />

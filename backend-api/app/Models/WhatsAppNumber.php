@@ -41,6 +41,8 @@ class WhatsAppNumber extends Model
     protected $fillable = [
         'account_id',
         'phone_number',
+        // The client's own name for the channel (2026-10-18), e.g. "Sales".
+        'label',
         'is_included',
         'is_default',
         'status',

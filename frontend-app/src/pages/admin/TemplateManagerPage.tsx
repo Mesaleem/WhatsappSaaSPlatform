@@ -1202,7 +1202,7 @@ function TestTemplateModal({
   );
 }
 
-export default function TemplateManagerPage() {
+export default function TemplateManagerPage({ engine = 'qr' }: { engine?: 'qr' | 'meta' } = {}) {
   const { user, isSuperAdmin } = useAuth();
   const viewerIsSuperAdmin = isSuperAdmin();
   // Tiered Template Approval Workflow for 3-Tier Hierarchy -- this page
@@ -1217,6 +1217,8 @@ export default function TemplateManagerPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  // 2026-10-19 (owner request): QR templates and Meta templates are kept apart.
+  const engineTab = engine;
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
   const [isLoading, setIsLoading] = useState(true);
@@ -1339,13 +1341,14 @@ export default function TemplateManagerPage() {
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return templates.filter((t) => {
+      if ((t.engine ?? 'qr') !== engineTab) return false;
       if (term && !t.title.toLowerCase().includes(term) && !(t.industry_type ?? '').toLowerCase().includes(term)) {
         return false;
       }
       if (statusFilter && t.status !== statusFilter) return false;
       return true;
     });
-  }, [templates, search, statusFilter]);
+  }, [templates, search, statusFilter, engineTab]);
 
   const hasActiveFilters = search !== '' || statusFilter !== '';
   const clearFilters = () => {
@@ -1355,7 +1358,7 @@ export default function TemplateManagerPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter]);
+  }, [search, statusFilter, engineTab]);
 
   const total = filtered.length;
   const lastPage = Math.max(1, Math.ceil(total / perPage));
@@ -1366,8 +1369,12 @@ export default function TemplateManagerPage() {
     <PageShell maxWidthClassName="max-w-full">
       <PageHeader
         icon={Sparkles}
-        title="Template Manager"
-        subtitle="Build dynamic message templates with {{variables}}, then approve and assign them to client accounts."
+        title={engine === 'meta' ? 'Meta Templates' : 'QR Templates'}
+        subtitle={
+          engine === 'meta'
+            ? 'Templates of clients on the official WhatsApp Business API — submitted to Meta and approved by Meta.'
+            : 'Templates sent through the QR (WhatsApp Web) engine — build them with {{variables}}, then approve and assign them to client accounts.'
+        }
         actions={
           <button
             onClick={() => setModalState({ open: true, template: null })}

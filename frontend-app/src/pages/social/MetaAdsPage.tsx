@@ -142,6 +142,9 @@ interface WizardState {
   call_to_action: AdCallToAction;
   /** QA fixes (2026-10-14): the instant form a lead ad opens. */
   lead_gen_form_id: string;
+  /** 2026-10-19 (Click-to-WhatsApp): greeting + pre-filled customer message. */
+  welcome_message: string;
+  autofill_message: string;
 }
 
 function targetingFromForm(form: WizardState): TargetingSpecs {
@@ -168,6 +171,8 @@ function estimableTargeting(form: WizardState): TargetingSpecs | null {
 const WIZARD_DEFAULTS: WizardState = {
   objective: 'LEAD_GENERATION',
   lead_gen_form_id: '',
+  welcome_message: '',
+  autofill_message: '',
   budget_type: 'daily',
   daily_budget: '',
   lifetime_budget: '',
@@ -426,6 +431,8 @@ function LaunchWizardModal({
         primary_text: form.primary_text.trim(),
         call_to_action: form.call_to_action,
         lead_gen_form_id: form.objective === 'LEAD_GENERATION' ? form.lead_gen_form_id || null : null,
+        welcome_message: form.objective === 'CLICK_TO_WHATSAPP' ? form.welcome_message.trim() || null : null,
+        autofill_message: form.objective === 'CLICK_TO_WHATSAPP' ? form.autofill_message.trim() || null : null,
       },
       placements: form.placement_mode === 'manual' ? form.placements.filter((p) => p !== 'whatsapp_status' || form.objective === 'CLICK_TO_WHATSAPP') : [],
     };
@@ -1004,6 +1011,36 @@ function LaunchWizardModal({
                   />
                   {fieldError('creative.primary_text') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('creative.primary_text')}</p>}
                 </label>
+                {form.objective === 'CLICK_TO_WHATSAPP' && (
+                  <div className="space-y-3 rounded-xl border border-emerald-100 bg-emerald-50/40 p-3">
+                    <p className="text-xs font-semibold text-emerald-800">When someone taps the ad, WhatsApp opens with:</p>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Welcome greeting <span className="font-normal text-slate-400">(optional)</span>
+                      <textarea
+                        className={inputClass}
+                        rows={2}
+                        maxLength={500}
+                        value={form.welcome_message}
+                        onChange={(e) => update({ welcome_message: e.target.value })}
+                        placeholder="Hi! How can we help you today?"
+                      />
+                      <span className="mt-1 block text-xs font-normal text-slate-500">The first message your business sends in the chat.</span>
+                      {fieldError('creative.welcome_message') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('creative.welcome_message')}</p>}
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Customer's pre-filled message <span className="font-normal text-slate-400">(optional)</span>
+                      <input
+                        className={inputClass}
+                        maxLength={200}
+                        value={form.autofill_message}
+                        onChange={(e) => update({ autofill_message: e.target.value })}
+                        placeholder="I would like to know more."
+                      />
+                      <span className="mt-1 block text-xs font-normal text-slate-500">Typed into the customer's chat box — they just tap Send. Your journey keywords can match it.</span>
+                      {fieldError('creative.autofill_message') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('creative.autofill_message')}</p>}
+                    </label>
+                  </div>
+                )}
               </div>
 
               <div className="lg:sticky lg:top-0">
@@ -1018,6 +1055,7 @@ function LaunchWizardModal({
                   mediaUrl={form.media_url}
                   mediaType={form.media_type}
                   isSponsored={form.target_goal === 'PAID_LEAD_AD'}
+                  whatsappChat={form.objective === 'CLICK_TO_WHATSAPP' ? { greeting: form.welcome_message, autofill: form.autofill_message } : null}
                 />
               </div>
             </div>
@@ -1151,6 +1189,8 @@ function wizardFromCampaign(campaign: AdCampaign): Partial<WizardState> {
     primary_text: spec.creative.primary_text,
     ...(spec.creative.call_to_action ? { call_to_action: spec.creative.call_to_action } : {}),
     lead_gen_form_id: spec.creative.lead_gen_form_id ?? '',
+    welcome_message: spec.creative.welcome_message ?? '',
+    autofill_message: spec.creative.autofill_message ?? '',
   };
 }
 

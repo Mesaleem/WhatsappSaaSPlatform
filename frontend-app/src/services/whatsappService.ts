@@ -91,6 +91,11 @@ const whatsappService = {
       .then((res) => res.data);
   },
 
+  /** Channels (2026-10-18): the channel's own name ("Sales", "Support line"). */
+  renameNumber(id: number, label: string) {
+    return axiosInstance.put<{ message: string }>(`${BASE}/numbers/${id}/label`, { label }).then((res) => res.data);
+  },
+
   /** Self-service: changes the number on a slot that is not currently linked. No approval needed. */
   updateNumber(id: number, phoneNumber: string, accountId?: number) {
     return axiosInstance

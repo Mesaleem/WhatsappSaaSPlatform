@@ -312,11 +312,12 @@ class EntitlementAuditLoggingTest extends TestCase
         $this->setCapability($account, 'external_api', true);
         $user = $this->user($account);
 
+        // 2026-10-19: the api node runs now, so this publishes (an unknown node type is refused
+        // as unknown before the publish check, so 'unsupported_node' is no longer reachable here).
         $this->actingAs($user)->postJson(self::FLOWS, $this->payload([['id' => 'x', 'type' => 'api', 'data' => ['method' => 'GET', 'url' => 'https://api.test/v1']]]))
-            ->assertStatus(422)->assertJsonPath('error_code', 'JOURNEY_NOT_PUBLISHABLE');
-        $unsupported = $this->one(['category' => 'unsupported_node']);
-        $this->assertSame(['denied', 'api', 'journey.publish'], [$unsupported->action_type, $unsupported->new_values['node_type'], $unsupported->new_values['action']]);
-        // The entitlement check itself passed and is recorded as such — not turned into a denial.
+            ->assertCreated();
+        $this->assertCount(0, $this->audits(['category' => 'unsupported_node']));
+        // The entitlement check itself passed and is recorded as such.
         $this->assertSame('allowed', $this->one(['node_type' => 'api', 'category' => 'entitled'])->action_type);
 
         $this->actingAs($user)->postJson(self::FLOWS, $this->payload([$this->text('a', '')]))->assertStatus(422);
@@ -399,9 +400,9 @@ class EntitlementAuditLoggingTest extends TestCase
             'query' => [['key' => 'password', 'value' => self::SECRET]],
         ]];
 
-        // Allowed (draft), refused (publish) and denied (entitlement) decisions over a graph holding secrets.
+        // Allowed (draft), allowed (publish — the api node runs since 2026-10-19) and denied (entitlement) decisions over a graph holding secrets.
         $this->actingAs($user)->postJson(self::FLOWS, $this->payload([$api], ['publish' => false]))->assertCreated();
-        $this->actingAs($user)->postJson(self::FLOWS, $this->payload([$api]))->assertStatus(422);
+        $this->actingAs($user)->postJson(self::FLOWS, $this->payload([$api]))->assertCreated();
         $this->setCapability($account, 'external_api', false);
         $this->actingAs($user)->postJson(self::FLOWS, $this->payload([$api], ['publish' => false]))->assertStatus(403);
 

@@ -45,6 +45,14 @@ export interface AdsCampaignReportRow {
   valued_conversions?: number;
   conversion_value_currency?: string | null;
   conversion_value_issue?: 'mixed_currency' | 'currency_mismatch' | null;
+  /** 2026-10-19 (like Connexxa): clicks and delivery ratios; null = not stored for the period. */
+  clicks?: number | null;
+  ctr?: number | null;
+  cpm?: number | null;
+  cpc?: number | null;
+  /** 2026-10-19: ad leads that were new / already contacts before the click. */
+  new_contacts?: number;
+  existing_contacts?: number;
 }
 
 /** Daily conversions, counted on the day the conversion was recorded. conversion_value null = no valued conversion that day (0 is a value). */
@@ -73,6 +81,11 @@ export interface AdsDashboard {
     impressions: AdsMetric;
     campaigns_with_spend: number;
     daily: { date: string; spend: number | null }[];
+    /** 2026-10-19 (optional for older backends). CTR in %, CPM per 1,000 impressions. */
+    clicks?: AdsMetric;
+    ctr?: AdsMetric;
+    cpm?: AdsMetric;
+    cpc?: AdsMetric;
   };
   attribution: {
     ads: number;
@@ -92,6 +105,9 @@ export interface AdsDashboard {
     conversion_value_issue?: 'mixed_currency' | null;
     cost_per_conversion?: AdsMetric;
     roas_issue?: 'currency_mismatch' | null;
+    /** 2026-10-19: ad leads new vs already contacts (referrals before this existed are in neither). */
+    new_contacts?: number;
+    existing_contacts?: number;
   };
   conversion_daily?: AdsConversionDay[];
   funnel: AdsFunnelStage[];

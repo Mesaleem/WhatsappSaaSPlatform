@@ -190,6 +190,98 @@ final class JourneyAiNodeRunner
         ];
     }
 
+    /**
+     * 2026-10-19 — the Classifier node: the AI picks which of the node's branches (up to 5 labels)
+     * the input variable belongs to. Same authorization, metering and idempotency as a prompt node
+     * (operation 'journey.classifier'). The matched label goes into the output variable and the
+     * journey follows that branch's handle (branch_1..branch_5). An answer naming no branch falls
+     * back to the LAST branch (put "Other" there), and is reported as such.
+     *
+     * @param  array<string, mixed>  $node
+     * @return array{variable: string, text: string, handle: string, matched: bool, node_key: string, visit: int, operation_id: int, credits_charged: int}
+     *
+     * @throws JourneyStepFailed
+     */
+    public function classify(Account $account, WhatsAppFlowSession $session, array $node): array
+    {
+        $nodeId = (string) ($node['id'] ?? '');
+        $data = is_array($node['data'] ?? null) ? $node['data'] : [];
+        $context = is_array($session->context_data) ? $session->context_data : [];
+        $labels = array_values(array_map(static fn ($b) => trim((string) (is_array($b) ? ($b['label'] ?? '') : '')), (array) ($data['branches'] ?? [])));
+        $labels = array_slice($labels, 0, count(JourneyActionConfig::CLASSIFIER_BRANCH_HANDLES));
+
+        $inputVariable = trim((string) ($data['inputVariable'] ?? ''));
+        $value = $context[$inputVariable] ?? null;
+        $input = mb_substr(trim(is_scalar($value) ? (string) $value : ''), 0, (int) config('ai.journey.max_input_chars', 4000));
+        if ($input === '') {
+            throw new JourneyStepFailed("Node '{$nodeId}' (classifier): its input variable '{$inputVariable}' is empty in this session.", 'invalid_configuration', false);
+        }
+
+        $nodeKey = self::nodeKey($nodeId);
+        $visit = self::visits($context, $nodeKey);
+        $operationKey = sprintf('journey:f%d:s%d:n%s:v%d', (int) $session->flow_id, (int) $session->id, $nodeKey, $visit);
+
+        $list = implode("\n", array_map(static fn (string $label, int $i) => ($i + 1).'. '.$label, $labels, array_keys($labels)));
+        $request = new AiRequest(
+            prompt: "Categories:\n{$list}\n\nCustomer message:\n\"\"\"\n{$input}\n\"\"\"\n\nWhich category number fits best?",
+            system: 'You sort WhatsApp customer messages into categories. Reply with ONLY the number of the single best category. If none fits well, reply with the number of the closest one.',
+            maxTokens: 10,
+            model: $this->allowedModel($data['model'] ?? null),
+            operation: 'journey.classifier',
+        );
+
+        try {
+            $authorization = $this->authorizer->forAccount($account, self::MODULE, self::SOURCE);
+        } catch (AiException $e) {
+            throw $this->stepFailed('classifier', $nodeId, $e);
+        }
+
+        $accept = static fn (AiResponse $response): bool => trim($response->text) !== '';
+
+        try {
+            $result = $this->metered->generateText($authorization, $request, $operationKey, null, $accept);
+        } catch (AiException $e) {
+            if ($e->errorCode !== AiException::OPERATION_DUPLICATE) {
+                throw $this->stepFailed('classifier', $nodeId, $e);
+            }
+            $result = $this->afterDuplicate($account, 'classifier', $nodeId, $operationKey, fn () => $this->metered->generateText($authorization, $request, $operationKey, null, $accept));
+        }
+
+        $index = self::branchIndex(trim($result->response->text), $labels);
+        $matched = $index !== null;
+        $index ??= count($labels) - 1;
+
+        return [
+            'variable' => trim((string) $data['outputVariable']),
+            'text' => $labels[$index],
+            'handle' => JourneyActionConfig::CLASSIFIER_BRANCH_HANDLES[$index],
+            'matched' => $matched,
+            'node_key' => $nodeKey,
+            'visit' => $visit,
+            'operation_id' => (int) $result->operation->id,
+            'credits_charged' => $result->creditsCharged,
+        ];
+    }
+
+    /**
+     * The 0-based branch an AI answer names: its first number (1..n), else a label it contains.
+     *
+     * @param  list<string>  $labels
+     */
+    public static function branchIndex(string $answer, array $labels): ?int
+    {
+        if (preg_match('/\d+/', $answer, $m) && (int) $m[0] >= 1 && (int) $m[0] <= count($labels)) {
+            return (int) $m[0] - 1;
+        }
+        foreach ($labels as $i => $label) {
+            if ($label !== '' && mb_stripos($answer, $label) !== false) {
+                return $i;
+            }
+        }
+
+        return null;
+    }
+
     /** Stable, short, key-safe identity of a node id (ids are author/builder strings of any length). */
     public static function nodeKey(string $nodeId): string
     {

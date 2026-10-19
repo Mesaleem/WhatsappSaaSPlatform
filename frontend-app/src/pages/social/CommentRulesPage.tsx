@@ -267,7 +267,7 @@ export default function CommentRulesPage() {
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h1 className="font-display text-lg font-bold" style={{ color: indigo.ink }}>
-              Comment Auto-Responder Rules
+              Comment Rules
             </h1>
             <p className="mt-1 text-sm" style={{ color: indigo.muted }}>
               Automatically reply to ad and post comments by keyword, and follow up with a private message.

@@ -89,7 +89,8 @@ class EnsureCrmTargetAccount
         if (! $account->hasModuleEnabled('lead_crm')) {
             return response()->json([
                 'success' => false,
-                'message' => 'This feature has been disabled for your account by the Super Admin.',
+                // 2026-10-19: only the Super Admin gets here — the client's module is off, not the viewer's.
+                'message' => 'This feature is switched off for the selected client account.',
                 'error_code' => 'MODULE_DISABLED',
             ], 403);
         }

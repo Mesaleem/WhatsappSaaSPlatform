@@ -157,6 +157,10 @@ async function openNewEditor(user: ReturnType<typeof userEvent.setup>) {
   render(<JourneyBuilderPage />);
   await screen.findByText('New Journey');
   await user.click(screen.getByText('New Journey'));
+  // 2026-10-18: the Create Journey dialog comes first — name it, continue, start blank.
+  await user.type(await screen.findByLabelText(/Journey name/), 'Untitled Journey');
+  await user.click(screen.getByRole('button', { name: /Continue/ }));
+  await user.click(await screen.findByRole('button', { name: 'Create blank journey' }));
   // The node palette is a collapsible panel, closed by default.
   await user.click(await screen.findByTestId('palette-toggle'));
   await screen.findByTestId('palette-node-text');
@@ -389,16 +393,11 @@ describe('configuration validation', () => {
       within(form).getByTestId('node-field-url').querySelector('input')!,
       'https://example.com/offer',
     );
-    // P5-7 — external_url is not runtime-executable yet: publishing is refused
-    // client-side (the server refuses too) and the draft save goes through.
+    // 2026-10-19 — external_url runs now, so the journey publishes.
     await user.click(saveButton());
-    expect(await screen.findByText(/cannot run yet, so this journey cannot be published/)).toBeTruthy();
-    expect(journeys.create).not.toHaveBeenCalled();
-
-    await user.click(draftButton());
 
     await waitFor(() => expect(journeys.create).toHaveBeenCalled());
-    expect(savedPayload(journeys.create).publish).toBe(false);
+    expect(savedPayload(journeys.create).publish).not.toBe(false);
   });
 });
 
@@ -478,8 +477,8 @@ describe('security', () => {
     const form = await screen.findByTestId('node-config-api');
     const text = form.textContent!.toLowerCase();
 
-    // The node names a SERVER-SIDE credential; it never collects one.
-    expect(within(form).getByTestId('node-field-credentialRef')).toBeTruthy();
+    // The node reuses a saved (server-side, encrypted) API connection; it never collects a key.
+    expect(within(form).getByTestId('node-field-apiConnectionId')).toBeTruthy();
     for (const forbidden of ['api key', 'api secret', 'access token', 'bearer token', 'password']) {
       expect(text, `"${forbidden}" is offered as a node field`).not.toContain(forbidden);
     }
@@ -653,12 +652,14 @@ describe('runtime truth and secret handling', () => {
 
     // Phase 8 Task 7: prompt + agent run (metered AI); Task 10: rag. Later:
     // template, catalog, product, flow, list, reply_button and code got runtimes.
+    // 2026-10-19: the last 11 (api … classifier) run too — no palette node is draft-only now.
     expect(executable).toEqual([
-      'agent', 'audio', 'catalog', 'code', 'conditional', 'delay', 'document', 'flow', 'image',
-      'list', 'product', 'prompt', 'rag', 'reply_button', 'template', 'text', 'video',
+      'address_request', 'agent', 'api', 'audio', 'catalog', 'classifier', 'code', 'conditional', 'delay',
+      'document', 'email', 'external_url', 'flow', 'human_intervention', 'image', 'journey', 'list',
+      'location', 'location_request', 'payment', 'product', 'prompt', 'rag', 'reply_button', 'sticker',
+      'template', 'text', 'video',
     ]);
-    expect(draftOnly).toHaveLength(12);
-    expect(draftOnly).toContain('api');
+    expect(draftOnly.filter((t) => t !== 'end')).toEqual([]);
   });
 
   // Phase 8 Task 7 — an AI node's reply is offered as a variable to later nodes.

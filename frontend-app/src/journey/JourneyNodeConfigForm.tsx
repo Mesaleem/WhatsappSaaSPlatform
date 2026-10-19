@@ -6,6 +6,7 @@ import { indigo } from '../theme/signalIndigo';
 import { getJourneyNode, journeySourceHandles } from './nodeRegistry';
 import ManageConditionsModal from './ManageConditionsModal';
 import ListConfigModal from './ListConfigModal';
+import MetaFlowPickerField from './MetaFlowPickerField';
 import {
   CONDITIONAL_MAX_GROUPS,
   MAX_REPLY_BUTTONS,
@@ -294,9 +295,9 @@ export default function JourneyNodeConfigForm({
         // Phase 8 Task 15 — account-scoped choices; the backend re-checks
         // ownership on save (WhatsAppFlowController::
         // assertApiConnectionsOwned()). Selecting a connection fills this
-        // node's own url/headers/query from it (a one-time copy, not a
-        // live link — there is no runtime for the `api` node yet to
-        // resolve a reference at execution time); non-empty existing
+        // node's own url/headers/query from it (a one-time copy; at run
+        // time the server also fills in the connection's base URL and its
+        // secret values, which are never copied here); non-empty existing
         // values are left alone so a choice here never silently clobbers
         // hand-entered configuration.
         const selected = value === undefined || value === null ? '' : String(value);
@@ -314,9 +315,12 @@ export default function JourneyNodeConfigForm({
                 const patch: Record<string, unknown> = { [field.key]: id === '' ? undefined : Number(id) };
 
                 if (connection) {
+                  // A masked (secret) value is not copied: the server uses the connection's own
+                  // stored value at run time, so the secret never has to pass through the browser.
+                  const unmasked = (pairs: ApiKeyValue[]) => pairs.filter((p) => !p.masked);
                   if (!config.url) patch.url = connection.base_url ?? '';
-                  if (!asArray<ApiKeyValue>(config.headers).length) patch.headers = connection.headers;
-                  if (!asArray<ApiKeyValue>(config.query).length) patch.query = connection.query;
+                  if (!asArray<ApiKeyValue>(config.headers).length) patch.headers = unmasked(connection.headers);
+                  if (!asArray<ApiKeyValue>(config.query).length) patch.query = unmasked(connection.query);
                 }
 
                 onChange(patch);
@@ -339,6 +343,14 @@ export default function JourneyNodeConfigForm({
           </FieldShell>
         );
       }
+
+      case 'metaFlow':
+        // 2026-10-18 — a published WhatsApp Flow of this client (fills flowId + screenName), or a typed ID.
+        return (
+          <FieldShell key={field.key} field={field} error={error}>
+            <MetaFlowPickerField value={value} screenName={config.screenName} inputClass={inputClass} onChange={onChange} />
+          </FieldShell>
+        );
 
       case 'subJourney': {
         // Task 25 — account-scoped choices; the backend re-checks

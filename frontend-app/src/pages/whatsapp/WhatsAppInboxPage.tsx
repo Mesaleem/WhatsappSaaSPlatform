@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, Clock, Inbox, Loader2, MessageCircle, RotateCw, Send, X } from 'lucide-react';
+import { AlertCircle, Bot, Clock, Headphones, Inbox, Loader2, MessageCircle, RotateCw, Send, X } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useTenant } from '../../core/context/TenantContext';
 import { SelectClientNotice } from '../../components/common/ActionGate';
@@ -217,7 +217,14 @@ export default function WhatsAppInboxPage() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <p className={`truncate text-sm ${t.unread_count > 0 ? 'font-semibold text-slate-900' : 'font-medium text-slate-800'}`}>{displayName(t)}</p>
+                          <p className={`truncate text-sm ${t.unread_count > 0 ? 'font-semibold text-slate-900' : 'font-medium text-slate-800'}`}>
+                            {displayName(t)}
+                            {t.with_agent && (
+                              <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800" title="Handed over by a journey — the bot is paused">
+                                <Headphones className="h-3 w-3" /> Agent
+                              </span>
+                            )}
+                          </p>
                           <span className="flex-shrink-0 text-[10px] text-slate-400">{formatTime(t.last_message_at)}</span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
@@ -252,6 +259,28 @@ export default function WhatsAppInboxPage() {
                       <p className="text-sm font-semibold text-slate-900">{displayName(thread)}</p>
                       <p className="text-xs text-slate-500">+{thread.contact_phone}</p>
                     </div>
+                    {thread.with_agent && (
+                      <div className="ml-auto flex items-center gap-2" data-testid="wa-handover">
+                        <span className="hidden items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 sm:inline-flex">
+                          <Headphones className="h-3.5 w-3.5" /> Needs an agent{thread.handover_note ? ` · ${thread.handover_note}` : ''} — the bot is paused
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            whatsappInboxService
+                              .resolveHandover(thread.id)
+                              .then((res) => {
+                                setThread(res.thread);
+                                setThreads((list) => list.map((t) => (t.id === res.thread.id ? res.thread : t)));
+                              })
+                              .catch((err) => setMessagesError(extractErrorMessage(err, 'Could not hand the chat back to the bot.')));
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-600 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                        >
+                          <Bot className="h-3.5 w-3.5" /> Hand back to bot
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex-1 space-y-2 overflow-y-auto p-4" data-testid="wa-messages">

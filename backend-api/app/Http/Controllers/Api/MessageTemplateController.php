@@ -73,12 +73,25 @@ class MessageTemplateController extends Controller
      * route at all (manage-templates is seeded only onto super_admin and
      * agent, RolePermissionSeeder).
      */
+    /**
+     * 2026-10-19 — a Meta template: already submitted to / named on Meta, waiting for Meta, or owned
+     * by a client whose plan runs on the official Meta API. Everything else is a QR template.
+     */
+    private static function metaTemplateScope($q): void
+    {
+        $q->whereNotNull('meta_template_name')
+            ->orWhere('status', 'pending_meta_approval')
+            ->orWhereHas('account.currentSubscription', fn ($s) => $s->where('engine_type', 'meta'));
+    }
+
     public function index(Request $request): JsonResponse
     {
         $filters = $request->validate([
             'status' => ['sometimes', Rule::in(MessageTemplate::STATUSES)],
             'account_id' => ['sometimes', 'nullable', 'integer', 'exists:accounts,id'],
             'search' => ['sometimes', 'string', 'max:255'],
+            // 2026-10-19 (owner request): QR templates and Meta templates are listed apart.
+            'engine' => ['sometimes', Rule::in(['qr', 'meta'])],
         ]);
 
         $user = $request->user();
@@ -106,12 +119,17 @@ class MessageTemplateController extends Controller
             ->when(! empty($filters['status']), fn ($q) => $q->where('status', $filters['status']))
             ->when(array_key_exists('account_id', $filters), fn ($q) => $q->where('account_id', $filters['account_id']))
             ->when(! empty($filters['search']), fn ($q) => $q->where('title', 'like', '%'.$filters['search'].'%'))
+            ->when(($filters['engine'] ?? null) === 'meta', fn ($q) => $q->where(fn ($m) => self::metaTemplateScope($m)))
+            ->when(($filters['engine'] ?? null) === 'qr', fn ($q) => $q->whereNot(fn ($m) => self::metaTemplateScope($m)))
             ->latest('id')
             ->get();
 
         // `is_global` lets the UI label shared templates and render them read-only; it is derived from
         // account_id (the existing ownership field), never stored or trusted from the client.
         $templates->each(fn (MessageTemplate $t) => $t->setAttribute('is_global', $t->account_id === null));
+        // 2026-10-19: which kind each row is (same rule as the ?engine= filter).
+        $metaIds = $templates->isEmpty() ? [] : MessageTemplate::query()->whereIn('id', $templates->modelKeys())->where(fn ($m) => self::metaTemplateScope($m))->pluck('id')->flip()->all();
+        $templates->each(fn (MessageTemplate $t) => $t->setAttribute('engine', isset($metaIds[$t->id]) ? 'meta' : 'qr'));
 
         return response()->json(['data' => $templates]);
     }
@@ -523,7 +541,9 @@ class MessageTemplateController extends Controller
             ->where(fn ($q) => $q->where('account_id', $account->id)
                 ->orWhere(fn ($qg) => $qg->whereNull('account_id')->where('status', 'approved')))
             ->orderByDesc('id')
-            ->get(['id', 'account_id', 'title', 'industry_type', 'status', 'rejection_reason', 'created_at', 'template_code'])
+            // + the message and its Meta details, for the Meta Templates page (2026-10-18).
+            ->get(['id', 'account_id', 'title', 'industry_type', 'status', 'rejection_reason', 'created_at', 'template_code',
+                'template_body', 'category', 'language', 'header_type', 'meta_template_name', 'meta_template_status'])
             ->each(function (MessageTemplate $t) {
                 $t->setAttribute('is_global', $t->account_id === null);
                 $t->makeHidden('account_id');
