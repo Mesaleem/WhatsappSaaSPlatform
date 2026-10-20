@@ -424,6 +424,7 @@ describe('credential hygiene and tenant safety', () => {
 
   it('hides the form entirely from a non-admin', async () => {
     isAdmin = false;
+    superAdmin = false; // a plain team member (a Super Admin sees the form, see below)
 
     render(<MetaConfigCard />);
 
@@ -481,5 +482,19 @@ describe('QR configuration regression', () => {
     expect(service.getStatus).not.toHaveBeenCalled();
     expect(service.startSession).not.toHaveBeenCalled();
     expect(service.logout).not.toHaveBeenCalled();
+  });
+});
+
+describe('Super Admin without the client Admin role (2026-10-20)', () => {
+  it('shows the manual form for the selected client instead of "Only an account Admin"', async () => {
+    isAdmin = false;
+    superAdmin = true;
+    service.getMetaConfig.mockResolvedValue(unconfigured());
+
+    render(<MetaConfigCard />);
+
+    expect(await screen.findByLabelText(/Phone Number ID/i)).toBeTruthy();
+    expect(screen.queryByText(/Only an account Admin/i)).toBeNull();
+    expect(service.getMetaConfig).toHaveBeenCalledTimes(1);
   });
 });

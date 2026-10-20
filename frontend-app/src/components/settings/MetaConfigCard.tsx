@@ -55,11 +55,13 @@ function isTestResultBody(data: unknown): data is TestMetaConnectionResult {
  */
 export default function MetaConfigCard() {
   const { hasRole, isReadOnly, isSuperAdmin } = useAuth();
-  const isAdmin = hasRole('admin');
   // Owner request (2026-10-19): Phone Number ID / WABA ID / token are not something a client
   // should have to know — Connect with Facebook fills them. Only the Super Admin sees this form;
   // a client sees its number's status (and Disconnect) once it is connected.
   const expert = isSuperAdmin();
+  // 2026-10-20: the Super Admin (for the selected client; the backend allows it) as well as the
+  // client's Admin — the form used to stop a Super Admin at "Only an account Admin…".
+  const isAdmin = hasRole('admin') || expert;
 
   const [config, setConfig] = useState<MetaConfigResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
