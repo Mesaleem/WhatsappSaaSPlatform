@@ -3,7 +3,7 @@ import { CheckCircle2, LogIn, Loader2, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../core/context/AuthContext';
 import whatsappService from '../../services/whatsappService';
-import type { MetaAppCredentialsResponse } from '../../types/whatsapp';
+import type { MetaAppCredentialsResponse, MetaLoginAccountsResponse } from '../../types/whatsapp';
 import { describeApiError } from '../../utils/apiError';
 import { loadFacebookSdk, waitForEmbeddedSignupMessage } from '../../utils/facebookSdk';
 import DismissibleAlert from '../common/DismissibleAlert';
@@ -52,6 +52,10 @@ export default function MetaEmbeddedSignupCard({ onConnected }: { onConnected?: 
   const [ownAppOpen, setOwnAppOpen] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [connectSuccess, setConnectSuccess] = useState<string | null>(null);
+  // 2026-10-20 — login mode: the WhatsApp accounts / numbers the user shared, to pick one.
+  const [picker, setPicker] = useState<MetaLoginAccountsResponse | null>(null);
+  const [chosen, setChosen] = useState<{ waba_id: string; phone_number_id: string } | null>(null);
+  const [isSavingNumber, setIsSavingNumber] = useState(false);
 
   const loadAppConfig = useCallback(async () => {
     if (!isAdmin) {
@@ -130,9 +134,32 @@ export default function MetaEmbeddedSignupCard({ onConnected }: { onConnected?: 
     setIsConnecting(true);
 
     try {
-      const { meta_app_id, meta_config_id } = await whatsappService.startMetaOAuth();
+      const { mode, meta_app_id, meta_config_id, scope } = await whatsappService.startMetaOAuth();
 
       await loadFacebookSdk(meta_app_id);
+
+      // 2026-10-20 — login mode (before Meta's Tech Provider approval): a Facebook login with the WhatsApp
+      // permissions, then the user picks one of the numbers it shared; the server keeps the token.
+      if (mode === 'login') {
+        const token = await new Promise<string>((resolve, reject) => {
+          if (!window.FB) {
+            reject(new Error('Facebook SDK did not load. Turn off ad blockers on this page and try again.'));
+            return;
+          }
+          window.FB.login(
+            (response) => {
+              if (response.authResponse?.accessToken) resolve(response.authResponse.accessToken);
+              else reject(new Error('Facebook sign-in was closed before it finished.'));
+            },
+            { scope, return_scopes: true, auth_type: 'rerequest' },
+          );
+        });
+        const found = await whatsappService.metaLoginAccounts(token);
+        setPicker(found);
+        const first = found.accounts.find((a) => a.numbers.length > 0);
+        setChosen(first ? { waba_id: first.waba_id, phone_number_id: first.numbers[0].phone_number_id } : null);
+        return;
+      }
 
       const code = await new Promise<string>((resolve, reject) => {
         if (!window.FB) {
@@ -176,6 +203,23 @@ export default function MetaEmbeddedSignupCard({ onConnected }: { onConnected?: 
     }
   };
 
+  const saveChosenNumber = async () => {
+    if (!picker || !chosen || isSavingNumber) return;
+    setIsSavingNumber(true);
+    setConnectError(null);
+    try {
+      const result = await whatsappService.metaLoginConnect({ nonce: picker.nonce, ...chosen });
+      setPicker(null);
+      setConnectSuccess((result.message || 'WhatsApp connected.') + ' Refreshing…');
+      if (onConnected) onConnected();
+      else window.setTimeout(() => window.location.reload(), 1500);
+    } catch (err) {
+      setConnectError(describeApiError(err, 'Could not connect this number.').message);
+    } finally {
+      setIsSavingNumber(false);
+    }
+  };
+
   if (!isAdmin) return null;
 
   if (isLoading) {
@@ -199,7 +243,9 @@ export default function MetaEmbeddedSignupCard({ onConnected }: { onConnected?: 
       </div>
       <p className="mt-1 text-xs text-slate-500">
         {appConfig?.configured
-          ? 'Log in with Facebook, pick your WhatsApp Business Account and phone number, and enter your two-step PIN. We fill in your Phone Number ID, WhatsApp Business Account ID and access token for you.'
+          ? appConfig.mode === 'login'
+            ? 'Log in with Facebook, allow access to your WhatsApp Business Account, and choose your number. We save your Phone Number ID, WhatsApp Business Account ID and access token for you.'
+            : 'Log in with Facebook, pick your WhatsApp Business Account and phone number, and enter your two-step PIN. We fill in your Phone Number ID, WhatsApp Business Account ID and access token for you.'
           : expert
             ? 'Connecting with Facebook is not set up on this platform yet: set the platform Meta app and its WhatsApp signup configuration ID in Admin → Social settings, or use an own Meta app / the manual details below.'
             : 'Connecting your WhatsApp number is not switched on yet — our team has to finish a one-time setup first. Raise a support request and we will get your number connected.'}
@@ -234,6 +280,50 @@ export default function MetaEmbeddedSignupCard({ onConnected }: { onConnected?: 
           </button>
         )}
       </div>
+
+      {picker && (
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4" data-testid="meta-number-picker">
+          <p className="text-sm font-medium text-slate-900">Choose the WhatsApp number to connect</p>
+          <div className="mt-3 space-y-3">
+            {picker.accounts.map((acc) => (
+              <fieldset key={acc.waba_id} className="rounded-lg border border-slate-200 bg-white p-3">
+                <legend className="px-1 text-xs font-semibold text-slate-600">{acc.name}</legend>
+                {acc.numbers.length === 0 ? (
+                  <p className="text-xs text-slate-500">No number on the WhatsApp Cloud API in this account yet — add one in Meta's WhatsApp Manager, then connect again.</p>
+                ) : (
+                  acc.numbers.map((n) => (
+                    <label key={n.phone_number_id} className="flex cursor-pointer items-center gap-2 py-1 text-sm text-slate-800">
+                      <input
+                        type="radio"
+                        name="meta-number"
+                        className="h-4 w-4 accent-emerald-600"
+                        checked={chosen?.phone_number_id === n.phone_number_id}
+                        onChange={() => setChosen({ waba_id: acc.waba_id, phone_number_id: n.phone_number_id })}
+                      />
+                      <span className="font-medium">{n.display_phone_number}</span>
+                      {n.verified_name && <span className="text-slate-500">· {n.verified_name}</span>}
+                    </label>
+                  ))
+                )}
+              </fieldset>
+            ))}
+          </div>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={() => void saveChosenNumber()}
+              disabled={!chosen || isSavingNumber}
+              className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
+            >
+              {isSavingNumber && <Loader2 className="h-4 w-4 animate-spin" />}
+              Connect this number
+            </button>
+            <button type="button" onClick={() => setPicker(null)} disabled={isSavingNumber} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {connectError && (
         <DismissibleAlert className="mt-3 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

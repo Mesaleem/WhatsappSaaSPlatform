@@ -45,6 +45,11 @@ class GatewaySettingsController extends Controller
             'live_key_id' => ['sometimes', 'nullable', 'string', 'max:255'],
             'live_key_secret' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'live_webhook_secret' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            // PhonePe only (2026-10-20).
+            'test_client_version' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'test_webhook_username' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'live_client_version' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'live_webhook_username' => ['sometimes', 'nullable', 'string', 'max:120'],
         ]);
 
         $settings = PaymentGatewaySetting::firstOrNew(['gateway' => $gateway]);
@@ -73,6 +78,28 @@ class GatewaySettingsController extends Controller
             'live_key_id' => $settings->live_key_id,
             'live_key_secret_set' => (bool) $settings->live_key_secret,
             'live_webhook_secret_set' => (bool) $settings->live_webhook_secret,
+            'test_client_version' => $settings->test_client_version,
+            'test_webhook_username' => $settings->test_webhook_username,
+            'live_client_version' => $settings->live_client_version,
+            'live_webhook_username' => $settings->live_webhook_username,
+            'webhook_url' => url('/api/webhooks/'.$settings->gateway),
         ];
+    }
+
+    /**
+     * POST /api/admin/billing/gateway-settings/phonepe/test — does PhonePe hand out a token for the
+     * saved credentials of the active mode? Nothing is charged.
+     */
+    public function testPhonePe(): JsonResponse
+    {
+        $settings = PaymentGatewaySetting::firstWhere('gateway', 'phonepe');
+        if (! $settings || ! $settings->isFullyConfigured()) {
+            return response()->json(['ok' => false, 'message' => 'Save the Client ID, Client Secret and Client Version for the selected mode first.'], 422);
+        }
+        $driver = new \App\Services\Payment\PhonePeGatewayDriver($settings->activeKeyId(), $settings->activeKeySecret(), (string) $settings->activeClientVersion(), $settings->isLiveMode());
+
+        return $driver->testCredentials()
+            ? response()->json(['ok' => true, 'message' => 'PhonePe accepted these credentials ('.($settings->isLiveMode() ? 'live' : 'test / sandbox').' mode).'])
+            : response()->json(['ok' => false, 'message' => 'PhonePe did not accept these credentials. Check the Client ID, Secret, Version and the mode (test = sandbox).'], 422);
     }
 }

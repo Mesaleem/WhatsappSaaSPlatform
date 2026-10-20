@@ -56,6 +56,9 @@ class MetaPlatformSignupTest extends TestCase
     {
         SocialProviderConfig::create(['provider' => 'meta', 'client_id' => '111222333', 'client_secret' => 'platform-secret', 'is_active' => true]);
         PlatformSetting::put('meta_whatsapp_signup_config_id', '999888777');
+        // Embedded Signup is the mode after Meta's Tech Provider approval; the default is a Facebook
+        // login (MetaLoginConnectTest, 2026-10-20).
+        PlatformSetting::put('meta_whatsapp_signup_mode', 'embedded');
     }
 
     public function test_without_a_platform_app_connecting_is_not_offered(): void

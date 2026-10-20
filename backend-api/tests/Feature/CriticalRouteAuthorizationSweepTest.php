@@ -66,6 +66,7 @@ class CriticalRouteAuthorizationSweepTest extends TestCase
         'POST api/webhooks/meta' => 'throttle:meta-webhook + HMAC signature',
         'POST api/webhooks/razorpay' => 'gateway signature (controller)',
         'POST api/webhooks/stripe' => 'gateway signature (controller)',
+        'POST api/webhooks/phonepe' => 'gateway signature: SHA256(username:password) (controller)',
         // CRM Sales — the tenant's customer opens a quotation/invoice by its unguessable link token.
         'GET api/public/crm-documents/{token}' => 'throttle 60/min + 64-char random link token',
         'GET api/public/crm-documents/{token}/pdf' => 'throttle 60/min + 64-char random link token',
@@ -81,6 +82,10 @@ class CriticalRouteAuthorizationSweepTest extends TestCase
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
         $this->seed(Phase1FoundationSeeder::class);
+        // 2026-10-20: this sweep calls hundreds of routes as one user. Unnamed throttles (throttle:10,1,
+        // throttle:20,1, ...) share one counter per user and run before the permission check, so the
+        // sweep would hit 429 before reaching the 403 it tests. Rate limits are not what this test checks.
+        $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
     }
 
     /** @return list<array{route: LaravelRoute, method: string, uri: string, names: list<string>}> */

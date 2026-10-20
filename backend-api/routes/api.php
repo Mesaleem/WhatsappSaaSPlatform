@@ -192,6 +192,7 @@ Route::middleware('throttle:meta-webhook')->group(function () {
 // PaymentWebhookController's docblock and the Module 8 report).
 Route::post('/webhooks/razorpay', [PaymentWebhookController::class, 'razorpay']);
 Route::post('/webhooks/stripe', [PaymentWebhookController::class, 'stripe']);
+Route::post('/webhooks/phonepe', [PaymentWebhookController::class, 'phonepe']);
 
 // Module 9: public external Developer API. Authenticated by
 // AuthenticateApiKey (Bearer <api_key>, SHA-256 hash lookup against
@@ -615,6 +616,9 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::post('/app-credentials', [MetaConfigController::class, 'saveAppCredentials']);
             Route::get('/oauth/start', [MetaConfigController::class, 'oauthStart']);
             Route::post('/oauth/exchange', [MetaConfigController::class, 'oauthExchange']);
+            // 2026-10-20 — "Connect with Facebook" as a Facebook login (before Tech Provider approval).
+            Route::post('/oauth/login/accounts', [\App\Http\Controllers\Api\MetaLoginConnectController::class, 'accounts'])->middleware('throttle:20,1');
+            Route::post('/oauth/login/connect', [\App\Http\Controllers\Api\MetaLoginConnectController::class, 'connect'])->middleware('throttle:20,1');
         });
 
         // Module 9: Developer Portal — API key management + outbound webhook
@@ -1863,6 +1867,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // /admin/accounts rather than inside tenant.isolation.
     Route::middleware('permission:manage-billing-settings')->prefix('admin/billing')->group(function () {
         Route::get('/gateway-settings', [GatewaySettingsController::class, 'index']);
+        Route::post('/gateway-settings/phonepe/test', [GatewaySettingsController::class, 'testPhonePe']);
         Route::post('/gateway-settings/{gateway}', [GatewaySettingsController::class, 'update']);
 
         // Dynamic System & Mail Configuration — Super Admin SMTP setup,

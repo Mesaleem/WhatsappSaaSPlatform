@@ -6,7 +6,7 @@
 /** 'none' = no WhatsApp engine (the CRM-only plan, 2026-10-15). */
 export type EngineType = 'qr' | 'meta' | 'none';
 export type BillingModel = 'flat_quota' | 'per_message' | 'unlimited' | 'wallet';
-export type PaymentMode = 'cash' | 'razorpay' | 'stripe';
+export type PaymentMode = 'cash' | 'razorpay' | 'stripe' | 'phonepe';
 export type SubscriptionStatus = 'active' | 'expired' | 'exhausted';
 
 export interface Subscription {

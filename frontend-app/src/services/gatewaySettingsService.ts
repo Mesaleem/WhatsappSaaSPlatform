@@ -20,6 +20,13 @@ const gatewaySettingsService = {
       .post<{ message: string; data: GatewaySettings }>(`/admin/billing/gateway-settings/${gateway}`, payload)
       .then((res) => res.data);
   },
+
+  /** PhonePe (2026-10-20): does PhonePe hand out a token for the saved credentials? Nothing is charged. */
+  testPhonePe() {
+    return axiosInstance
+      .post<{ ok: boolean; message: string }>('/admin/billing/gateway-settings/phonepe/test')
+      .then((res) => res.data);
+  },
 };
 
 export default gatewaySettingsService;

@@ -196,6 +196,8 @@ class PaymentGatewayController extends Controller
             'order_id' => $result['order_id'],
             // Stripe only — Razorpay's Checkout.js needs only key_id + order_id.
             'client_secret' => $result['client_secret'] ?? null,
+            // PhonePe (2026-10-20): its hosted payment page; the browser goes there.
+            'redirect_url' => $result['redirect_url'] ?? null,
             // Public key/Key ID — safe to hand to the frontend, never the secret.
             'key_id' => $settings?->activeKeyId(),
             'amount' => $amountInSmallestUnit,
@@ -228,6 +230,8 @@ class PaymentGatewayController extends Controller
             'razorpay_payment_id' => ['sometimes', 'string'],
             'razorpay_signature' => ['sometimes', 'string'],
             'payment_intent_id' => ['sometimes', 'string'],
+            // PhonePe (2026-10-20): our merchantOrderId, from the return page's URL.
+            'phonepe_order_id' => ['sometimes', 'string', 'max:63'],
         ]);
 
         $invoice = Invoice::forAccount($account->id)->find($data['invoice_id']);
@@ -241,7 +245,7 @@ class PaymentGatewayController extends Controller
             ]);
         }
 
-        $submittedOrderId = $data['razorpay_order_id'] ?? $data['payment_intent_id'] ?? null;
+        $submittedOrderId = $data['razorpay_order_id'] ?? $data['payment_intent_id'] ?? $data['phonepe_order_id'] ?? null;
         if ($submittedOrderId !== $invoice->gateway_order_id) {
             return response()->json(['message' => 'This payment does not match this invoice.'], 422);
         }
@@ -252,11 +256,15 @@ class PaymentGatewayController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
+        // PhonePe is asked for the order's state and must report the invoice's full amount.
+        $data['expected_amount'] = (int) round((float) $invoice->total_amount * 100);
         if (! $driver->verifyPayment($data)) {
-            return response()->json(['message' => 'Payment could not be verified.'], 422);
+            return response()->json(['message' => $invoice->payment_gateway === 'phonepe'
+                ? 'PhonePe has not confirmed this payment yet. If money was deducted, it will be confirmed automatically in a few minutes.'
+                : 'Payment could not be verified.'], 422);
         }
 
-        $paymentId = $data['razorpay_payment_id'] ?? $data['payment_intent_id'];
+        $paymentId = $data['razorpay_payment_id'] ?? $data['payment_intent_id'] ?? $data['phonepe_order_id'];
         $credited = app(InvoiceCreditService::class)->markPaidAndCreditQuota($invoice->id, $paymentId);
 
         return response()->json([

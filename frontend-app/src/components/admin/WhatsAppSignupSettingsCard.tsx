@@ -7,6 +7,8 @@ interface SignupSettings {
   config_id: string | null;
   meta_app_id: string | null;
   meta_app_ready: boolean;
+  /** 2026-10-20: 'login' = Facebook login + pick a number; 'embedded' = Meta's Embedded Signup (Tech Provider approved). */
+  mode?: 'login' | 'embedded';
   ready: boolean;
 }
 
@@ -18,6 +20,7 @@ interface SignupSettings {
 export default function WhatsAppSignupSettingsCard() {
   const [settings, setSettings] = useState<SignupSettings | null>(null);
   const [configId, setConfigId] = useState('');
+  const [mode, setMode] = useState<'login' | 'embedded'>('login');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -27,6 +30,7 @@ export default function WhatsAppSignupSettingsCard() {
       .then((res) => {
         setSettings(res.data);
         setConfigId(res.data.config_id ?? '');
+        setMode(res.data.mode ?? 'login');
       })
       .catch((e: unknown) => setMessage({ ok: false, text: extractErrorMessage(e, 'Could not load the WhatsApp signup settings.') }));
   }, []);
@@ -35,7 +39,7 @@ export default function WhatsAppSignupSettingsCard() {
     setBusy(true);
     setMessage(null);
     axiosInstance
-      .put<SignupSettings>('/admin/meta-whatsapp-signup', { config_id: configId.trim() })
+      .put<SignupSettings>('/admin/meta-whatsapp-signup', { config_id: configId.trim(), mode })
       .then((res) => {
         setSettings(res.data);
         setMessage({ ok: true, text: res.data.ready ? 'Saved. Clients on Meta plans can now connect with Facebook.' : 'Saved. Add the Meta app (App ID and secret) above to finish.' });
@@ -65,6 +69,22 @@ export default function WhatsAppSignupSettingsCard() {
       {settings && !settings.meta_app_ready && (
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Save the Meta app's App ID and App Secret in the Meta card above first.</p>
       )}
+
+      <fieldset className="mt-4 space-y-2" aria-label="How clients connect">
+        <legend className="text-sm font-medium text-slate-700">How "Connect with Facebook" works</legend>
+        <label className="flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+          <input type="radio" name="wa-signup-mode" className="mt-0.5 h-4 w-4 accent-emerald-600" checked={mode === 'login'} onChange={() => setMode('login')} />
+          <span>
+            <span className="font-medium">Facebook login</span> — the client logs in with Facebook and picks its number. Works now, before Meta's Tech Provider approval (for people with a role on the Meta app until App Review gives Advanced Access). No configuration ID needed.
+          </span>
+        </label>
+        <label className="flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+          <input type="radio" name="wa-signup-mode" className="mt-0.5 h-4 w-4 accent-emerald-600" checked={mode === 'embedded'} onChange={() => setMode('embedded')} />
+          <span>
+            <span className="font-medium">Embedded Signup</span> — Meta's full signup (can also add a new number). Switch to this once Meta has approved this app as a Tech Provider; needs the configuration ID below.
+          </span>
+        </label>
+      </fieldset>
 
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <div className="min-w-[240px] flex-1">

@@ -141,6 +141,8 @@ export interface MetaAppCredentialsResponse {
   own_app?: boolean;
   /** The platform's Meta app + Embedded Signup config are set up by the Super Admin. */
   platform_app?: boolean;
+  /** 2026-10-20: 'login' = Facebook login + pick a number (default); 'embedded' = Meta's Embedded Signup. */
+  mode?: 'login' | 'embedded';
   meta_app_id: string | null;
   meta_config_id: string | null;
 }
@@ -157,10 +159,28 @@ export interface SaveMetaAppCredentialsResponse {
   meta_config_id: string;
 }
 
-/** GET /whatsapp/meta-config/oauth/start — what FB.login()'s WhatsApp Embedded Signup call needs. Never the App Secret. */
+/**
+ * GET /whatsapp/meta-config/oauth/start — what FB.login() needs. Never the App Secret.
+ * 2026-10-20: `mode` 'login' (default, before Meta's Tech Provider approval) = a Facebook login with the
+ * WhatsApp permissions in `scope`; 'embedded' = Meta's Embedded Signup with `meta_config_id`.
+ */
 export interface MetaOAuthStartResponse {
+  mode?: 'login' | 'embedded';
   meta_app_id: string;
-  meta_config_id: string;
+  meta_config_id?: string;
+  scope?: string;
+}
+
+/** POST /whatsapp/meta-config/oauth/login/accounts — the WhatsApp Business accounts and numbers the user shared. */
+export interface MetaLoginAccount {
+  waba_id: string;
+  name: string;
+  numbers: Array<{ phone_number_id: string; display_phone_number: string; verified_name: string }>;
+}
+
+export interface MetaLoginAccountsResponse {
+  nonce: string;
+  accounts: MetaLoginAccount[];
 }
 
 /**

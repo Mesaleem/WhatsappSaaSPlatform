@@ -16,7 +16,7 @@ declare global {
     FB?: {
       init: (opts: { appId: string; cookie?: boolean; xfbml?: boolean; version: string }) => void;
       login: (
-        callback: (response: { authResponse?: { code?: string } | null; status?: string }) => void,
+        callback: (response: { authResponse?: { code?: string; accessToken?: string } | null; status?: string }) => void,
         options: Record<string, unknown>,
       ) => void;
     };

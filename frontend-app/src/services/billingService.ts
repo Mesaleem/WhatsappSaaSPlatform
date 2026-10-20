@@ -107,7 +107,7 @@ const billingService = {
   },
 
   /** Online payment of a pending plan invoice. Refused (422) until that gateway is configured. */
-  payPlanInvoice(invoiceId: number, gateway: 'razorpay' | 'stripe', accountId?: number) {
+  payPlanInvoice(invoiceId: number, gateway: 'razorpay' | 'stripe' | 'phonepe', accountId?: number) {
     return axiosInstance
       .post<CreateOrderResponse>(`/billing/invoices/${invoiceId}/pay`, { gateway }, accountId ? { params: { account_id: accountId } } : undefined)
       .then((res) => res.data);

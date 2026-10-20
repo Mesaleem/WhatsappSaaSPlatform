@@ -1054,6 +1054,7 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                 >
                   <option value="cash">Cash</option>
                   <option value="razorpay">Razorpay</option>
+                  <option value="phonepe">PhonePe</option>
                 </select>
               </Field>
 

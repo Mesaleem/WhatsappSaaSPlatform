@@ -157,7 +157,7 @@ const moduleAddonService = {
   },
 
   /** Online payment for a module add-on invoice. Refused (422) until a gateway is configured. */
-  payInvoice(invoiceId: number, gateway: 'razorpay' | 'stripe', accountId?: number) {
+  payInvoice(invoiceId: number, gateway: 'razorpay' | 'stripe' | 'phonepe', accountId?: number) {
     return axiosInstance
       .post<CreateOrderResponse>(
         `/module-addons/invoices/${invoiceId}/pay`,

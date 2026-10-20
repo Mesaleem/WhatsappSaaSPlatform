@@ -25,6 +25,13 @@ const inputClass =
   'mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
 
 
+/** Field names per gateway (PhonePe, 2026-10-20, calls its keys Client ID / Secret / Version). */
+const GATEWAY_LABELS: Record<string, { name: string; keyId: string; keySecret: string; webhook: string; testId: string; liveId: string; testSecret: string; liveSecret: string; testHook: string; liveHook: string }> = {
+  razorpay: { name: 'Razorpay', keyId: 'Key ID', keySecret: 'Key Secret', webhook: 'Webhook Secret', testId: 'rzp_test_...', liveId: 'rzp_live_...', testSecret: 'Key secret', liveSecret: 'Key secret', testHook: 'Webhook secret', liveHook: 'Webhook secret' },
+  stripe: { name: 'Stripe', keyId: 'Publishable Key', keySecret: 'Secret Key', webhook: 'Webhook Secret', testId: 'pk_test_...', liveId: 'pk_live_...', testSecret: 'sk_test_...', liveSecret: 'sk_live_...', testHook: 'whsec_...', liveHook: 'whsec_...' },
+  phonepe: { name: 'PhonePe', keyId: 'Client ID', keySecret: 'Client Secret', webhook: 'Webhook Password', testId: 'Sandbox client ID', liveId: 'Production client ID', testSecret: 'Client secret', liveSecret: 'Client secret', testHook: 'Password set in PhonePe webhook', liveHook: 'Password set in PhonePe webhook' },
+};
+
 interface GatewayCardProps {
   settings: GatewaySettings;
   onSaved: (updated: GatewaySettings) => void;
@@ -48,13 +55,21 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
   const [liveKeySecret, setLiveKeySecret] = useState('');
   const [liveWebhookSecret, setLiveWebhookSecret] = useState('');
   const [showSecrets, setShowSecrets] = useState(false);
+  // PhonePe only (2026-10-20).
+  const isPhonePe = settings.gateway === 'phonepe';
+  const labels = GATEWAY_LABELS[settings.gateway] ?? GATEWAY_LABELS.razorpay;
+  const [testClientVersion, setTestClientVersion] = useState(settings.test_client_version ?? '');
+  const [testWebhookUsername, setTestWebhookUsername] = useState(settings.test_webhook_username ?? '');
+  const [liveClientVersion, setLiveClientVersion] = useState(settings.live_client_version ?? '');
+  const [liveWebhookUsername, setLiveWebhookUsername] = useState(settings.live_webhook_username ?? '');
+  const [isTesting, setIsTesting] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const webhookUrl = `${(axiosInstance.defaults.baseURL ?? '').replace(/\/$/, '')}/webhooks/${settings.gateway}`;
+  const webhookUrl = settings.webhook_url ?? `${(axiosInstance.defaults.baseURL ?? '').replace(/\/$/, '')}/webhooks/${settings.gateway}`;
 
   const handleCopyWebhookUrl = async () => {
     try {
@@ -80,13 +95,21 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
         ...(testWebhookSecret.trim() ? { test_webhook_secret: testWebhookSecret.trim() } : {}),
         ...(liveKeySecret.trim() ? { live_key_secret: liveKeySecret.trim() } : {}),
         ...(liveWebhookSecret.trim() ? { live_webhook_secret: liveWebhookSecret.trim() } : {}),
+        ...(isPhonePe
+          ? {
+              test_client_version: testClientVersion.trim() || null,
+              test_webhook_username: testWebhookUsername.trim() || null,
+              live_client_version: liveClientVersion.trim() || null,
+              live_webhook_username: liveWebhookUsername.trim() || null,
+            }
+          : {}),
       });
       onSaved(result.data);
       setTestKeySecret('');
       setTestWebhookSecret('');
       setLiveKeySecret('');
       setLiveWebhookSecret('');
-      setSuccess(`${settings.gateway === 'razorpay' ? 'Razorpay' : 'Stripe'} settings saved.`);
+      setSuccess(`${labels.name} settings saved.`);
     } catch (err) {
       setError(extractMessage(err, 'Could not save these settings.'));
     } finally {
@@ -94,11 +117,25 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
     }
   };
 
+  const handleTest = async () => {
+    setError(null);
+    setSuccess(null);
+    setIsTesting(true);
+    try {
+      const result = await gatewaySettingsService.testPhonePe();
+      setSuccess(result.message);
+    } catch (err) {
+      setError(extractMessage(err, 'PhonePe did not accept these credentials.'));
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+    <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm" data-testid={`gateway-card-${settings.gateway}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <h3 className="text-base font-semibold capitalize text-slate-900">{settings.gateway}</h3>
+          <h3 className="text-base font-semibold text-slate-900">{labels.name}</h3>
           {settings.is_fully_configured ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
               <CheckCircle2 className="h-3 w-3" /> Configured
@@ -150,6 +187,15 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
         </button>
       </div>
 
+      {isPhonePe && (
+        <p className="mt-3 text-xs text-slate-500">
+          From the PhonePe Business dashboard (Developer Settings): Client ID, Client Secret and Client Version. Test mode uses
+          PhonePe&apos;s sandbox (UAT), Live mode production. For webhooks, add the URL above in PhonePe with a username and password of
+          your choice and enter the same here; turn on the order-completed and refund-completed events. Customers pay on PhonePe&apos;s own
+          page (UPI, cards, net banking) and come back to WapHub.
+        </p>
+      )}
+
       <div className="mt-4 flex items-center justify-end">
         <button
           type="button"
@@ -165,30 +211,42 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
         <div className="space-y-3 rounded-lg border border-slate-200 p-4">
           <p className="text-xs font-semibold uppercase text-slate-400">Test mode</p>
           <div>
-            <label className="text-xs font-medium text-slate-700">Key ID</label>
-            <input value={testKeyId} onChange={(e) => setTestKeyId(e.target.value)} className={inputClass} placeholder="rzp_test_... / pk_test_..." />
+            <label className="text-xs font-medium text-slate-700">{labels.keyId}</label>
+            <input value={testKeyId} onChange={(e) => setTestKeyId(e.target.value)} className={inputClass} placeholder={labels.testId} aria-label={`Test ${labels.keyId}`} />
           </div>
+          {isPhonePe && (
+            <>
+              <div>
+                <label className="text-xs font-medium text-slate-700">Client Version</label>
+                <input value={testClientVersion} onChange={(e) => setTestClientVersion(e.target.value)} className={inputClass} placeholder="1" aria-label="Test Client Version" />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700">Webhook Username</label>
+                <input value={testWebhookUsername} onChange={(e) => setTestWebhookUsername(e.target.value)} className={inputClass} placeholder="Username set in PhonePe webhook" aria-label="Test Webhook Username" />
+              </div>
+            </>
+          )}
           {showSecrets && (
             <>
               <div>
-                <label className="text-xs font-medium text-slate-700">Key Secret</label>
+                <label className="text-xs font-medium text-slate-700">{labels.keySecret}</label>
                 <input
                   type="password"
                   value={testKeySecret}
                   onChange={(e) => setTestKeySecret(e.target.value)}
                   className={inputClass}
-                  placeholder={settings.test_key_secret_set ? 'Leave blank to keep saved secret' : 'sk_test_...'}
+                  placeholder={settings.test_key_secret_set ? 'Leave blank to keep saved secret' : labels.testSecret}
                   autoComplete="off"
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-slate-700">Webhook Secret</label>
+                <label className="text-xs font-medium text-slate-700">{labels.webhook}</label>
                 <input
                   type="password"
                   value={testWebhookSecret}
                   onChange={(e) => setTestWebhookSecret(e.target.value)}
                   className={inputClass}
-                  placeholder={settings.test_webhook_secret_set ? 'Leave blank to keep saved secret' : 'whsec_...'}
+                  placeholder={settings.test_webhook_secret_set ? 'Leave blank to keep saved secret' : labels.testHook}
                   autoComplete="off"
                 />
               </div>
@@ -199,30 +257,42 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
         <div className="space-y-3 rounded-lg border border-slate-200 p-4">
           <p className="text-xs font-semibold uppercase text-slate-400">Live mode</p>
           <div>
-            <label className="text-xs font-medium text-slate-700">Key ID</label>
-            <input value={liveKeyId} onChange={(e) => setLiveKeyId(e.target.value)} className={inputClass} placeholder="rzp_live_... / pk_live_..." />
+            <label className="text-xs font-medium text-slate-700">{labels.keyId}</label>
+            <input value={liveKeyId} onChange={(e) => setLiveKeyId(e.target.value)} className={inputClass} placeholder={labels.liveId} aria-label={`Live ${labels.keyId}`} />
           </div>
+          {isPhonePe && (
+            <>
+              <div>
+                <label className="text-xs font-medium text-slate-700">Client Version</label>
+                <input value={liveClientVersion} onChange={(e) => setLiveClientVersion(e.target.value)} className={inputClass} placeholder="1" aria-label="Live Client Version" />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700">Webhook Username</label>
+                <input value={liveWebhookUsername} onChange={(e) => setLiveWebhookUsername(e.target.value)} className={inputClass} placeholder="Username set in PhonePe webhook" aria-label="Live Webhook Username" />
+              </div>
+            </>
+          )}
           {showSecrets && (
             <>
               <div>
-                <label className="text-xs font-medium text-slate-700">Key Secret</label>
+                <label className="text-xs font-medium text-slate-700">{labels.keySecret}</label>
                 <input
                   type="password"
                   value={liveKeySecret}
                   onChange={(e) => setLiveKeySecret(e.target.value)}
                   className={inputClass}
-                  placeholder={settings.live_key_secret_set ? 'Leave blank to keep saved secret' : 'sk_live_...'}
+                  placeholder={settings.live_key_secret_set ? 'Leave blank to keep saved secret' : labels.liveSecret}
                   autoComplete="off"
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-slate-700">Webhook Secret</label>
+                <label className="text-xs font-medium text-slate-700">{labels.webhook}</label>
                 <input
                   type="password"
                   value={liveWebhookSecret}
                   onChange={(e) => setLiveWebhookSecret(e.target.value)}
                   className={inputClass}
-                  placeholder={settings.live_webhook_secret_set ? 'Leave blank to keep saved secret' : 'whsec_...'}
+                  placeholder={settings.live_webhook_secret_set ? 'Leave blank to keep saved secret' : labels.liveHook}
                   autoComplete="off"
                 />
               </div>
@@ -244,7 +314,19 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
         </div>
       )}
 
-      <div className="mt-4 flex justify-end">
+      <div className="mt-4 flex flex-wrap justify-end gap-3">
+        {isPhonePe && (
+          <button
+            type="button"
+            onClick={() => void handleTest()}
+            disabled={isTesting || !settings.is_fully_configured}
+            title={!settings.is_fully_configured ? 'Save the Client ID, Secret and Version for the selected mode first' : undefined}
+            className="flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isTesting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Test PhonePe credentials
+          </button>
+        )}
         <button
           type="button"
           onClick={() => void handleSave()}
@@ -252,7 +334,7 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
           className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
         >
           {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-          Save {settings.gateway === 'razorpay' ? 'Razorpay' : 'Stripe'} Settings
+          Save {labels.name} Settings
         </button>
       </div>
     </div>
@@ -511,7 +593,7 @@ export default function GatewaySettingsPage() {
             Payment Gateway Settings
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Platform-level Razorpay/Stripe credentials used to collect payments from tenants. Secrets are encrypted
+            Platform-level Razorpay / Stripe / PhonePe credentials used to collect payments from tenants. Secrets are encrypted
             at rest and never shown again after saving.
           </p>
         </div>

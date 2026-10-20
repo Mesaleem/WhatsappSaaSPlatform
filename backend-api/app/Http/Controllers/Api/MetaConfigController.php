@@ -14,7 +14,7 @@ use Throwable;
 
 class MetaConfigController extends Controller
 {
-    private const API_VERSION = 'v18.0';
+    protected const API_VERSION = 'v18.0';
 
     /**
      * GET /api/whatsapp/meta-config — current config for this account.
@@ -167,11 +167,13 @@ class MetaConfigController extends Controller
     public function appCredentials(Request $request): JsonResponse
     {
         $session = $this->account($request)->whatsAppSession;
-        $app = self::signupApp($session);
+        $mode = self::signupMode();
+        $app = $mode === 'login' ? self::loginApp($session) : self::signupApp($session);
 
         return response()->json([
             // 2026-10-18: true when "Connect with Facebook" can run -- with the client's own app, or the platform's.
             'configured' => $app !== null,
+            'mode' => $mode,
             'own_app' => (bool) $session?->hasMetaAppConfigured(),
             'platform_app' => self::platformApp() !== null,
             'meta_app_id' => $session?->meta_app_id,
@@ -227,7 +229,22 @@ class MetaConfigController extends Controller
      */
     public function oauthStart(Request $request): JsonResponse
     {
-        $app = self::signupApp($this->account($request)->whatsAppSession);
+        $session = $this->account($request)->whatsAppSession;
+        // 2026-10-20: until Meta approves the platform as a Tech Provider, "Connect with Facebook" is a
+        // plain Facebook login with the WhatsApp permissions (MetaLoginConnectController).
+        if (self::signupMode() === 'login') {
+            $login = self::loginApp($session);
+            if ($login === null) {
+                return response()->json([
+                    'message' => 'Connecting with Facebook is not set up yet. Ask the platform administrator.',
+                    'error_code' => 'META_APP_NOT_CONFIGURED',
+                ], 422);
+            }
+
+            return response()->json(['mode' => 'login', 'meta_app_id' => $login['app_id'], 'scope' => implode(',', self::LOGIN_SCOPES)]);
+        }
+
+        $app = self::signupApp($session);
 
         if ($app === null) {
             return response()->json([
@@ -237,6 +254,7 @@ class MetaConfigController extends Controller
         }
 
         return response()->json([
+            'mode' => 'embedded',
             'meta_app_id' => $app['app_id'],
             'meta_config_id' => $app['config_id'],
         ]);
@@ -387,6 +405,39 @@ class MetaConfigController extends Controller
 
     public const PLATFORM_CONFIG_KEY = 'meta_whatsapp_signup_config_id';
 
+    /**
+     * How "Connect with Facebook" works (2026-10-20): 'login' (default) = a Facebook login with the
+     * WhatsApp permissions, then the client picks one of its numbers — works before Meta approves the
+     * platform as a Tech Provider (for people with a role on the Meta app while the permissions are at
+     * standard access); 'embedded' = Meta's Embedded Signup, once Meta has approved the platform.
+     */
+    public const PLATFORM_MODE_KEY = 'meta_whatsapp_signup_mode';
+
+    public const LOGIN_SCOPES = ['whatsapp_business_management', 'whatsapp_business_messaging'];
+
+    public static function signupMode(): string
+    {
+        return \App\Models\PlatformSetting::get(self::PLATFORM_MODE_KEY) === 'embedded' ? 'embedded' : 'login';
+    }
+
+    /**
+     * The Meta app for the login mode: the client's own (when saved), else the platform's Meta app of
+     * Social Gateway Settings. No configuration ID needed.
+     *
+     * @return array{app_id: string, secret: string, source: string}|null
+     */
+    public static function loginApp(?WhatsAppSession $session): ?array
+    {
+        if ($session?->hasMetaAppConfigured()) {
+            return ['app_id' => (string) $session->meta_app_id, 'secret' => (string) $session->meta_app_secret, 'source' => 'own'];
+        }
+        $meta = \App\Models\SocialProviderConfig::findByProviderCached('meta');
+        $appId = (string) ($meta?->client_id ?? '');
+        $secret = (string) ($meta?->client_secret ?? '');
+
+        return $appId !== '' && $secret !== '' ? ['app_id' => $appId, 'secret' => $secret, 'source' => 'platform'] : null;
+    }
+
     /** GET /api/admin/meta-whatsapp-signup -- Super Admin: the platform's Embedded Signup setup. */
     public function platformSignup(): JsonResponse
     {
@@ -396,20 +447,29 @@ class MetaConfigController extends Controller
             'config_id' => \App\Models\PlatformSetting::get(self::PLATFORM_CONFIG_KEY),
             'meta_app_id' => $meta?->client_id,
             'meta_app_ready' => (bool) ($meta?->client_id && $meta?->client_secret),
-            'ready' => self::platformApp() !== null,
+            'mode' => self::signupMode(),
+            'ready' => self::signupMode() === 'login' ? self::loginApp(null) !== null : self::platformApp() !== null,
         ]);
     }
 
     /** PUT /api/admin/meta-whatsapp-signup {config_id} -- Super Admin. */
     public function savePlatformSignup(Request $request): JsonResponse
     {
-        $data = $request->validate(['config_id' => ['nullable', 'string', 'max:40', 'regex:/^[0-9]*$/']], ['config_id.regex' => 'The configuration ID is a number from Meta (WhatsApp > Embedded Signup > Configurations).']);
-        \App\Models\PlatformSetting::put(self::PLATFORM_CONFIG_KEY, (string) ($data['config_id'] ?? ''));
+        $data = $request->validate([
+            'config_id' => ['nullable', 'string', 'max:40', 'regex:/^[0-9]*$/'],
+            'mode' => ['sometimes', 'in:login,embedded'],
+        ], ['config_id.regex' => 'The configuration ID is a number from Meta (WhatsApp > Embedded Signup > Configurations).']);
+        if ($request->has('config_id')) {
+            \App\Models\PlatformSetting::put(self::PLATFORM_CONFIG_KEY, (string) ($data['config_id'] ?? ''));
+        }
+        if (isset($data['mode'])) {
+            \App\Models\PlatformSetting::put(self::PLATFORM_MODE_KEY, $data['mode']);
+        }
 
         return $this->platformSignup();
     }
 
-    private function refuseUnlessMetaPlan(Account $account): ?JsonResponse
+    protected function refuseUnlessMetaPlan(Account $account): ?JsonResponse
     {
         $engine = $account->currentSubscription?->engine_type;
         if ($engine === null || $engine === 'meta') {
@@ -430,7 +490,7 @@ class MetaConfigController extends Controller
      * client can set up that client's Meta connection — it used to be the caller's
      * own account only (the Super Admin got 422).
      */
-    private function account(Request $request): Account
+    protected function account(Request $request): Account
     {
         $accountId = $request->attributes->get('account_id') ?? $request->user()->account_id;
         abort_if(! $accountId, 422, 'Select a client account to configure (pass ?account_id=).');
@@ -479,7 +539,7 @@ class MetaConfigController extends Controller
      *
      * @return array{success: bool, error?: string, verified_name?: string, display_phone_number?: string}
      */
-    private function verifyWithMeta(string $phoneNumberId, string $accessToken): array
+    protected function verifyWithMeta(string $phoneNumberId, string $accessToken): array
     {
         try {
             $response = Http::withToken($accessToken)
@@ -568,7 +628,7 @@ class MetaConfigController extends Controller
      * MetaWebhookController (already-built pipeline, see Phase 2 of the
      * roadmap doc). Per Meta's WABA subscription endpoint.
      */
-    private function subscribeWebhook(string $wabaId, string $accessToken): array
+    protected function subscribeWebhook(string $wabaId, string $accessToken): array
     {
         try {
             $response = Http::withToken($accessToken)

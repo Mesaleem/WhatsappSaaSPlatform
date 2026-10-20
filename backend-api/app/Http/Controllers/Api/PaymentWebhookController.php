@@ -46,10 +46,20 @@ class PaymentWebhookController extends Controller
         return $this->handle('stripe', $request->getContent(), $request->header('Stripe-Signature', ''));
     }
 
+    /** PhonePe (2026-10-20): `Authorization: SHA256(username:password)` of the dashboard's webhook user. */
+    public function phonepe(Request $request): JsonResponse
+    {
+        return $this->handle('phonepe', $request->getContent(), (string) $request->header('Authorization', ''));
+    }
+
     private function handle(string $gateway, string $rawBody, string $signatureHeader): JsonResponse
     {
         $settings = PaymentGatewayFactory::settingsFor($gateway);
         $webhookSecret = $settings?->activeWebhookSecret();
+        if ($gateway === 'phonepe' && $webhookSecret) {
+            // PhonePe signs with SHA256("username:password").
+            $webhookSecret = (string) $settings->activeWebhookUsername().':'.$webhookSecret;
+        }
 
         if (! $settings || ! $settings->is_enabled || ! $webhookSecret) {
             Log::warning("PaymentWebhookController: {$gateway} webhook received but the gateway is not enabled or has no webhook secret configured — ignoring.");

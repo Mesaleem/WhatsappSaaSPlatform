@@ -42,7 +42,7 @@ class AccountController extends Controller
     // 'stripe' added in Module 8 alongside the automated checkout flow —
     // an Admin manually recording a Stripe-settled payment here should be
     // able to select it, same as 'razorpay' already could.
-    private const PAYMENT_MODES = ['cash', 'razorpay', 'stripe'];
+    private const PAYMENT_MODES = ['cash', 'razorpay', 'stripe', 'phonepe']; // + PhonePe (2026-10-20)
     private const ACCOUNT_STATUSES = ['active', 'suspended', 'expired'];
 
     /**

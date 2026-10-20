@@ -16,6 +16,7 @@ import type {
   SaveMetaAppCredentialsPayload,
   SaveMetaAppCredentialsResponse,
   MetaOAuthStartResponse,
+  MetaLoginAccountsResponse,
   MetaOAuthExchangePayload,
   MetaOAuthExchangeResponse,
 } from '../types/whatsapp';
@@ -169,7 +170,7 @@ const whatsappService = {
    * plan checkout, so the same Razorpay or Stripe checkout opens. Refused by the
    * server (422 gateway_not_configured) until a gateway is configured.
    */
-  payAddonInvoice(invoiceId: number, gateway: 'razorpay' | 'stripe', accountId?: number) {
+  payAddonInvoice(invoiceId: number, gateway: 'razorpay' | 'stripe' | 'phonepe', accountId?: number) {
     return axiosInstance
       .post<CreateOrderResponse>(
         `${BASE}/addon-invoices/${invoiceId}/pay`,
@@ -264,6 +265,20 @@ const whatsappService = {
   exchangeMetaOAuthCode(payload: MetaOAuthExchangePayload) {
     return axiosInstance
       .post<MetaOAuthExchangeResponse>(`${BASE}/meta-config/oauth/exchange`, payload)
+      .then((res) => res.data);
+  },
+
+  /** 2026-10-20 — login mode: the browser's Facebook token → the shared WhatsApp accounts and numbers. */
+  metaLoginAccounts(accessToken: string) {
+    return axiosInstance
+      .post<MetaLoginAccountsResponse>(`${BASE}/meta-config/oauth/login/accounts`, { access_token: accessToken })
+      .then((res) => res.data);
+  },
+
+  /** 2026-10-20 — login mode: save the chosen number (the server keeps the token). */
+  metaLoginConnect(payload: { nonce: string; waba_id: string; phone_number_id: string }) {
+    return axiosInstance
+      .post<MetaOAuthExchangeResponse>(`${BASE}/meta-config/oauth/login/connect`, payload)
       .then((res) => res.data);
   },
   /** Super Admin only. The price of one extra number, GST included. */

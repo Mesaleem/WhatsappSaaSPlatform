@@ -10,7 +10,7 @@ import type { EngineType, BillingModel, PaymentMode } from './subscription';
 import type { PaginatedResponse } from './account';
 
 /** 'manual' = recorded by a Super Admin or Agent (cash, bank transfer, UPI, cheque). */
-export type PaymentGateway = 'razorpay' | 'stripe' | 'manual';
+export type PaymentGateway = 'razorpay' | 'stripe' | 'phonepe' | 'manual'; // + PhonePe (2026-10-20)
 // 'cancelled' (a withdrawn request) and 'refunded' (QA fixes, 2026-10-14) are shown as they are.
 export type InvoiceStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded';
 export type GatewayMode = 'test' | 'live';
@@ -110,6 +110,8 @@ export interface CreateOrderResponse {
   amount: number;
   currency: string;
   plan: { key: string; label: string };
+  /** PhonePe (2026-10-20): its hosted payment page — the browser goes there and comes back to /billing/phonepe-return. */
+  redirect_url?: string | null;
 }
 
 /** POST /api/billing/verify-payment */
@@ -119,6 +121,8 @@ export interface VerifyPaymentPayload {
   razorpay_payment_id?: string;
   razorpay_signature?: string;
   payment_intent_id?: string;
+  /** PhonePe (2026-10-20): our merchant order id, from the return page's URL. */
+  phonepe_order_id?: string;
 }
 
 export interface VerifyPaymentResponse {
@@ -193,6 +197,12 @@ export interface GatewaySettings {
   live_key_id: string | null;
   live_key_secret_set: boolean;
   live_webhook_secret_set: boolean;
+  /** PhonePe only (2026-10-20). */
+  test_client_version?: string | null;
+  test_webhook_username?: string | null;
+  live_client_version?: string | null;
+  live_webhook_username?: string | null;
+  webhook_url?: string;
 }
 
 /**
@@ -209,6 +219,10 @@ export interface UpdateGatewaySettingsPayload {
   live_key_id?: string | null;
   live_key_secret?: string | null;
   live_webhook_secret?: string | null;
+  test_client_version?: string | null;
+  test_webhook_username?: string | null;
+  live_client_version?: string | null;
+  live_webhook_username?: string | null;
 }
 
 // Re-exported for convenience where callers only need PaymentMode alongside billing types.

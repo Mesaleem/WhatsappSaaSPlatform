@@ -318,6 +318,16 @@ export default function BillingPage() {
         gateway: selectedGateway,
       });
 
+      if (selectedGateway === 'phonepe') {
+        // PhonePe (2026-10-20): its own payment page; it sends the browser back to /billing/phonepe-return.
+        if (!order.redirect_url) {
+          setCheckoutError('PhonePe did not return a payment page. Please try again.');
+          return;
+        }
+        window.location.assign(order.redirect_url);
+        return;
+      }
+
       if (selectedGateway === 'razorpay') {
         const loaded = await loadRazorpayScript();
         if (!loaded || !window.Razorpay || !order.key_id) {
@@ -365,7 +375,7 @@ export default function BillingPage() {
    */
   const handlePayAddon = (invoice: Invoice) => {
     const gateway = selectedGateway ?? plansData?.available_gateways[0] ?? null;
-    if (gateway !== 'razorpay' && gateway !== 'stripe') return;
+    if (gateway !== 'razorpay' && gateway !== 'stripe' && gateway !== 'phonepe') return;
     setCheckoutError(null);
     void payOnline({ id: invoice.id, account_id: invoice.account_id, plan_key: invoice.plan_key, plan_label: invoice.plan_label }, gateway);
   };
@@ -580,7 +590,7 @@ export default function BillingPage() {
                 onClick={() => {
                   const p = plansData.plan_status!.pending_invoice!;
                   const gateway = selectedGateway ?? plansData.available_gateways[0] ?? null;
-                  if (gateway !== 'razorpay' && gateway !== 'stripe') return;
+                  if (gateway !== 'razorpay' && gateway !== 'stripe' && gateway !== 'phonepe') return;
                   void payOnline({ id: p.id, account_id: account.id, plan_key: p.plan_key, plan_label: p.plan_label }, gateway);
                 }}
                 disabled={!gatewayReady || payingInvoiceId === plansData.plan_status.pending_invoice.id}
@@ -629,7 +639,7 @@ export default function BillingPage() {
                         : 'border-slate-300 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    {gw}
+                    {gw === 'phonepe' ? 'PhonePe' : gw}
                   </button>
                 ))}
               </div>

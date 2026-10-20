@@ -13,7 +13,7 @@ use RuntimeException;
  */
 class PaymentGatewayFactory
 {
-    public const SUPPORTED_GATEWAYS = ['razorpay', 'stripe'];
+    public const SUPPORTED_GATEWAYS = ['razorpay', 'stripe', 'phonepe'];
 
     public static function make(string $gateway): PaymentGatewayInterface
     {
@@ -34,6 +34,8 @@ class PaymentGatewayFactory
         return match ($gateway) {
             'razorpay' => new RazorpayGatewayDriver($settings->activeKeyId(), $settings->activeKeySecret()),
             'stripe' => new StripeGatewayDriver($settings->activeKeyId(), $settings->activeKeySecret()),
+            // PhonePe (2026-10-20): test mode = PhonePe's sandbox (UAT), live = production.
+            'phonepe' => new PhonePeGatewayDriver($settings->activeKeyId(), $settings->activeKeySecret(), (string) $settings->activeClientVersion(), $settings->isLiveMode()),
         };
     }
 

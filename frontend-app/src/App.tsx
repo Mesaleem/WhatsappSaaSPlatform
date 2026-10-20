@@ -25,6 +25,7 @@ const SendAlertPage = lazy(() => import('./pages/alerts/SendAlertPage'));
 const AnalyticsPage = lazy(() => import('./pages/analytics/AnalyticsPage'));
 const MessageLogsPage = lazy(() => import('./pages/analytics/MessageLogsPage'));
 const BillingPage = lazy(() => import('./pages/billing/BillingPage'));
+const PhonePeReturnPage = lazy(() => import('./pages/billing/PhonePeReturnPage'));
 const AddOnsPage = lazy(() => import('./pages/billing/AddOnsPage'));
 const GatewaySettingsPage = lazy(() => import('./pages/admin/GatewaySettingsPage'));
 const QuotaRequestsPage = lazy(() => import('./pages/admin/QuotaRequestsPage'));
@@ -288,6 +289,15 @@ export default function App() {
               element={
                 <ProtectedRoute permission="manage-subscriptions" module="billing">
                   <BillingPage />
+                </ProtectedRoute>
+              }
+            />
+            {/* PhonePe sends the browser back here after its payment page (2026-10-20). */}
+            <Route
+              path="/billing/phonepe-return"
+              element={
+                <ProtectedRoute permission="manage-subscriptions" module="billing">
+                  <PhonePeReturnPage />
                 </ProtectedRoute>
               }
             />

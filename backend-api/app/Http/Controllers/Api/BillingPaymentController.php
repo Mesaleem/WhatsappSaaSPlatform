@@ -129,6 +129,8 @@ class BillingPaymentController extends Controller
             'gateway' => $data['gateway'],
             'order_id' => $result['order_id'],
             'client_secret' => $result['client_secret'] ?? null,
+            // PhonePe (2026-10-20): its hosted payment page; the browser goes there.
+            'redirect_url' => $result['redirect_url'] ?? null,
             'key_id' => $settings?->activeKeyId(),
             'amount' => $amount,
             'currency' => 'INR',

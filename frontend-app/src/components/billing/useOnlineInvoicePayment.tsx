@@ -48,7 +48,7 @@ export function useOnlineInvoicePayment(options: { onPaid: () => void; onError: 
     options.onPaid();
   };
 
-  const payOnline = async (invoice: PayableInvoice, gateway: 'razorpay' | 'stripe') => {
+  const payOnline = async (invoice: PayableInvoice, gateway: OnlineGateway) => {
     setPayingId(invoice.id);
     try {
       const order = invoice.plan_key.startsWith('module_addon:')
@@ -56,6 +56,16 @@ export function useOnlineInvoicePayment(options: { onPaid: () => void; onError: 
         : invoice.plan_key === 'whatsapp_addon'
           ? await whatsappService.payAddonInvoice(invoice.id, gateway, invoice.account_id)
           : await billingService.payPlanInvoice(invoice.id, gateway, invoice.account_id);
+
+      if (gateway === 'phonepe') {
+        // PhonePe (2026-10-20): its own payment page; it sends the browser back to /billing/phonepe-return.
+        if (!order.redirect_url) {
+          options.onError('PhonePe did not return a payment page. Please try again.');
+          return;
+        }
+        window.location.assign(order.redirect_url);
+        return;
+      }
 
       if (gateway === 'razorpay') {
         const loaded = await loadRazorpayScript();
@@ -121,9 +131,12 @@ export function useOnlineInvoicePayment(options: { onPaid: () => void; onError: 
   return { payOnline, payingId, stripeCard };
 }
 
-/** The gateway to offer: Razorpay first when both are set up, else whichever is ready; null when neither. */
-export function pickOnlineGateway(gateways: string[]): 'razorpay' | 'stripe' | null {
+export type OnlineGateway = 'razorpay' | 'stripe' | 'phonepe';
+
+/** The gateway to offer: Razorpay first, then Stripe, then PhonePe (2026-10-20) — whichever is ready; null when none. */
+export function pickOnlineGateway(gateways: string[]): OnlineGateway | null {
   if (gateways.includes('razorpay')) return 'razorpay';
   if (gateways.includes('stripe')) return 'stripe';
+  if (gateways.includes('phonepe')) return 'phonepe';
   return null;
 }

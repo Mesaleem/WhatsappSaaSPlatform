@@ -70,6 +70,11 @@ class PaymentGatewaySetting extends Model
         'live_key_id',
         'live_key_secret',
         'live_webhook_secret',
+        // PhonePe (2026-10-20): its Client Version and the webhook username, per mode.
+        'test_client_version',
+        'test_webhook_username',
+        'live_client_version',
+        'live_webhook_username',
     ];
 
     protected $hidden = [
@@ -113,8 +118,23 @@ class PaymentGatewaySetting extends Model
         return $this->isLiveMode() ? $this->live_webhook_secret : $this->test_webhook_secret;
     }
 
+    public function activeClientVersion(): ?string
+    {
+        return $this->isLiveMode() ? $this->live_client_version : $this->test_client_version;
+    }
+
+    public function activeWebhookUsername(): ?string
+    {
+        return $this->isLiveMode() ? $this->live_webhook_username : $this->test_webhook_username;
+    }
+
     public function isFullyConfigured(): bool
     {
+        // PhonePe also needs its Client Version to sign in (2026-10-20).
+        if ($this->gateway === 'phonepe' && ! $this->activeClientVersion()) {
+            return false;
+        }
+
         return (bool) ($this->activeKeyId() && $this->activeKeySecret());
     }
 }
