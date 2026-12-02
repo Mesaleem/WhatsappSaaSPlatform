@@ -84,7 +84,7 @@ export default function ServerBindingFields({
         </div>
         <div>
           <label htmlFor={`${idPrefix}-ips`} className="text-sm font-medium text-slate-700">
-            {value.policy === 'SINGLE_IP' ? 'Server IP (optional)' : 'Allowed IPs / ranges'}
+            {value.policy === 'SINGLE_IP' ? 'Server IP (optional)' : <>Allowed IPs / ranges <span className="text-red-500">*</span></>}
           </label>
           <input
             id={`${idPrefix}-ips`}
@@ -107,7 +107,9 @@ export default function ServerBindingFields({
             aria-invalid={Boolean(errors.acknowledge_server_binding)}
             className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700"
           />
-          <span>I understand and agree that this key may only be used from my authorized server.</span>
+          <span>
+            I understand and agree that this key may only be used from my authorized server. <span className="text-red-500">*</span>
+          </span>
         </label>
         {errors.acknowledge_server_binding && <p role="alert" className="mt-1 text-xs text-red-600">{errors.acknowledge_server_binding}</p>}
       </div>

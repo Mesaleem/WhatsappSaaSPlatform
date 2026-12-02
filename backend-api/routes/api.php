@@ -112,6 +112,12 @@ Route::prefix('public')->group(function () {
     Route::post('/support-tickets/reply', [\App\Http\Controllers\Api\SupportTicketController::class, 'publicReply'])->middleware('throttle:10,10');
     // Website visitor analytics — the public site's page-view / time-on-page tracker (write-only, always 204).
     Route::post('/site-events', [\App\Http\Controllers\Api\SiteAnalyticsController::class, 'track'])->middleware('throttle:120,1');
+    // Education (2026-12-02) — an institute's public admission enquiry form (no login).
+    Route::get('/enquiry/{token}', [\App\Http\Controllers\Api\EducationPublicEnquiryController::class, 'show'])->middleware('throttle:60,1');
+    Route::post('/enquiry/{token}', [\App\Http\Controllers\Api\EducationPublicEnquiryController::class, 'store'])->middleware('throttle:5,10');
+    // Education (2026-12-02) — a parent opens one fee's page / a PDF receipt from its unguessable link (no login).
+    Route::get('/fees/{token}', [\App\Http\Controllers\Api\EducationPublicFeeController::class, 'show'])->middleware('throttle:60,1');
+    Route::get('/fees/{token}/receipts/{paymentId}', [\App\Http\Controllers\Api\EducationPublicFeeController::class, 'receipt'])->whereNumber('paymentId')->middleware('throttle:60,1');
     // CRM Sales Phases 3–4 — a customer opens / pays a document from its unguessable link (no login).
     Route::get('/crm-documents/{token}', [\App\Http\Controllers\Api\CrmPublicDocumentController::class, 'show'])->middleware('throttle:60,1');
     Route::get('/crm-documents/{token}/pdf', [\App\Http\Controllers\Api\CrmPublicDocumentController::class, 'pdf'])->middleware('throttle:60,1');
@@ -839,6 +845,8 @@ Route::middleware('auth:sanctum')->group(function () {
                 // 2026-10-19 — import students (and parents, batches) from a CSV file.
                 Route::get('/import-template', [\App\Http\Controllers\Api\Industry\EducationStudentImportController::class, 'template']);
                 Route::post('/import', [\App\Http\Controllers\Api\Industry\EducationStudentImportController::class, 'import'])->middleware('throttle:10,1');
+                // 2026-12-02 — CSV / Excel of the list with its filters.
+                Route::get('/export', [EducationStudentController::class, 'export'])->middleware('throttle:20,1');
                 Route::get('/', [EducationStudentController::class, 'index']);
                 Route::post('/', [EducationStudentController::class, 'store']);
                 Route::get('/{id}', [EducationStudentController::class, 'show'])->whereNumber('id');
@@ -847,16 +855,38 @@ Route::middleware('auth:sanctum')->group(function () {
                 Route::delete('/{id}/guardians/{linkId}', [EducationStudentController::class, 'removeGuardian'])->whereNumber(['id', 'linkId']);
                 Route::put('/{id}/groups', [EducationStudentController::class, 'syncGroups'])->whereNumber('id');
             });
+            // 2026-12-02 — admission enquiries (CRM leads marked education_enquiry) and Admit (enquiry → student).
+            Route::middleware('industry.guard:education,students')->prefix('enquiries')->group(function () {
+                Route::get('/', [\App\Http\Controllers\Api\Industry\EducationEnquiryController::class, 'index']);
+                Route::get('/export', [\App\Http\Controllers\Api\Industry\EducationEnquiryController::class, 'export'])->middleware('throttle:20,1');
+                Route::post('/', [\App\Http\Controllers\Api\Industry\EducationEnquiryController::class, 'store'])->middleware('throttle:30,1');
+                Route::post('/{id}/admit', [\App\Http\Controllers\Api\Industry\EducationEnquiryController::class, 'admit'])->whereNumber('id');
+                Route::post('/{id}/status', [\App\Http\Controllers\Api\Industry\EducationEnquiryController::class, 'status'])->whereNumber('id');
+            });
+            // 2026-12-02 — institute type (Batch / Class / Course wording) and UPI details for the parents' fee page.
+            Route::middleware('industry.guard:education,students')->prefix('settings')->group(function () {
+                Route::get('/', [\App\Http\Controllers\Api\Industry\EducationSettingsController::class, 'show']);
+                Route::put('/', [\App\Http\Controllers\Api\Industry\EducationSettingsController::class, 'update']);
+            });
             Route::middleware('industry.guard:education,batches')->prefix('groups')->group(function () {
                 Route::get('/', [EducationGroupController::class, 'index']);
                 Route::post('/', [EducationGroupController::class, 'store']);
                 Route::get('/{id}', [EducationGroupController::class, 'show'])->whereNumber('id');
                 Route::patch('/{id}', [EducationGroupController::class, 'update'])->whereNumber('id');
+                // 2026-12-02 — year-end promotion and the weekly timetable.
+                Route::post('/{id}/promote', [EducationGroupController::class, 'promote'])->whereNumber('id');
+                Route::get('/{id}/timetable', [\App\Http\Controllers\Api\Industry\EducationTimetableController::class, 'show'])->whereNumber('id');
+                Route::put('/{id}/timetable', [\App\Http\Controllers\Api\Industry\EducationTimetableController::class, 'save'])->whereNumber('id');
+            });
+            // Sending the timetable is a WhatsApp message to the class: the announcements module decides.
+            Route::middleware('industry.guard:education,announcements')->group(function () {
+                Route::post('/groups/{id}/timetable/send', [\App\Http\Controllers\Api\Industry\EducationTimetableController::class, 'send'])->whereNumber('id')->middleware('throttle:10,1');
             });
             // Phase 11 Task 3 — attendance is its own registry module (same permissions: view-education / manage-education).
             Route::middleware('industry.guard:education,attendance')->group(function () {
                 Route::get('/groups/{id}/attendance', [EducationAttendanceController::class, 'sheet'])->whereNumber('id');
                 Route::put('/groups/{id}/attendance', [EducationAttendanceController::class, 'save'])->whereNumber('id');
+                Route::get('/groups/{id}/attendance/export', [EducationAttendanceController::class, 'export'])->whereNumber('id')->middleware('throttle:20,1');
                 Route::get('/students/{id}/attendance', [EducationAttendanceController::class, 'studentHistory'])->whereNumber('id');
             });
 
@@ -875,6 +905,9 @@ Route::middleware('auth:sanctum')->group(function () {
                 Route::post('/students/{id}/fees/{feeId}/reinstate', [EducationFeeController::class, 'reinstate'])->whereNumber(['id', 'feeId']);
                 Route::get('/students/{id}/fee-payments', [EducationFeeController::class, 'studentPayments'])->whereNumber('id');
                 Route::get('/fee-payments', [EducationFeeController::class, 'payments']);
+                // 2026-12-02 — CSV / Excel: every active charge with its balance, and the payments list.
+                Route::get('/fee-dues/export', [EducationFeeController::class, 'exportDues'])->middleware('throttle:20,1');
+                Route::get('/fee-payments/export', [EducationFeeController::class, 'exportPayments'])->middleware('throttle:20,1');
             });
 
             // 2026-10-19 — tests & results, and WhatsApp alerts to parents (own registry modules).
@@ -885,6 +918,7 @@ Route::middleware('auth:sanctum')->group(function () {
                 Route::delete('/{id}', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'destroy'])->whereNumber('id');
                 Route::get('/{id}/results', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'results'])->whereNumber('id');
                 Route::put('/{id}/results', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'saveResults'])->whereNumber('id');
+                Route::get('/{id}/results/export', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'exportResults'])->whereNumber('id')->middleware('throttle:20,1');
                 Route::post('/{id}/send', [\App\Http\Controllers\Api\Industry\EducationExamController::class, 'send'])->whereNumber('id')->middleware('throttle:10,1');
             });
             Route::middleware('industry.guard:education,announcements')->prefix('announcements')->group(function () {
@@ -943,6 +977,9 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/account', [AdCampaignController::class, 'account']);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/locations', [AdCampaignController::class, 'locations']);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/reach-estimate', [AdCampaignController::class, 'reachEstimate']);
+            // 2026-12-02: detailed targeting search (interests, job titles, employers) and the ad account's pixels (reads).
+            Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/targeting-search', [AdCampaignController::class, 'targetingSearch']);
+            Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/pixels', [AdCampaignController::class, 'pixels']);
             // QA fixes (2026-10-14): the Page's instant forms, for a lead-generation ad.
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/lead-forms', [AdCampaignController::class, 'leadForms']);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/launch', [AdCampaignController::class, 'launch']);
@@ -992,6 +1029,8 @@ Route::middleware('auth:sanctum')->group(function () {
         // data.
         Route::middleware(['permission:manage-social-leads', 'module.guard:lead_crm', 'target.account:lead_crm'])->prefix('social/leads')->group(function () {
             Route::get('/', [LeadController::class, 'index']);
+            // 2026-12-02 (owner request): CSV / Excel of the list. Before /{id}, which has no whereNumber.
+            Route::get('/export', [LeadController::class, 'export']);
             Route::get('/{id}', [LeadController::class, 'show']);
         });
 
@@ -1054,7 +1093,10 @@ Route::middleware('auth:sanctum')->group(function () {
                     Route::get('/', [CrmLeadController::class, 'index']);
                     Route::post('/', [CrmLeadController::class, 'store']);
                     // QA fixes (2026-10-14): leads from a CSV / Excel file.
-                    Route::post('/import', \App\Http\Controllers\Api\CrmLeadImportController::class);
+                    // 2026-12-02 (owner request): + the sample file, the CSV / Excel export, and throttle:10,1 on import.
+                    Route::post('/import', \App\Http\Controllers\Api\CrmLeadImportController::class)->middleware('throttle:10,1');
+                    Route::get('/import-template', [\App\Http\Controllers\Api\CrmLeadImportController::class, 'template']);
+                    Route::get('/export', [CrmLeadController::class, 'export']);
                     Route::get('/{id}', [CrmLeadController::class, 'show'])->whereNumber('id');
                     Route::match(['put', 'patch'], '/{id}', [CrmLeadController::class, 'update'])->whereNumber('id');
                     // Phase 10 Task 5 — manual conversion value for a converted, ad-attributed lead. CRM gates
@@ -1144,6 +1186,7 @@ Route::middleware('auth:sanctum')->group(function () {
                  */
                 Route::prefix('companies')->group(function () {
                     Route::get('/', [\App\Http\Controllers\Api\CrmCompanyController::class, 'index']);
+                    Route::get('/export', [\App\Http\Controllers\Api\CrmCompanyController::class, 'export']); // 2026-12-02
                     Route::post('/', [\App\Http\Controllers\Api\CrmCompanyController::class, 'store']);
                     Route::get('/{id}', [\App\Http\Controllers\Api\CrmCompanyController::class, 'show'])->whereNumber('id');
                     Route::match(['put', 'patch'], '/{id}', [\App\Http\Controllers\Api\CrmCompanyController::class, 'update'])->whereNumber('id');
@@ -1159,6 +1202,7 @@ Route::middleware('auth:sanctum')->group(function () {
                 Route::prefix('deals')->group(function () {
                     Route::get('/', [\App\Http\Controllers\Api\CrmDealController::class, 'index']);
                     Route::get('/board', [\App\Http\Controllers\Api\CrmDealController::class, 'board']);
+                    Route::get('/export', [\App\Http\Controllers\Api\CrmDealController::class, 'export']); // 2026-12-02
                     Route::post('/', [\App\Http\Controllers\Api\CrmDealController::class, 'store']);
                     Route::get('/{id}', [\App\Http\Controllers\Api\CrmDealController::class, 'show'])->whereNumber('id');
                     Route::match(['put', 'patch'], '/{id}', [\App\Http\Controllers\Api\CrmDealController::class, 'update'])->whereNumber('id');
@@ -1173,6 +1217,7 @@ Route::middleware('auth:sanctum')->group(function () {
                  */
                 Route::middleware('permission:manage-crm-documents')->group(function () {
                     Route::get('products', [\App\Http\Controllers\Api\CrmProductController::class, 'index']);
+                    Route::get('products/export', [\App\Http\Controllers\Api\CrmProductController::class, 'export']); // 2026-12-02
                     Route::post('products', [\App\Http\Controllers\Api\CrmProductController::class, 'store']);
                     Route::match(['put', 'patch'], 'products/{id}', [\App\Http\Controllers\Api\CrmProductController::class, 'update'])->whereNumber('id');
                     Route::delete('products/{id}', [\App\Http\Controllers\Api\CrmProductController::class, 'destroy'])->whereNumber('id');
@@ -1204,6 +1249,7 @@ Route::middleware('auth:sanctum')->group(function () {
                 });
                 Route::middleware('permission:manage-crm-payments')->group(function () {
                     Route::get('payments', [\App\Http\Controllers\Api\CrmPaymentController::class, 'index']);
+                    Route::get('payments/export', [\App\Http\Controllers\Api\CrmPaymentController::class, 'export']); // 2026-12-02
                     Route::post('payments', [\App\Http\Controllers\Api\CrmPaymentController::class, 'store']);
                     Route::get('payments/{id}', [\App\Http\Controllers\Api\CrmPaymentController::class, 'show'])->whereNumber('id');
                     Route::post('payments/{id}/allocate', [\App\Http\Controllers\Api\CrmPaymentController::class, 'allocate'])->whereNumber('id');
@@ -1265,6 +1311,10 @@ Route::middleware('auth:sanctum')->group(function () {
                 Route::prefix('contacts')->group(function () {
                     Route::get('/', [CrmContactController::class, 'index']);
                     Route::post('/', [CrmContactController::class, 'store']);
+                    // 2026-12-02 (owner request): CSV / Excel export, and import with a sample file.
+                    Route::get('/export', [CrmContactController::class, 'export']);
+                    Route::get('/import-template', [\App\Http\Controllers\Api\CrmContactImportController::class, 'template']);
+                    Route::post('/import', [\App\Http\Controllers\Api\CrmContactImportController::class, 'import'])->middleware('throttle:10,1');
                     Route::get('/{id}', [CrmContactController::class, 'show'])->whereNumber('id');
                     Route::match(['put', 'patch'], '/{id}', [CrmContactController::class, 'update'])->whereNumber('id');
                     // Phase 6 Hardening (Issue 10). Refused with 409
@@ -1378,12 +1428,14 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::patch('/users/{id}/toggle', [TeamController::class, 'toggle']);
             Route::delete('/users/{id}', [TeamController::class, 'destroy']);
             Route::get('/roles', [TeamController::class, 'roles']);
-            // Client Admin Granular Permission Matrix (/team/permissions
-            // on the frontend) — same manage-team gate as the rest of
-            // this group, since granting a teammate finer WhatsApp/Social
-            // Ads access is itself a team-management action.
-            Route::get('/users/{id}/permissions', [TeamController::class, 'permissions']);
-            Route::patch('/users/{id}/permissions', [TeamController::class, 'updatePermissions']);
+            // 2026-12-02 (owner request) - the client's own roles with a View / Create / Edit / Delete matrix.
+            // Access is by role only: the per-person permission routes (/users/{id}/permissions) are gone.
+            Route::get('/access-roles', [\App\Http\Controllers\Api\ClientRoleController::class, 'index']);
+            Route::post('/access-roles', [\App\Http\Controllers\Api\ClientRoleController::class, 'store'])->middleware('throttle:30,1');
+            Route::put('/access-roles/built-in/{name}', [\App\Http\Controllers\Api\ClientRoleController::class, 'updateBuiltIn'])->where('name', '[a-z_]+')->middleware('throttle:30,1');
+            Route::delete('/access-roles/built-in/{name}', [\App\Http\Controllers\Api\ClientRoleController::class, 'resetBuiltIn'])->where('name', '[a-z_]+');
+            Route::put('/access-roles/{id}', [\App\Http\Controllers\Api\ClientRoleController::class, 'update'])->whereNumber('id')->middleware('throttle:30,1');
+            Route::delete('/access-roles/{id}', [\App\Http\Controllers\Api\ClientRoleController::class, 'destroy'])->whereNumber('id');
         });
 
         // Module 6: Payment alert dispatch. send-messages is held by
@@ -1516,6 +1568,10 @@ Route::middleware('auth:sanctum')->group(function () {
             // segment groups only; a Native WhatsApp Group's membership is read-only here, changed
             // only from WhatsApp itself (see ContactGroupController::removeContact()'s docblock).
             Route::get('/{id}/contacts', [ContactGroupController::class, 'listContacts'])->whereNumber('id');
+            // 2026-12-02 - members from / to an Excel or CSV file, and the sample file.
+            Route::get('/contacts/import-template', [ContactGroupController::class, 'contactsImportTemplate']);
+            Route::post('/{id}/contacts/import', [ContactGroupController::class, 'importContactsFile'])->whereNumber('id')->middleware('throttle:10,1');
+            Route::get('/{id}/contacts/export', [ContactGroupController::class, 'exportContacts'])->whereNumber('id')->middleware('throttle:10,1');
             Route::delete('/{id}/contacts/{memberId}', [ContactGroupController::class, 'removeContact'])->whereNumber(['id', 'memberId']);
             Route::delete('/{id}', [ContactGroupController::class, 'destroy']);
             // [New, disclosed]: previously there was NO session-authenticated
@@ -1579,6 +1635,8 @@ Route::middleware('auth:sanctum')->group(function () {
             // AppLayout.tsx) exactly.
             Route::middleware('module.guard:message_logs')->group(function () {
                 Route::get('/message-logs', [MessageDispatchLogController::class, 'index']);
+                // 2026-12-02 - CSV / Excel of the list, same filters and scope.
+                Route::get('/message-logs/export', [MessageDispatchLogController::class, 'export'])->middleware('throttle:10,1');
                 // "View" action: the complete record for one row, same scoping as the list.
                 Route::get('/message-logs/{id}', [MessageDispatchLogController::class, 'show'])->whereNumber('id');
                 // "Resend" action (owner request 2026-10-05) -- a real outbound send (costs
@@ -1636,8 +1694,13 @@ Route::middleware('auth:sanctum')->group(function () {
     // behind tenant.isolation/subscription.guard — these operate across
     // every tenant and only Super Admin holds manage-accounts (seeded in
     // Module 2), so permission:manage-accounts alone is the correct gate.
-    Route::middleware('permission:manage-accounts')->prefix('admin')->group(function () {
+    // 2026-12-02 red-team fixes: throttle:admin-api (the admin API had no rate limit) and
+    // {id} limited to 1-18 digits for the whole group (a non-numeric or 20-digit id used to
+    // reach the int-typed controller argument and fail with a 500 instead of a 404).
+    Route::middleware(['permission:manage-accounts', 'throttle:admin-api'])->prefix('admin')->where(['id' => '[0-9]{1,18}'])->group(function () {
         Route::get('/accounts', [AccountController::class, 'index']);
+        // 2026-12-02 - the Clients list as CSV / Excel (same filters, an Agent only its own clients).
+        Route::get('/accounts/export', [AccountController::class, 'export'])->middleware('throttle:10,1');
         Route::post('/accounts', [AccountController::class, 'store']);
         // Plans for the Create Client form (registered before '/accounts/{id}').
         Route::get('/accounts/plan-options', [AccountController::class, 'planOptions']);
@@ -1661,8 +1724,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/accounts/{id}', [AccountController::class, 'show']);
         Route::put('/accounts/{id}', [AccountController::class, 'update']);
         Route::put('/accounts/{id}/subscription', [AccountController::class, 'updateSubscription']);
+        // 2026-12-02 (owner request): put an existing client on a plan from Edit Client (invoice + recorded payment).
+        Route::post('/accounts/{id}/change-plan', [AccountController::class, 'changePlan']);
         // Support's free server-IP reset for a shared-hosting client (Super Admin only, audited).
-        Route::middleware('role:super_admin')->post('/accounts/{id}/reset-ip-edit-count', [\App\Http\Controllers\Api\Admin\ServerIpAdminController::class, 'resetEditCount'])->whereNumber('id');
+        Route::middleware('role:super_admin')->post('/accounts/{id}/reset-ip-edit-count', [\App\Http\Controllers\Api\Admin\ServerIpAdminController::class, 'resetEditCount']);
         // 3-Tier Hierarchy & Agent-Client Scope Engine (Phase 4) —
         // Agent Quota Pool & Allocation. Same permission:manage-accounts
         // gate as every other route in this group; the actual
@@ -1725,10 +1790,10 @@ Route::middleware('auth:sanctum')->group(function () {
         // Phase 8 Task 1 — Credit System Foundation. Reads: Super Admin
         // (any account) or an Agent (its own sub-clients). Writes: Super
         // Admin only, idempotency key required — see AdminCreditController.
-        Route::get('/accounts/{id}/credits', [AdminCreditController::class, 'show'])->whereNumber('id');
-        Route::post('/accounts/{id}/credits/grant', [AdminCreditController::class, 'grant'])->whereNumber('id');
-        Route::post('/accounts/{id}/credits/adjust', [AdminCreditController::class, 'adjust'])->whereNumber('id');
-        Route::post('/accounts/{id}/credits/refund', [AdminCreditController::class, 'refund'])->whereNumber('id');
+        Route::get('/accounts/{id}/credits', [AdminCreditController::class, 'show']);
+        Route::post('/accounts/{id}/credits/grant', [AdminCreditController::class, 'grant']);
+        Route::post('/accounts/{id}/credits/adjust', [AdminCreditController::class, 'adjust']);
+        Route::post('/accounts/{id}/credits/refund', [AdminCreditController::class, 'refund']);
 
         // Absolute Super Admin Control — Password Override. Same
         // permission:manage-accounts gate as the rest of this group, PLUS

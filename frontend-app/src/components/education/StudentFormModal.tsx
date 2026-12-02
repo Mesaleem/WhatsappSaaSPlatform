@@ -117,7 +117,7 @@ export default function StudentFormModal({
           ) : (
             <>
               <label className="block text-xs font-medium text-slate-600">
-                Phone number *
+                Phone number <span className="text-red-500">*</span>
                 <input className={inputClass} value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={32} />
                 {field('phone_number')}
                 {field('contact_id')}
@@ -182,11 +182,11 @@ export default function StudentFormModal({
 
           {!student && (
             <fieldset className="rounded-lg border border-slate-200 p-3">
-              <legend className="px-1 text-xs font-medium text-slate-600">Parent / guardian<span className="text-red-500" aria-hidden="true"> *</span></legend>
+              <legend className="px-1 text-xs font-medium text-slate-600">Parent / guardian <span className="text-red-500">*</span></legend>
               <div className="grid grid-cols-3 gap-3">
                 <label className="col-span-3 block text-xs font-medium text-slate-600 sm:col-span-1">
-                  Phone<span className="text-red-500" aria-hidden="true"> *</span>
-                  <input className={inputClass} aria-label="Guardian phone" value={guardianPhone} onChange={(e) => setGuardianPhone(e.target.value)} maxLength={32} required />
+                  Phone <span className="text-red-500">*</span>
+                  <input className={inputClass} aria-label="Guardian phone" value={guardianPhone} onChange={(e) => setGuardianPhone(e.target.value)} maxLength={32} />
                   {field('guardians')}
                   {field('guardians.0.phone_number')}
                   {field('guardians.0.contact_id')}
@@ -196,7 +196,7 @@ export default function StudentFormModal({
                   <input className={inputClass} aria-label="Guardian name" value={guardianName} onChange={(e) => setGuardianName(e.target.value)} maxLength={255} />
                 </label>
                 <label className="col-span-3 block text-xs font-medium text-slate-600 sm:col-span-1">
-                  Relationship
+                  Relationship <span className="text-red-500">*</span>
                   <select className={inputClass} aria-label="Guardian relationship" value={relationship} onChange={(e) => setRelationship(e.target.value as GuardianRelationship)}>
                     {GUARDIAN_RELATIONSHIPS.map((r) => (
                       <option key={r} value={r}>

@@ -42,8 +42,8 @@ describe('Create a Meta ad account while connecting (Ads Phase C)', () => {
 
     // No ad account was offered, so the form is open straight away; one portfolio is preselected.
     expect(await screen.findByTestId('create-ad-account')).toBeTruthy();
-    await waitFor(() => expect(screen.getByLabelText('Business portfolio')).toHaveValue('9001'));
-    expect(screen.getByLabelText('Ad account name')).toHaveValue('Shana Trends Ads');
+    await waitFor(() => expect(screen.getByLabelText(/^Business portfolio/)).toHaveValue('9001'));
+    expect(screen.getByLabelText(/^Ad account name/)).toHaveValue('Shana Trends Ads');
     expect(social.listMetaBusinesses).toHaveBeenCalledWith('n-1');
 
     await user.click(screen.getByRole('button', { name: 'Create ad account' }));
@@ -63,7 +63,7 @@ describe('Create a Meta ad account while connecting (Ads Phase C)', () => {
     const user = userEvent.setup();
     render(<Harness onConfirm={vi.fn()} />);
 
-    await waitFor(() => expect(screen.getByLabelText('Business portfolio')).toHaveValue('9001'));
+    await waitFor(() => expect(screen.getByLabelText(/^Business portfolio/)).toHaveValue('9001'));
     await user.click(screen.getByRole('button', { name: 'Create ad account' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('limit reached');

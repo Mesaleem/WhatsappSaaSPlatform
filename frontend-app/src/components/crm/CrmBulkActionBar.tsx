@@ -152,7 +152,7 @@ export default function CrmBulkActionBar({
           onCancel={() => setPending(null)}
         >
           <p className="text-sm text-slate-600">
-            Assign {count} selected {count === 1 ? 'lead' : 'leads'} to:
+            Assign {count} selected {count === 1 ? 'lead' : 'leads'} to: <span className="text-red-500">*</span>
           </p>
           <select aria-label="Bulk assignee" className={inputClass} value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
             <option value="">Choose a team member…</option>
@@ -175,7 +175,7 @@ export default function CrmBulkActionBar({
           onCancel={() => setPending(null)}
         >
           <label className="block text-xs font-medium text-slate-600">
-            New status
+            New status <span className="text-red-500">*</span>
             <select aria-label="Bulk status" className={inputClass} value={status} onChange={(e) => setStatus(e.target.value as CrmLeadStatus)}>
               {CRM_LEAD_STATUSES.map((s) => (
                 <option key={s} value={s}>

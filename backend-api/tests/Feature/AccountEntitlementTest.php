@@ -80,16 +80,19 @@ class AccountEntitlementTest extends TestCase
          * Phase 7 Task 1.5: journey_automation became QR-supported (owner
          * decision), so the example moved once more, to 'ads' — still a
          * QR business-tier refusal. Behaviour under test unchanged.
+         *
+         * 2026-12-02: ads became QR-supported (lead-form ads need the Facebook Page, not the
+         * WhatsApp engine), so the example is now 'commerce' — the Baileys driver has no catalog.
          */
         $response = $this->actingAs($superAdmin)->postJson(
             "/api/admin/accounts/{$account->id}/entitlements",
-            ['capability' => 'ads']
+            ['capability' => 'commerce']
         );
 
         $response->assertStatus(422);
         $this->assertDatabaseMissing('account_entitlements', [
             'account_id' => $account->id,
-            'capability_id' => Capability::where('slug', 'ads')->value('id'),
+            'capability_id' => Capability::where('slug', 'commerce')->value('id'),
         ]);
     }
 
@@ -156,7 +159,9 @@ class AccountEntitlementTest extends TestCase
         $this->assertTrue(app(\App\Services\Access\ProviderCapabilityService::class)->supports('qr', 'whatsapp_groups'));
         // Phase 7 Task 1.5 — owner decision: Journey automation is supported on QR; ads is not.
         $this->assertTrue(app(\App\Services\Access\ProviderCapabilityService::class)->supports('qr', 'journey_automation'));
-        $this->assertFalse(app(\App\Services\Access\ProviderCapabilityService::class)->supports('qr', 'ads'));
+        // 2026-12-02 — owner decision: ads on QR too (the Ads + CRM plan); commerce is still not on QR.
+        $this->assertTrue(app(\App\Services\Access\ProviderCapabilityService::class)->supports('qr', 'ads'));
+        $this->assertFalse(app(\App\Services\Access\ProviderCapabilityService::class)->supports('qr', 'commerce'));
         $this->assertFalse(app(\App\Services\Access\ProviderCapabilityService::class)->supports('meta', 'whatsapp_groups'));
         $this->assertTrue(app(\App\Services\Access\ProviderCapabilityService::class)->supports('meta', 'journey_automation'));
     }

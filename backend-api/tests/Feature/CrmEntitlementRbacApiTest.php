@@ -183,7 +183,10 @@ class CrmEntitlementRbacApiTest extends TestCase
         // 91 since 2026-10-14: POST /crm/leads/{id}/ai-follow-up (same gate chain as the rest).
         // 94 since the 2026-10-14 QA fixes: GET/PUT /crm/lead-settings (full chain + view-all-crm)
         // and POST /crm/leads/import.
-        $this->assertCount(94, $routes, 'a CRM route was added or removed — re-check its gates');
+        // 103 since 2026-12-02 (import / export): GET leads/export, leads/import-template, contacts/export,
+        // contacts/import-template, companies/export, deals/export, products/export, payments/export and
+        // POST contacts/import — same group, so the same chain (CrmImportExportTest checks them too).
+        $this->assertCount(103, $routes, 'a CRM route was added or removed — re-check its gates');
 
         foreach ($routes as $route) {
             $mw = $route->gatherMiddleware();

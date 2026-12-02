@@ -8,9 +8,13 @@ use App\Models\Education\EducationAttendance;
 use App\Models\Education\EducationGroup;
 use App\Models\Education\EducationStudent;
 use App\Services\Education\EducationAttendanceService;
+use App\Support\TabularExport;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Phase 11 Task 3 — attendance under /api/industry/education.
@@ -99,6 +103,83 @@ class EducationAttendanceController extends Controller
             ])->values(),
             'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total(),
         ]);
+    }
+
+    /** The longest register one export covers. */
+    private const EXPORT_MAX_DAYS = 366;
+
+    /**
+     * 2026-12-02 — GET /groups/{id}/attendance/export?from=&to= (?format=xlsx): the class's attendance REGISTER
+     * — one row per student, one column per date on which attendance was taken (P / A / L, blank = not marked),
+     * then that student's Present / Absent / Late totals and attendance %. This is the layout of the paper
+     * register a school already keeps and hands to a parent or inspector; a long "one row per student per date"
+     * list would be 30× longer for a month and needs a pivot table before anyone can read it.
+     *
+     * Rows: the class's current members plus anyone with a mark in the range (a student who left mid-term keeps
+     * their history). Attendance % = (present + late) / marked days, as on the student's history screen.
+     */
+    public function export(Request $request, int $id): Response
+    {
+        $account = $this->requireTargetAccount($request);
+        $data = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'format' => ['nullable', Rule::in(['csv', 'xlsx'])],
+        ]);
+        if (Carbon::parse($data['from'])->diffInDays(Carbon::parse($data['to'])) + 1 > self::EXPORT_MAX_DAYS) {
+            throw ValidationException::withMessages(['to' => ['Export at most '.self::EXPORT_MAX_DAYS.' days at a time.']]);
+        }
+        $group = $this->group($account->id, $id);
+
+        // [student_id][Y-m-d] => status — at most (students × marked days) small rows for one class.
+        $marks = [];
+        $dates = [];
+        $records = EducationAttendance::query()->forAccount($account->id)->where('group_id', $group->id)
+            ->whereDate('attendance_date', '>=', $data['from'])->whereDate('attendance_date', '<=', $data['to'])
+            ->toBase()->select(['student_id', 'attendance_date', 'status'])->cursor();
+        foreach ($records as $r) {
+            $date = substr((string) $r->attendance_date, 0, 10);
+            $marks[(int) $r->student_id][$date] = $r->status;
+            $dates[$date] = true;
+        }
+        ksort($dates);
+        $dates = array_keys($dates);
+
+        $members = $group->students()->pluck('education_students.id')->all();
+        $students = EducationStudent::query()->forAccount($account->id)
+            ->whereIn('education_students.id', array_values(array_unique([...$members, ...array_keys($marks)])))
+            ->join('contacts', function ($join) {
+                $join->on('contacts.id', '=', 'education_students.contact_id')->on('contacts.account_id', '=', 'education_students.account_id');
+            })
+            ->select('education_students.*', 'contacts.name as contact_name')
+            ->orderBy('contacts.name')->orderBy('education_students.id')
+            ->get();
+
+        $code = ['present' => 'P', 'absent' => 'A', 'late' => 'L'];
+        $rows = $students->map(function (EducationStudent $s) use ($marks, $dates, $code) {
+            $own = $marks[$s->id] ?? [];
+            $count = array_count_values($own) + ['present' => 0, 'absent' => 0, 'late' => 0];
+            $marked = count($own);
+            $attended = 0;
+            foreach (EducationAttendance::ATTENDED as $status) {
+                $attended += $count[$status] ?? 0;
+            }
+
+            return [
+                $s->contact_name, $s->admission_number,
+                ...array_map(fn ($d) => isset($own[$d]) ? ($code[$own[$d]] ?? $own[$d]) : '', $dates),
+                $count['present'], $count['absent'], $count['late'],
+                $marked === 0 ? '' : round($attended / $marked * 100, 1),
+            ];
+        });
+
+        return TabularExport::download(
+            $request,
+            'attendance-'.$group->name.'-'.$data['from'].'-to-'.$data['to'],
+            ['Student', 'Admission no.', ...$dates, 'Present', 'Absent', 'Late', 'Attendance %'],
+            $rows,
+            'Attendance',
+        );
     }
 
     private function group(int $accountId, int $id): EducationGroup

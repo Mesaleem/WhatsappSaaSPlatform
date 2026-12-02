@@ -113,7 +113,7 @@ class PlanRestructureTest extends TestCase
         $client = $this->clientOn('starter');
 
         $this->actingAs($this->admin($client))->getJson('/api/billing/plans')->assertOk()
-            ->assertJsonMissing(['key' => 'growth'])->assertJsonFragment(['key' => 'meta_pro']);
+            ->assertJsonMissing(['key' => 'growth'])->assertJsonFragment(['key' => 'meta_ads_crm']);
         $this->actingAs($this->admin($client))->postJson('/api/billing/manual-checkout', ['plan_key' => 'business'])->assertStatus(422);
 
         // An order placed before the retirement is still fulfilled.

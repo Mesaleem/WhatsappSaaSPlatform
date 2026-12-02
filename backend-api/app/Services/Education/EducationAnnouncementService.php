@@ -52,7 +52,7 @@ class EducationAnnouncementService
                     continue;
                 }
                 $seen[$phone] = true;
-                $text = EducationAlertService::render($a->message, ['name' => (string) $contact->name, 'institute' => (string) $account->company_name]);
+                $text = $this->heading($a).EducationAlertService::render($a->message, ['name' => (string) $contact->name, 'institute' => (string) $account->company_name]);
                 $outcome = $this->alerts->deliver($account, 'announcement', "announcement:{$a->id}", $student->id, (int) $contact->id, $phone, $text, null, [], $media);
                 $sent += $outcome === 'sent' ? 1 : 0;
                 $failed += $outcome === 'failed' ? 1 : 0;
@@ -72,6 +72,20 @@ class EducationAnnouncementService
         return $a;
     }
 
+    /** Homework (2026-12-02) starts with its subject and due date, so parents see what and by when. */
+    private function heading(EducationAnnouncement $a): string
+    {
+        if ($a->kind !== 'homework') {
+            return '';
+        }
+        $lines = ['📚 Homework'.($a->subject ? ' — '.$a->subject : '')];
+        if ($a->due_date) {
+            $lines[] = 'Due: '.$a->due_date->format('D, j M');
+        }
+
+        return implode("\n", $lines)."\n\n";
+    }
+
     /** Post into a WhatsApp group (native group on QR = one message in the group chat). */
     private function postToGroup(Account $account, EducationAnnouncement $a): string
     {
@@ -82,7 +96,7 @@ class EducationAnnouncementService
 
         try {
             $result = GroupMessageDispatcher::dispatch($account->id, $group->id, $this->announcementTemplate($account)->id, [
-                'message' => EducationAlertService::render($a->message, ['name' => '', 'institute' => (string) $account->company_name]),
+                'message' => $this->heading($a).EducationAlertService::render($a->message, ['name' => '', 'institute' => (string) $account->company_name]),
             ], 'education', null, false, null, $a->media_url);
         } catch (Throwable $e) {
             report($e);

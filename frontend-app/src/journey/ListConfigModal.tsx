@@ -163,7 +163,7 @@ export default function ListConfigModal({
                   <div key={row.id ?? rowIndex} className="flex items-start gap-2 rounded-lg border p-2" style={{ borderColor: indigo.border }}>
                     <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
                       <label className="block text-xs font-medium text-slate-700">
-                        Title
+                        Title <span className="text-red-500">*</span>
                         <input
                           type="text"
                           className={`${inputClass} !mt-1`}

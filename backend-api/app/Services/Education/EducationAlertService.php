@@ -28,6 +28,11 @@ use Throwable;
  *                    N days after it while something is still owed; once per fee per stage.
  *   fee_paid       — when a payment is recorded: amount, fee and the balance left; once per payment.
  *   test_result    — when the school presses "Send results" on a test: marks out of max; once per student.
+ *   exam_reminder  — daily (education:exam-reminders): N days before a test, to the parents of its class
+ *                    / batch (2026-12-02); once per test per student.
+ *
+ * 2026-12-02: fee messages carry {pay_link} (the parents' fee page: balance, pay by UPI, receipts) and
+ * the fee-paid message {receipt_link} (the payment's PDF receipt) — see EducationFeeLinks.
  *
  * Every alert goes to the student's linked parents / guardians through the existing send path
  * (quota, logs, inbox, QR or Meta engine), with source `education`. A message can be plain text with
@@ -53,17 +58,24 @@ class EducationAlertService
             'on_due_date' => true,
             'overdue_after_days' => 3,
             'template_id' => null,
-            'message' => 'Dear {guardian_name}, {fee_name} of ₹{amount} for {student_name} is due on {due_date}. Please pay at the earliest. — {institute}',
+            'message' => 'Dear {guardian_name}, {fee_name} of ₹{amount} for {student_name} is due on {due_date}. Pay or see details: {pay_link} — {institute}',
         ],
         'fee_paid' => [
             'enabled' => false,
             'template_id' => null,
-            'message' => 'Dear {guardian_name}, we have received ₹{amount} towards {fee_name} for {student_name} on {date}. Balance: ₹{balance}. Thank you! — {institute}',
+            'message' => 'Dear {guardian_name}, we have received ₹{amount} towards {fee_name} for {student_name} on {date}. Balance: ₹{balance}. Receipt: {receipt_link} Thank you! — {institute}',
         ],
         'test_result' => [
             'enabled' => true,
             'template_id' => null,
             'message' => 'Dear {guardian_name}, {student_name} scored {marks}/{max_marks} in {exam_name} ({date}). {remarks} — {institute}',
+        ],
+        // 2026-12-02 — "test coming up", N days before the test date (0 = on the day).
+        'exam_reminder' => [
+            'enabled' => false,
+            'days_before' => 1,
+            'template_id' => null,
+            'message' => 'Dear {guardian_name}, {student_name} has a test: {exam_name} {subject} on {date} (max marks {max_marks}). — {institute}',
         ],
         // Automatic attendance (+ test) report to parents: weekly on Monday, monthly on the 1st,
         // quarterly on 1 Jan / Apr / Jul / Oct — each for the period that just ended.
@@ -80,13 +92,14 @@ class EducationAlertService
     /** Placeholders each alert can use, for the editor's help text. */
     public const PLACEHOLDERS = [
         'absent' => ['guardian_name', 'student_name', 'status', 'batch', 'date', 'institute'],
-        'fee_reminder' => ['guardian_name', 'student_name', 'fee_name', 'amount', 'due_date', 'institute'],
-        'fee_paid' => ['guardian_name', 'student_name', 'fee_name', 'amount', 'balance', 'date', 'institute'],
+        'fee_reminder' => ['guardian_name', 'student_name', 'fee_name', 'amount', 'due_date', 'pay_link', 'institute'],
+        'fee_paid' => ['guardian_name', 'student_name', 'fee_name', 'amount', 'balance', 'date', 'receipt_link', 'pay_link', 'institute'],
+        'exam_reminder' => ['guardian_name', 'student_name', 'exam_name', 'subject', 'date', 'max_marks', 'batch', 'institute'],
         'test_result' => ['guardian_name', 'student_name', 'exam_name', 'subject', 'marks', 'max_marks', 'percentage', 'remarks', 'date', 'batch', 'institute'],
         'attendance_report' => ['guardian_name', 'student_name', 'period', 'present', 'absent', 'late', 'total', 'percentage', 'tests', 'institute'],
     ];
 
-    public function __construct(private readonly EducationFeeService $fees)
+    public function __construct(private readonly EducationFeeService $fees, private readonly EducationFeeLinks $links)
     {
     }
 
@@ -174,6 +187,8 @@ class EducationAlertService
             'amount' => $this->money($payment->amount),
             'balance' => $this->money($row['outstanding'] ?? 0),
             'date' => Carbon::parse($payment->payment_date ?? now())->format('d M Y'),
+            'receipt_link' => $this->links->receiptUrl($assignment, $payment),
+            'pay_link' => $this->links->payUrl($assignment),
         ]);
     }
 
@@ -214,6 +229,7 @@ class EducationAlertService
                 'fee_name' => (string) ($row['charge_name'] ?? 'Fee'),
                 'amount' => $this->money($row['outstanding']),
                 'due_date' => $assignment->due_date->format('d M Y'),
+                'pay_link' => $this->links->payUrl($assignment),
             ]));
         }
 
@@ -247,6 +263,34 @@ class EducationAlertService
             ]));
         }
         $exam->forceFill(['results_sent_at' => now()])->save();
+
+        return $count;
+    }
+
+    /** Daily (education:exam-reminders): parents of each student in a test's class / batch, N days before it. */
+    public function sendExamReminders(Account $account, ?Carbon $today = null): array
+    {
+        $cfg = $this->settings($account)['exam_reminder'];
+        $count = ['sent' => 0, 'failed' => 0, 'skipped' => 0];
+        if (! $cfg['enabled']) {
+            return $count;
+        }
+        $date = ($today ?? Carbon::today())->copy()->startOfDay()->addDays(max(0, (int) $cfg['days_before']))->toDateString();
+        $exams = EducationExam::query()->forAccount($account->id)->whereDate('exam_date', $date)->whereNull('results_sent_at')
+            ->with(['group.students' => fn ($q) => $q->where('education_students.status', 'active')->with(['contact', 'guardians.contact'])])->get();
+
+        foreach ($exams as $exam) {
+            foreach ($exam->group?->students ?? [] as $student) {
+                $this->add($count, $this->notifyGuardians($account, $student, 'exam_reminder', "exam-reminder:{$exam->id}:{$student->id}", $cfg, [
+                    'student_name' => (string) $student->contact?->name,
+                    'exam_name' => $exam->name,
+                    'subject' => (string) $exam->subject,
+                    'date' => $exam->exam_date->format('d M Y'),
+                    'max_marks' => $this->number($exam->max_marks),
+                    'batch' => (string) $exam->group?->name,
+                ]));
+            }
+        }
 
         return $count;
     }

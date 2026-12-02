@@ -49,6 +49,7 @@ class EducationAlertController extends Controller
         $rules['fee_reminder.days_before'] = ['sometimes', 'integer', 'min:0', 'max:30'];
         $rules['fee_reminder.on_due_date'] = ['sometimes', 'boolean'];
         $rules['fee_reminder.overdue_after_days'] = ['sometimes', 'integer', 'min:0', 'max:60'];
+        $rules['exam_reminder.days_before'] = ['sometimes', 'integer', 'min:0', 'max:7'];
         foreach (['weekly', 'monthly', 'quarterly'] as $period) {
             $rules["attendance_report.{$period}"] = ['sometimes', 'boolean'];
         }

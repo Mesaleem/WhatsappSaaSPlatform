@@ -174,8 +174,9 @@ class AgentSellingEntitlementTest extends TestCase
          *
          * Phase 7 Task 1.5: journey_automation became QR-supported (owner
          * decision), so the example is now 'ads' — still a QR refusal.
+         * 2026-12-02: ads became QR-supported (the Ads + CRM plan), so the example is now 'commerce' (the Baileys driver has no catalog).
          */
-        $capability = Capability::where('slug', 'ads')->firstOrFail();
+        $capability = Capability::where('slug', 'commerce')->firstOrFail();
         AgentSellingEntitlement::create(['agent_account_id' => $agentAccount->id, 'capability_id' => $capability->id, 'sellable' => true]);
         $agentAccount->entitlements()->firstOrCreate(
             ['capability_id' => $capability->id],
@@ -188,7 +189,7 @@ class AgentSellingEntitlementTest extends TestCase
 
         $response = $this->actingAs($agentUser)->postJson(
             "/api/admin/accounts/{$subClient->id}/entitlements",
-            ['capability' => 'ads']
+            ['capability' => 'commerce']
         );
 
         $response->assertStatus(422);

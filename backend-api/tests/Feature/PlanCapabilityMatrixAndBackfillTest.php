@@ -289,8 +289,10 @@ class PlanCapabilityMatrixAndBackfillTest extends TestCase
             'qr => journey_automation must be true (Phase 7 Task 1.5), or the Growth cell is inert.'
         );
 
-        // Still a real refusal on QR: the tier rule for ads is untouched.
-        $this->assertFalse($providerCapabilities->supportsOrNull('qr', 'ads'));
+        // 2026-12-02 - owner decision: lead-form ads run on QR (the Ads + CRM plan).
+        $this->assertTrue($providerCapabilities->supportsOrNull('qr', 'ads'));
+        // Still a real refusal on QR: no catalog in the Baileys driver.
+        $this->assertFalse($providerCapabilities->supportsOrNull('qr', 'commerce'));
     }
 
     public function test_the_meta_provider_rows_are_untouched_by_the_crm_fix(): void

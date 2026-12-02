@@ -11,8 +11,10 @@ use App\Models\Education\EducationGroup;
 use App\Models\Education\EducationStudent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use App\Support\TabularExport;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Education tests and results (2026-10-19, owner request): a test of one class / batch, each
@@ -76,6 +78,37 @@ class EducationExamController extends Controller
         $exam = $this->exam($account->id, $id);
 
         return response()->json(['data' => $this->sheet($exam)]);
+    }
+
+    /**
+     * 2026-12-02 — GET /exams/{id}/results/export (?format=xlsx): this test's marks sheet — the same students and
+     * marks as the screen (the class's current members), sorted by name, with the percentage.
+     */
+    public function exportResults(Request $request, int $id): Response
+    {
+        $account = $this->requireTargetAccount($request);
+        $request->validate(['format' => ['nullable', \Illuminate\Validation\Rule::in(['csv', 'xlsx'])]]);
+        $exam = $this->exam($account->id, $id);
+        $max = (float) $exam->max_marks;
+
+        $rows = collect($this->sheet($exam)['students'])
+            ->sortBy(fn ($r) => mb_strtolower((string) $r['name']).'|'.str_pad((string) $r['student_id'], 10, '0', STR_PAD_LEFT))
+            ->map(fn ($r) => [
+                $r['name'], $r['admission_number'],
+                $r['absent'] ? '' : $r['marks'],
+                $max,
+                ! $r['absent'] && $r['marks'] !== null && $max > 0 ? round($r['marks'] / $max * 100, 1) : '',
+                $r['absent'],
+                $r['remarks'],
+            ])->values();
+
+        return TabularExport::download(
+            $request,
+            'results-'.$exam->name.'-'.$exam->exam_date?->toDateString(),
+            ['Student', 'Admission no.', 'Marks', 'Max marks', 'Percentage', 'Absent', 'Remarks'],
+            $rows,
+            'Results',
+        );
     }
 
     public function saveResults(Request $request, int $id): JsonResponse

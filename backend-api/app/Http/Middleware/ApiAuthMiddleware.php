@@ -82,7 +82,7 @@ class ApiAuthMiddleware
 
         $account = Account::with(['currentSubscription'])->find($apiKey->account_id);
 
-        if (! $account || ! $account->isAdministrativelyActive()) {
+        if (! $account || ! $account->isAdministrativelyActive() || $account->isSuspendedThroughAgent()) {
             return $this->unauthorized('The account associated with this API key is not active.');
         }
 

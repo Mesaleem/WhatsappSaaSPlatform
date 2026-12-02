@@ -63,20 +63,36 @@ function asArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
+/**
+ * Whether the field's label carries the red required mark for the CURRENT
+ * config — mirrors validateJourneyNodeConfig(): `required` is waived while
+ * the `requiredUnless` field has a value, and a conditional requirement
+ * enforced by the node's validate() is surfaced via `markRequiredWhen`.
+ */
+function showsRequiredMark(field: JourneyNodeField, config: Record<string, unknown>): boolean {
+  if (field.markRequiredWhen) return field.markRequiredWhen(config);
+  if (!field.required) return false;
+  if (field.requiredUnless === undefined) return true;
+  const other = config[field.requiredUnless];
+  return other === undefined || other === null || String(other).trim() === '';
+}
+
 function FieldShell({
   field,
   error,
   children,
+  config = {},
 }: {
   field: JourneyNodeField;
   error?: string;
   children: React.ReactNode;
+  config?: Record<string, unknown>;
 }) {
   return (
     <div data-testid={`node-field-${field.key}`}>
       <p className="text-xs font-medium text-slate-700">
         {field.label}
-        {field.required && <span className="ml-0.5 text-red-500">*</span>}
+        {showsRequiredMark(field, config) && <span className="ml-0.5 text-red-500">*</span>}
       </p>
       {children}
       {field.help && (
@@ -181,7 +197,7 @@ export default function JourneyNodeConfigForm({
     switch (field.type) {
       case 'textarea':
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <textarea
               className={inputClass}
               rows={4}
@@ -194,7 +210,7 @@ export default function JourneyNodeConfigForm({
 
       case 'code':
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             {/*
               Stored, never run. This is a textarea and nothing else —
               the value is not evaluated, injected into the DOM as HTML,
@@ -213,7 +229,7 @@ export default function JourneyNodeConfigForm({
 
       case 'number':
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <input
               type="number"
               className={inputClass}
@@ -232,7 +248,7 @@ export default function JourneyNodeConfigForm({
         const known = (knowledgeBases ?? []).some((kb) => String(kb.id) === selected);
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <select
               className={inputClass}
               data-testid={`kb-select-${field.key}`}
@@ -265,7 +281,7 @@ export default function JourneyNodeConfigForm({
         const known = (aiAgents ?? []).some((agent) => String(agent.id) === selected);
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <select
               className={inputClass}
               data-testid={`agent-select-${field.key}`}
@@ -304,7 +320,7 @@ export default function JourneyNodeConfigForm({
         const known = (apiConnections ?? []).some((c) => String(c.id) === selected);
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <select
               className={inputClass}
               data-testid={`apiconn-select-${field.key}`}
@@ -347,7 +363,7 @@ export default function JourneyNodeConfigForm({
       case 'metaFlow':
         // 2026-10-18 — a published WhatsApp Flow of this client (fills flowId + screenName), or a typed ID.
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <MetaFlowPickerField value={value} screenName={config.screenName} inputClass={inputClass} onChange={onChange} />
           </FieldShell>
         );
@@ -359,7 +375,7 @@ export default function JourneyNodeConfigForm({
         const known = (subJourneys ?? []).some((j) => String(j.id) === selected);
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <select
               className={inputClass}
               data-testid={`subjourney-select-${field.key}`}
@@ -385,7 +401,7 @@ export default function JourneyNodeConfigForm({
 
       case 'select':
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <select
               className={inputClass}
               value={typeof value === 'string' ? value : ''}
@@ -405,7 +421,7 @@ export default function JourneyNodeConfigForm({
         const listId = `vars-${nodeType}-${field.key}`;
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             {/*
               A datalist, not a <select>: a variable may legitimately
               come from a branch this editor hasn't walked, so the field
@@ -434,7 +450,7 @@ export default function JourneyNodeConfigForm({
         const update = (next: ReplyButton[]) => onChange({ [field.key]: next });
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <div className="mt-1 space-y-1.5">
               {buttons.map((button, index) => (
                 <RepeatableRow
@@ -472,7 +488,7 @@ export default function JourneyNodeConfigForm({
         const totalRows = sections.reduce((sum, s) => sum + (Array.isArray(s.rows) ? s.rows.length : 0), 0);
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <div className="mt-1 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2" style={{ borderColor: indigo.border }}>
               <span className="text-xs text-slate-600">
                 {sections.length === 0 ? 'No sections yet' : `${sections.length} section${sections.length === 1 ? '' : 's'}, ${totalRows} row${totalRows === 1 ? '' : 's'}`}
@@ -504,7 +520,7 @@ export default function JourneyNodeConfigForm({
         const rules = asArray<{ variable?: string; operator?: ConditionalOperator; value?: string }>(value);
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <div className="mt-1 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2" style={{ borderColor: indigo.border }}>
               <span className="text-xs text-slate-600">
                 {rules.length === 0 ? 'No conditions yet' : `${rules.length} condition${rules.length === 1 ? '' : 's'} configured`}
@@ -551,7 +567,7 @@ export default function JourneyNodeConfigForm({
 
         if (groups.length === 0) {
           return (
-            <FieldShell key={field.key} field={field} error={error}>
+            <FieldShell key={field.key} field={field} error={error} config={config}>
               <div className="mt-1 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2" style={{ borderColor: indigo.border }}>
                 <span className="text-xs text-slate-600">
                   {legacyRules.length === 0 ? 'No conditions yet' : `${legacyRules.length} condition${legacyRules.length === 1 ? '' : 's'} configured`}
@@ -592,7 +608,7 @@ export default function JourneyNodeConfigForm({
         const updateGroups = (next: ConditionalGroup[]) => onChange({ groups: next });
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <div className="mt-1 space-y-1.5">
               {groups.map((group, index) => {
                 const rules = asArray<ConditionalRule>(group.conditions);
@@ -652,7 +668,7 @@ export default function JourneyNodeConfigForm({
         const update = (next: ApiKeyValue[]) => onChange({ [field.key]: next });
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <div className="mt-1 space-y-1.5">
               {pairs.map((pair, index) => (
                 <RepeatableRow key={index} onRemove={() => update(pairs.filter((_, i) => i !== index))}>
@@ -697,7 +713,7 @@ export default function JourneyNodeConfigForm({
         const update = (next: string[]) => onChange({ [field.key]: next });
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <div className="mt-1 space-y-1.5">
               {items.map((item, index) => (
                 <RepeatableRow key={index} onRemove={() => update(items.filter((_, i) => i !== index))}>
@@ -726,7 +742,7 @@ export default function JourneyNodeConfigForm({
         const update = (next: { label?: string; intent?: string }[]) => onChange({ [field.key]: next });
 
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <div className="mt-1 space-y-1.5">
               {branches.map((branch, index) => (
                 <RepeatableRow key={index} onRemove={() => update(branches.filter((_, i) => i !== index))}>
@@ -761,7 +777,7 @@ export default function JourneyNodeConfigForm({
 
       case 'json':
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <textarea
               className={`${inputClass} font-mono text-[11px]`}
               rows={5}
@@ -779,7 +795,7 @@ export default function JourneyNodeConfigForm({
       // explicitly asks for ("do not rely only on HTML required").
       default:
         return (
-          <FieldShell key={field.key} field={field} error={error}>
+          <FieldShell key={field.key} field={field} error={error} config={config}>
             <input
               type="text"
               className={inputClass}

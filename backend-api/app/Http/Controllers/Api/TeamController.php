@@ -4,11 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\ResolvesTenantAccount;
 use App\Http\Controllers\Controller;
+use App\Models\Account;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
-use Spatie\Permission\Models\Role;
+use App\Models\Role;
 
 /**
  * UI overhaul (Team Users page) — tenant Admin manages the sub-users that
@@ -27,56 +28,9 @@ class TeamController extends Controller
 {
     use ResolvesTenantAccount;
 
-    /**
-     * Client Admin Granular Permission Matrix — the exact 9 checkboxes the
-     * frontend's /team/permissions screen renders, grouped WhatsApp
-     * Module (5: view/create/edit/delete map to ChatbotRuleController's
-     * CRUD — the only WhatsApp-side rule/content CRUD surface in this
-     * app; 'Send Messages' reuses the EXISTING `send-messages` permission
-     * already enforced on /alerts/* rather than a new, redundant slug)
-     * then Social Ads Module (4: view/launch/edit_budget map 1:1 to
-     * AdCampaignController's index/launch/updateCplThreshold;
-     * 'social_ads.delete_rules' has NO corresponding backend action —
-     * AdCampaignController has no delete-campaign endpoint — so that one
-     * checkbox is stored but currently has zero server-side effect,
-     * disclosed in this refactor's audit report, same as this codebase's
-     * existing precedent for the 'templates' module toggle).
-     *
-     * ROOT-CAUSE DESIGN NOTE (see audit report): this matrix operates on
-     * DIRECT per-user permission grants (Spatie's model_has_permissions,
-     * scoped to one user id), never on a Role's permission set the way
-     * RoleController::update() does. config/permission.php has
-     * 'teams' => false, so Role rows are GLOBAL across every tenant —
-     * editing role 'admin' here would silently change permissions for
-     * EVERY OTHER tenant's admin users too. Direct user grants are the
-     * only tenant-safe way to implement a per-team-member matrix.
-     *
-     * @var list<string>
-     */
-    private const MANAGED_PERMISSIONS = [
-        'whatsapp.view',
-        'whatsapp.create',
-        'whatsapp.edit',
-        'whatsapp.delete',
-        'send-messages',
-        'social_ads.view',
-        'social_ads.launch',
-        'social_ads.edit_budget',
-        'social_ads.delete_rules',
-        // QA fixes (2026-10-14): a Client Admin can now open the rest of the
-        // tenant's features to one team member, not only chatbot and ads.
-        'manage-whatsapp-setup',
-        'manage-chatbot',
-        'view-logs',
-        'manage-crm',
-        'view-all-crm',
-        'manage-crm-documents',
-        'manage-crm-payments',
-        'manage-social-accounts',
-        'manage-social-leads',
-        'manage-comment-automation',
-        'view-social-analytics',
-    ];
+    // 2026-12-02 (owner request): access is by role only. The per-person permission matrix
+    // (MANAGED_PERMISSIONS, GET/PATCH /team/users/{id}/permissions) was replaced by client roles
+    // (ClientRoleController); the migration 2026_12_02_170000 turned existing per-person grants into roles.
 
     /**
      * Platform permissions (QA fixes, 2026-10-14). A role carrying any of
@@ -104,9 +58,16 @@ class TeamController extends Controller
     {
         $account = $this->resolveAccount($request);
 
+        // 2026-12-02 (owner: "where pages take time, add pagination"): the Super Admin roster sent every user on the
+        // platform (5,000+ rows, 1.2 MB) for the page to filter and slice. With ?page or ?per_page it is filtered,
+        // sorted and paged here instead. Without them the old full list is returned, for any other caller.
+        if ($request->hasAny(['page', 'per_page'])) {
+            return $this->pagedIndex($request, $account);
+        }
+
         if (! $account) {
             $users = User::whereNotNull('account_id')
-                ->with(['roles:id,name', 'account:id,company_name'])
+                ->with(['roles' => fn ($q) => $q->whereNull('base_role')->select('roles.id', 'roles.name', 'roles.label', 'roles.account_id'), 'account:id,company_name'])
                 ->orderBy('account_id')
                 ->orderBy('name')
                 ->get(['id', 'account_id', 'name', 'email', 'phone_number', 'is_active', 'created_at']);
@@ -115,11 +76,55 @@ class TeamController extends Controller
         }
 
         $users = User::where('account_id', $account->id)
-            ->with('roles:id,name')
+            ->with(['roles' => fn ($q) => $q->whereNull('base_role')->select('roles.id', 'roles.name', 'roles.label', 'roles.account_id')])
             ->orderBy('name')
             ->get(['id', 'account_id', 'name', 'email', 'phone_number', 'is_active', 'created_at']);
 
         return response()->json(['data' => $users, 'scope' => 'account']);
+    }
+
+    /**
+     * One page of GET /api/team/users. Filters: search (name or email), role, status (active|inactive),
+     * client_id (global scope only), from / to (joined date, calendar days). Adds `scope` and `account_total`
+     * (the account's full headcount, for the user-limit check; null in global scope).
+     */
+    private function pagedIndex(Request $request, ?Account $account): JsonResponse
+    {
+        $f = $request->validate([
+            'search' => ['nullable', 'string', 'max:120'],
+            'role' => ['nullable', 'string', 'max:120'],
+            'status' => ['nullable', 'in:active,inactive'],
+            'client_id' => ['nullable', 'integer', 'min:1'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $roles = ['roles' => fn ($q) => $q->whereNull('base_role')->select('roles.id', 'roles.name', 'roles.label', 'roles.account_id')];
+        $query = $account
+            ? User::where('account_id', $account->id)->with($roles)->orderBy('name')
+            : User::whereNotNull('account_id')->with($roles + ['account:id,company_name'])->orderBy('account_id')->orderBy('name')
+                ->when($f['client_id'] ?? null, fn ($q, $id) => $q->where('account_id', $id));
+
+        $query
+            ->when($f['search'] ?? null, function ($q, $term) {
+                $like = '%'.addcslashes($term, '%_\\').'%';
+                $q->where(fn ($w) => $w->where('name', 'like', $like)->orWhere('email', 'like', $like));
+            })
+            ->when($f['role'] ?? null, fn ($q, $role) => $q->whereHas('roles', fn ($r) => $r->where('name', $role)))
+            ->when(($f['status'] ?? null) === 'active', fn ($q) => $q->where('is_active', true))
+            ->when(($f['status'] ?? null) === 'inactive', fn ($q) => $q->where('is_active', false))
+            ->when($f['from'] ?? null, fn ($q, $d) => $q->where('created_at', '>=', $d.' 00:00:00'))
+            ->when($f['to'] ?? null, fn ($q, $d) => $q->where('created_at', '<=', $d.' 23:59:59'))
+            ->orderBy('id');
+
+        $page = $query->paginate((int) ($f['per_page'] ?? 15), ['id', 'account_id', 'name', 'email', 'phone_number', 'is_active', 'created_at']);
+
+        return response()->json($page->toArray() + [
+            'scope' => $account ? 'account' : 'global',
+            'account_total' => $account ? User::where('account_id', $account->id)->count() : null,
+        ]);
     }
 
     /**
@@ -187,8 +192,9 @@ class TeamController extends Controller
             'phone_number' => ['nullable', 'string', 'max:32'],
             'password' => ['required', 'string', 'min:8'],
             'role_names' => ['required', 'array', 'min:1'],
-            'role_names.*' => ['string', 'distinct', Rule::in($this->assignableRoleNames($request))],
+            'role_names.*' => ['string', 'distinct', Rule::in($this->assignableRoleNames($request, $account->id))],
         ]);
+        $this->assertOneClientRole($data['role_names']);
 
         $user = User::create([
             'account_id' => $account->id,
@@ -199,6 +205,7 @@ class TeamController extends Controller
             'is_active' => true,
         ]);
         $user->assignRole($data['role_names']);
+        \App\Support\RoleOverrides::sync($user); // the client's edited copy of a built-in role it was given
 
         // "team.member_added" master template — tells the new member where to log in (never the password).
         $mailer = app(\App\Services\Mail\SystemMailer::class);
@@ -213,7 +220,7 @@ class TeamController extends Controller
 
         return response()->json([
             'message' => 'Team member added.',
-            'data' => $user->load('roles:id,name'),
+            'data' => $user->load(['roles' => fn ($q) => $q->whereNull('base_role')->select('roles.id', 'roles.name', 'roles.label', 'roles.account_id')]),
         ], 201);
     }
 
@@ -253,8 +260,9 @@ class TeamController extends Controller
             // Same assignable set as store() (QA fixes, 2026-10-14: 'agent' and
             // platform roles were assignable here, which let a Client Admin make
             // a team member a platform-wide agent).
-            'role_names.*' => ['string', 'distinct', Rule::in($this->assignableRoleNames($request))],
+            'role_names.*' => ['string', 'distinct', Rule::in($this->assignableRoleNames($request, $account->id))],
         ]);
+        $this->assertOneClientRole($data['role_names']);
 
         // Nobody changes their own roles (self-promotion).
         $current = $user->getRoleNames()->sort()->values()->all();
@@ -267,8 +275,9 @@ class TeamController extends Controller
             'phone_number' => $data['phone_number'] ?? null,
         ])->save();
         $user->syncRoles($data['role_names']);
+        \App\Support\RoleOverrides::sync($user);
 
-        return response()->json(['message' => 'Team member updated.', 'data' => $user->fresh()->load('roles:id,name')]);
+        return response()->json(['message' => 'Team member updated.', 'data' => $user->fresh()->load(['roles' => fn ($q) => $q->whereNull('base_role')->select('roles.id', 'roles.name', 'roles.label', 'roles.account_id')])]);
     }
 
     /**
@@ -306,7 +315,7 @@ class TeamController extends Controller
             $user->tokens()->delete();
         }
 
-        return response()->json(['message' => 'Team member status updated.', 'data' => $user->fresh()->load('roles:id,name')]);
+        return response()->json(['message' => 'Team member status updated.', 'data' => $user->fresh()->load(['roles' => fn ($q) => $q->whereNull('base_role')->select('roles.id', 'roles.name', 'roles.label', 'roles.account_id')])]);
     }
 
     /**
@@ -367,96 +376,23 @@ class TeamController extends Controller
      */
     public function roles(Request $request): JsonResponse
     {
-        $roles = Role::whereIn('name', $this->assignableRoleNames($request))->orderBy('name')->get(['id', 'name']);
+        $account = $this->resolveAccount($request);
+        $roles = Role::whereIn('name', $this->assignableRoleNames($request, $account?->id))
+            ->orderByRaw('account_id is null desc')->orderByRaw('COALESCE(label, name)')
+            ->get(['id', 'name', 'label', 'account_id', 'description'])
+            // 2026-12-02 - a client's own roles show their label; `is_custom` tells the picker apart.
+            ->map(fn (Role $r) => ['id' => $r->id, 'name' => $r->name, 'label' => $r->displayName(), 'description' => $r->description, 'is_custom' => $r->isClientRole()]);
 
         return response()->json(['data' => $roles]);
     }
 
-    /**
-     * GET /api/team/users/{id}/permissions — Client Admin Granular
-     * Permission Matrix. Returns two lists, both restricted to
-     * MANAGED_PERMISSIONS: `direct` (grants this matrix itself controls —
-     * what the checkboxes should reflect as checked+editable) and
-     * `effective` (every managed permission the user actually has right
-     * now, direct OR via a role — e.g. an 'admin' already holds all 9
-     * via role, so 'admin' users show fully checked but not editable
-     * here). The frontend disables a checkbox that is `effective` but
-     * not `direct` — it's inherited from the user's role and can't be
-     * revoked from this per-user screen without corrupting every OTHER
-     * tenant's users who share that same global role.
-     */
-    public function permissions(Request $request, int $id): JsonResponse
+    /** 2026-12-02 - a client role is a person's whole access: it is given alone, never next to another role. */
+    private function assertOneClientRole(array $names): void
     {
-        // Super Admin / Client Admin RBAC boundary refactor — "Move the
-        // Granular Permission Matrix exclusively to the Client Admin
-        // workspace... restricted to `admin` role." A single hasRole('admin')
-        // check does double duty: it blocks Super Admin (role name
-        // 'super_admin', never 'admin') AND 'social_marketer' (which still
-        // holds manage-team for the plain Team Users CRUD above, but is
-        // NOT the 'admin'/Client Admin role this specific screen is
-        // scoped to).
-        if (! $request->user()->hasRole('admin')) {
-            return response()->json([
-                'message' => 'Only the Client Admin can manage the granular team permission matrix.',
-            ], 403);
+        $custom = Role::custom()->whereIn('name', $names)->count();
+        if ($custom > 0 && count($names) > 1) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['role_names' => ['A custom role is given on its own — pick just that role.']]);
         }
-
-        $account = $this->requireAccount($request, 'Select a client/tenant account to view its team permissions.');
-
-        $user = User::where('account_id', $account->id)->find($id);
-        abort_if(! $user, 404, 'Team member not found.');
-
-        $direct = $user->permissions()->whereIn('name', self::MANAGED_PERMISSIONS)->pluck('name')->values();
-        $effective = $user->getAllPermissions()->pluck('name')->intersect(self::MANAGED_PERMISSIONS)->values();
-
-        return response()->json(['data' => ['user_id' => $user->id, 'direct' => $direct, 'effective' => $effective]]);
-    }
-
-    /**
-     * PATCH /api/team/users/{id}/permissions — replaces this user's DIRECT
-     * grants within MANAGED_PERMISSIONS with exactly the submitted set
-     * (revoke-all-managed then grant-the-submitted-subset), leaving any
-     * role-derived permission and any OTHER direct permission the user
-     * might hold completely untouched.
-     */
-    public function updatePermissions(Request $request, int $id): JsonResponse
-    {
-        // Super Admin / Client Admin RBAC boundary refactor — "Move the
-        // Granular Permission Matrix exclusively to the Client Admin
-        // workspace... restricted to `admin` role." A single hasRole('admin')
-        // check does double duty: it blocks Super Admin (role name
-        // 'super_admin', never 'admin') AND 'social_marketer' (which still
-        // holds manage-team for the plain Team Users CRUD above, but is
-        // NOT the 'admin'/Client Admin role this specific screen is
-        // scoped to).
-        if (! $request->user()->hasRole('admin')) {
-            return response()->json([
-                'message' => 'Only the Client Admin can manage the granular team permission matrix.',
-            ], 403);
-        }
-
-        $account = $this->requireAccount($request, 'Select a client/tenant account to manage its team permissions.');
-
-        $user = User::where('account_id', $account->id)->find($id);
-        abort_if(! $user, 404, 'Team member not found.');
-
-        $data = $request->validate([
-            'permissions' => ['present', 'array'],
-            'permissions.*' => ['string', Rule::in(self::MANAGED_PERMISSIONS)],
-        ]);
-
-        $user->revokePermissionTo(self::MANAGED_PERMISSIONS);
-        if (! empty($data['permissions'])) {
-            $user->givePermissionTo($data['permissions']);
-        }
-
-        $direct = $user->permissions()->whereIn('name', self::MANAGED_PERMISSIONS)->pluck('name')->values();
-        $effective = $user->getAllPermissions()->pluck('name')->intersect(self::MANAGED_PERMISSIONS)->values();
-
-        return response()->json([
-            'message' => 'Permissions updated.',
-            'data' => ['user_id' => $user->id, 'direct' => $direct, 'effective' => $effective],
-        ]);
     }
 
     /**
@@ -470,16 +406,19 @@ class TeamController extends Controller
      *
      * @return list<string>
      */
-    private function assignableRoleNames(Request $request): array
+    private function assignableRoleNames(Request $request, ?int $accountId = null): array
     {
         $caller = $request->user();
         $isSuperAdmin = (bool) $request->attributes->get('is_super_admin') || (bool) $caller?->isSuperAdmin();
         $isAgent = ! $isSuperAdmin && $caller?->account?->account_type === 'agent' && $caller->hasRole('agent');
         $isAdmin = $isSuperAdmin || $isAgent || (bool) $caller?->hasRole('admin');
-        $callerPermissions = $isAdmin ? null : ($caller?->getAllPermissions()->pluck('name')->all() ?? []);
+        $callerPermissions = $isAdmin ? null : ($caller ? \App\Support\RoleOverrides::permissionNames($caller) : []);
 
+        // 2026-12-02 - built-in roles, plus THIS client's own roles (never another client's).
         return Role::query()
             ->with('permissions:id,name')
+            ->where(fn ($q) => $q->whereNull('account_id')->when($accountId, fn ($q2) => $q2->orWhere('account_id', $accountId)))
+            ->whereNull('base_role') // a client's edited copy of a built-in role comes with that role, never on its own
             ->whereNotIn('name', ($isSuperAdmin || $isAgent) ? ['super_admin', 'agent'] : ['super_admin', 'admin', 'agent'])
             ->get()
             ->filter(function (Role $role) use ($callerPermissions): bool {

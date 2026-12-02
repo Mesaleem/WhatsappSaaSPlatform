@@ -11,6 +11,7 @@ import { extractErrorMessage } from '../../utils/apiError';
 import { indigo } from '../../theme/signalIndigo';
 import type { Lead, LeadDetail, LeadPlatform } from '../../types/leads';
 import DismissibleAlert from '../../components/common/DismissibleAlert';
+import { ExportMenu } from '../../components/common/ImportExport';
 
 const PLATFORM_ICON: Record<LeadPlatform, typeof MessageSquare> = {
   facebook: MessageSquare,
@@ -196,6 +197,10 @@ export default function LeadsPage() {
             <div className="mb-4 flex flex-wrap items-center gap-3">
               <SearchInput value={search} onChange={setSearch} placeholder="Search name, phone, email…" />
               <ClearFiltersButton active={search !== ''} onClear={() => setSearch('')} />
+              {/* 2026-12-02 (owner request) — every lead matching the search, as CSV / Excel. */}
+              <div className="ml-auto">
+                <ExportMenu path="/social/leads/export" params={{ search: search.trim() }} />
+              </div>
             </div>
 
             {pageError && (

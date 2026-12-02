@@ -7,8 +7,14 @@ use App\Models\Account;
 use App\Models\AdCampaignDailyMetric;
 use App\Models\AgentCommission;
 use App\Models\ContactMessage;
+use App\Models\Collections\CollectionChargeAssignment;
+use App\Models\Collections\CollectionChargeItem;
+use App\Models\Collections\CollectionPayment;
 use App\Models\CreditAccount;
 use App\Models\CrmLead;
+use App\Models\Education\EducationAttendance;
+use App\Models\Education\EducationGroup;
+use App\Models\Education\EducationStudent;
 use App\Models\Invoice;
 use App\Models\MessageDispatchLog;
 use App\Models\Plan;
@@ -17,6 +23,8 @@ use App\Models\User;
 use App\Models\WhatsAppFlow;
 use App\Models\WhatsAppFlowSession;
 use App\Services\Access\AccessControlService;
+use App\Services\Education\EducationEnquiryService;
+use App\Services\Education\EducationFeeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -67,27 +75,48 @@ class DashboardOverviewController extends Controller
         return response()->json($payload);
     }
 
+    /** The built-in plans on sale (2026-12-02 owner decision), in the order shown; Custom and the trial follow. */
+    private const PLANS_ON_OFFER = ['starter' => 'Starter', 'education' => 'Education', 'meta_ads_crm' => 'Ads + CRM'];
+
     /** @return array<string, mixed> */
     private function platform(): array
     {
         $now = now();
 
-        $plans = Plan::query()->pluck('label', 'slug');
+        // 2026-12-02 (owner): the plans on offer are Starter, Education, Ads + CRM, Custom (any client-specific
+        // plan) and the Free Trial. A client counts under the plan of its latest paid invoice (clients only).
         $latestPaid = Invoice::query()
-            ->select('account_id', DB::raw('MAX(id) as id'))
-            ->where('status', 'paid')
-            ->whereIn('plan_key', $plans->keys())
-            ->groupBy('account_id');
-        $planSplit = Invoice::query()
+            ->select('invoices.account_id', DB::raw('MAX(invoices.id) as id'))
+            ->join('accounts', 'accounts.id', '=', 'invoices.account_id')
+            ->where('accounts.account_type', 'client')
+            ->where('invoices.status', 'paid')
+            ->whereNotNull('invoices.plan_key')
+            ->groupBy('invoices.account_id');
+        $byKey = Invoice::query()
             ->joinSub($latestPaid, 'latest', fn ($j) => $j->on('invoices.id', '=', 'latest.id'))
             ->select('invoices.plan_key', DB::raw('COUNT(*) as clients'))
             ->groupBy('invoices.plan_key')
             ->pluck('clients', 'plan_key');
         $clients = Account::where('account_type', 'client')->count();
 
-        $split = $plans->map(fn ($label, $slug) => ['plan_key' => $slug, 'label' => $label, 'clients' => (int) ($planSplit[$slug] ?? 0)])->values()->all();
-        $onPlan = array_sum(array_column($split, 'clients'));
-        $split[] = ['plan_key' => null, 'label' => 'No plan (custom / trial)', 'clients' => max(0, $clients - $onPlan)];
+        $catalog = Plan::query()->get(['slug', 'label', 'account_id', 'is_active']);
+        $customKeys = $catalog->whereNotNull('account_id')->pluck('slug')->all();
+        $count = fn (array $keys) => (int) collect($keys)->sum(fn ($k) => (int) ($byKey[$k] ?? 0));
+        $label = fn (string $slug, string $fallback) => $catalog->whereNull('account_id')->firstWhere('slug', $slug)?->label ?? $fallback;
+
+        $split = [];
+        foreach (self::PLANS_ON_OFFER as $slug => $fallback) {
+            $split[] = ['plan_key' => $slug, 'label' => $label($slug, $fallback), 'clients' => $count([$slug])];
+        }
+        $split[] = ['plan_key' => 'custom', 'label' => 'Custom', 'clients' => $count($customKeys)];
+        $split[] = ['plan_key' => Plan::TRIAL_SLUG, 'label' => $label(Plan::TRIAL_SLUG, 'Free Trial').' (14 days)', 'clients' => $count([Plan::TRIAL_SLUG])];
+        $counted = array_sum(array_column($split, 'clients'));
+        // Clients still on a retired plan until their renewal: shown only while there are any.
+        $old = max(0, $byKey->sum() - $counted);
+        if ($old > 0) {
+            $split[] = ['plan_key' => 'retired', 'label' => 'Old plans (move at renewal)', 'clients' => $old];
+        }
+        $split[] = ['plan_key' => null, 'label' => 'No plan bought yet', 'clients' => max(0, $clients - $counted - $old)];
 
         $top = MessageDispatchLog::query()
             ->select('account_id', DB::raw('COUNT(*) as messages'))
@@ -199,7 +228,72 @@ class DashboardOverviewController extends Controller
             ];
         }
 
+        // 2026-12-02 - the Education plan's own dashboard: students, today's attendance, fees owed, new enquiries.
+        if (! empty($caps['industry_education'])) {
+            $data['education'] = $this->education($account, ! empty($caps['billing_collections']));
+        }
+
         return $data;
+    }
+
+    /** @return array<string, mixed> */
+    private function education(Account $account, bool $withFees): array
+    {
+        $id = $account->id;
+        $today = now()->toDateString();
+        $byStatus = EducationStudent::where('account_id', $id)->select('status', DB::raw('COUNT(*) as n'))->groupBy('status')->pluck('n', 'status');
+        $attendance = EducationAttendance::where('account_id', $id)->where('attendance_date', $today)
+            ->select('status', DB::raw('COUNT(*) as n'))->groupBy('status')->pluck('n', 'status');
+        $marked = (int) $attendance->sum();
+        $attended = (int) collect(EducationAttendance::ATTENDED)->sum(fn ($s) => (int) ($attendance[$s] ?? 0));
+
+        $enquiries = CrmLead::where('account_id', $id)->where('attribution->channel', EducationEnquiryService::CHANNEL);
+
+        $out = [
+            'students_active' => (int) ($byStatus['active'] ?? 0),
+            'students_total' => (int) $byStatus->sum(),
+            'batches' => EducationGroup::where('account_id', $id)->where('status', 'active')->count(),
+            'attendance_today' => [
+                'marked' => $marked,
+                'present' => $attended,
+                'absent' => (int) ($attendance['absent'] ?? 0),
+                'rate' => $marked > 0 ? round($attended * 100 / $marked, 1) : null,
+            ],
+            'enquiries_new' => (clone $enquiries)->where('status', CrmLead::STATUS_NEW)->count(),
+            'enquiries_30d' => (clone $enquiries)->where('created_at', '>=', now()->subDays(30))->count(),
+        ];
+
+        if ($withFees) {
+            $itemIds = CollectionChargeItem::query()->forAccount($id)->where('scope', EducationFeeService::SCOPE)->select('id');
+            $assignments = CollectionChargeAssignment::query()->forAccount($id)->whereNull('cancelled_at')->whereIn('charge_item_id', $itemIds);
+            $paidByAssignment = CollectionPayment::query()->where('account_id', $id)
+                ->select('charge_assignment_id', DB::raw('SUM(amount) as paid'))->groupBy('charge_assignment_id');
+            $rows = (clone $assignments)
+                ->leftJoinSub($paidByAssignment, 'p', 'p.charge_assignment_id', '=', 'collection_charge_assignments.id')
+                ->get(['collection_charge_assignments.amount_due', 'collection_charge_assignments.due_date', 'p.paid']);
+            $outstanding = 0.0;
+            $overdue = 0.0;
+            $overdueCount = 0;
+            foreach ($rows as $row) {
+                $left = max(0.0, round((float) $row->amount_due - (float) $row->paid, 2));
+                $outstanding += $left;
+                $due = $row->getRawOriginal('due_date');
+                if ($left > 0 && $due !== null && substr((string) $due, 0, 10) < $today) {
+                    $overdue += $left;
+                    $overdueCount++;
+                }
+            }
+            $out['fees'] = [
+                'outstanding' => round($outstanding, 2),
+                'overdue' => round($overdue, 2),
+                'overdue_count' => $overdueCount,
+                'collected_month' => round((float) CollectionPayment::query()->where('account_id', $id)
+                    ->whereIn('charge_assignment_id', (clone $assignments)->select('collection_charge_assignments.id'))
+                    ->where('payment_date', '>=', now()->startOfMonth()->toDateString())->sum('amount'), 2),
+            ];
+        }
+
+        return $out;
     }
 
     private function expiringQuery()

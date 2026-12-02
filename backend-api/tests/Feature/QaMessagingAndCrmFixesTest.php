@@ -142,10 +142,11 @@ class QaMessagingAndCrmFixesTest extends TestCase
         $csv = "Name,Mobile,Email,Requirement\nRavi,919811100020,ravi@example.com,2BHK\nMeena,919811100021,,\nBad,12,,\n";
 
         $this->actingAs($admin)->post('/api/crm/leads/import', ['file' => UploadedFile::fake()->createWithContent('leads.csv', $csv)], ['Accept' => 'application/json'])
-            ->assertCreated()->assertJsonPath('data.created', 2)->assertJsonPath('data.invalid', 1);
+            // 2026-12-02: the shared import result shape {created, skipped, failed, errors:[{line, message}]}, 200.
+            ->assertOk()->assertJsonPath('created', 2)->assertJsonPath('failed', 1)->assertJsonPath('errors.0.line', 4);
 
         $this->actingAs($admin)->post('/api/crm/leads/import', ['file' => UploadedFile::fake()->createWithContent('leads.csv', $csv)], ['Accept' => 'application/json'])
-            ->assertCreated()->assertJsonPath('data.created', 0)->assertJsonPath('data.skipped', 2);
+            ->assertOk()->assertJsonPath('created', 0)->assertJsonPath('skipped', 2);
 
         $this->assertSame(2, CrmLead::query()->where('account_id', $account->id)->count());
     }

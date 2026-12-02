@@ -69,7 +69,26 @@ class MetaAdsService
         // [Hypothesis], documented Meta precedent. Mapped to the SAME
         // OUTCOME_ENGAGEMENT ODAX objective as MESSAGES for that reason.
         'CLICK_TO_WHATSAPP' => 'OUTCOME_ENGAGEMENT',
+        // 2026-12-02 — website sales (conversions tracked by the Meta pixel) and brand awareness.
+        'SALES' => 'OUTCOME_SALES',
+        'AWARENESS' => 'OUTCOME_AWARENESS',
     ];
+
+    /**
+     * 2026-12-02 — the pixel events a SALES ad can optimise for (promoted_object.custom_event_type).
+     * [Fact] documented Marketing API values.
+     */
+    public const CONVERSION_EVENTS = ['PURCHASE', 'ADD_TO_CART', 'INITIATE_CHECKOUT', 'ADD_PAYMENT_INFO', 'LEAD', 'COMPLETE_REGISTRATION', 'CONTENT_VIEW', 'CONTACT', 'SUBSCRIBE', 'SEARCH'];
+
+    /** 2026-12-02 — detailed targeting categories and the Meta search type behind each. */
+    public const TARGETING_SEARCH_TYPES = [
+        'interests' => 'adinterest',
+        'work_positions' => 'adworkposition',
+        'work_employers' => 'adworkemployer',
+    ];
+
+    /** Objectives whose ad sends people to the advertiser's website (creative.link_url). */
+    public const WEBSITE_OBJECTIVES = ['TRAFFIC', 'SALES'];
 
     /** AdSet-level optimization_goal per objective. [Hypothesis], see class docblock. */
     private const OPTIMIZATION_GOAL_MAP = [
@@ -80,6 +99,8 @@ class MetaAdsService
         // "CONVERSATIONS" optimization concept Meta already uses for
         // Messenger — [Hypothesis], see OBJECTIVE_MAP's note above.
         'CLICK_TO_WHATSAPP' => 'CONVERSATIONS',
+        'SALES' => 'OFFSITE_CONVERSIONS',
+        'AWARENESS' => 'REACH',
     ];
 
     private const BILLING_EVENT = 'IMPRESSIONS';
@@ -103,6 +124,17 @@ class MetaAdsService
         // Meta allows it only on Click-to-WhatsApp ads and never on its own: Instagram Stories
         // is added with it (placementsFor()).
         'whatsapp_status' => ['whatsapp', 'status'],
+        // 2026-12-02 (owner: "where should the ad show — like Facebook"): the rest of Meta's
+        // manual placements. [Fact] documented position values per platform.
+        'facebook_marketplace' => ['facebook', 'marketplace'],
+        'facebook_video_feeds' => ['facebook', 'video_feeds'],
+        'facebook_right_column' => ['facebook', 'right_hand_column'],
+        'facebook_search' => ['facebook', 'search'],
+        'facebook_instream_video' => ['facebook', 'instream_video'],
+        'instagram_explore' => ['instagram', 'explore'],
+        'instagram_profile_feed' => ['instagram', 'profile_feed'],
+        'messenger_stories' => ['messenger', 'story'],
+        'audience_network' => ['audience_network', 'classic'],
     ];
 
     /**
@@ -120,7 +152,8 @@ class MetaAdsService
         return array_values($placements);
     }
 
-    public const LOCATION_TYPES = ['country', 'region', 'city'];
+    // 2026-12-02 (owner: area names while typing): pincodes (zip), localities (neighborhood) and city areas (subcity) too.
+    public const LOCATION_TYPES = ['country', 'region', 'city', 'zip', 'neighborhood', 'subcity'];
 
     /** Meta targeting `genders`: 1 = men, 2 = women; "all" sends no genders field. */
     public const GENDERS = ['all', 'male', 'female'];
@@ -139,6 +172,9 @@ class MetaAdsService
         'TRAFFIC' => ['LEARN_MORE', 'SHOP_NOW', 'SIGN_UP', 'APPLY_NOW', 'GET_QUOTE', 'BOOK_TRAVEL', 'CONTACT_US', 'DOWNLOAD', 'GET_OFFER', 'SUBSCRIBE'],
         'MESSAGES' => ['LEARN_MORE', 'MESSAGE_PAGE', 'SHOP_NOW'],
         'CLICK_TO_WHATSAPP' => ['WHATSAPP_MESSAGE'],
+        // 2026-12-02
+        'SALES' => ['SHOP_NOW', 'BUY_NOW', 'ORDER_NOW', 'GET_OFFER', 'LEARN_MORE', 'SIGN_UP', 'BOOK_TRAVEL', 'SUBSCRIBE'],
+        'AWARENESS' => ['LEARN_MORE', 'CONTACT_US', 'SHOP_NOW', 'SIGN_UP', 'BOOK_TRAVEL'],
     ];
 
     /**
@@ -215,8 +251,16 @@ class MetaAdsService
         if ($payload['objective'] === 'LEAD_GENERATION' && empty($payload['creative']['lead_gen_form_id'])) {
             throw new RuntimeException('Choose the instant form this lead ad opens (create one in Meta Business Suite → Instant forms first).');
         }
+        // 2026-12-02: video ads are supported (createAdCreative uploads them); a video sent as image_url is moved.
         if (! empty($payload['creative']['image_url']) && preg_match('/\.(mp4|mov|m4v|webm|avi)(\?.*)?$/i', (string) $payload['creative']['image_url'])) {
-            throw new RuntimeException('Video ads are not supported yet. Use an image for the ad (videos can still be posted as Reels).');
+            $payload['creative']['video_url'] ??= $payload['creative']['image_url'];
+            $payload['creative']['image_url'] = null;
+        }
+        if (in_array($payload['objective'], self::WEBSITE_OBJECTIVES, true) && empty($payload['creative']['link_url'])) {
+            throw new RuntimeException('Enter the website address people go to when they tap the ad.');
+        }
+        if ($payload['objective'] === 'SALES' && (empty($payload['pixel_id']) || empty($payload['conversion_event']))) {
+            throw new RuntimeException('A sales ad needs the Meta pixel on your website and the event to count (e.g. Purchase).');
         }
         $whatsAppNumber = $this->preflight($account, $payload['objective'], $page, $payload['creative']['call_to_action'] ?? null);
 
@@ -312,6 +356,8 @@ class MetaAdsService
                     'placements' => $payload['placements'] ?? [],
                     'creative' => $payload['creative'],
                     'cpl_threshold' => $payload['cpl_threshold'] ?? null,
+                    'pixel_id' => $payload['pixel_id'] ?? null,
+                    'conversion_event' => $payload['conversion_event'] ?? null,
                 ],
                 'currency' => $payload['_currency'] ?? null,
                 'cpl_threshold' => $payload['cpl_threshold'] ?? null,
@@ -604,10 +650,10 @@ class MetaAdsService
      */
     public function searchLocations(Account $account, string $query, int $limit = 10): array
     {
-        $adAccount = $this->resolveAdAccount($account);
-        $accessToken = $adAccount->access_token ?: throw new RuntimeException('The connected Meta Ad Account has no stored access token. Please reconnect it.');
+        // 2026-12-02 (owner: area names while typing): any Meta token can search locations, so the client's
+        // Ad Account is not needed — see searchToken().
+        [$accessToken, $source] = $this->searchToken($account, 'ads.locations');
         $connections = app(SocialConnectionService::class);
-        $connections->assertUsable($adAccount, 'ads.locations');
 
         try {
             $response = Http::withToken($accessToken)->timeout(10)->get('https://graph.facebook.com/'.self::API_VERSION.'/search', [
@@ -621,7 +667,8 @@ class MetaAdsService
         }
 
         if ($response->failed()) {
-            $connections->escalate($adAccount, ProviderRequestFailed::fromResponse($response, 'Meta rejected the location search.'), 'ads.locations');
+            $failure = ProviderRequestFailed::fromResponse($response, 'Meta rejected the location search.');
+            $source ? $connections->escalate($source, $failure, 'ads.locations') : throw new RuntimeException('Meta rejected the location search. Try again, or connect your Meta account in Social Accounts.');
         }
 
         return collect($response->json('data') ?? [])
@@ -717,17 +764,21 @@ class MetaAdsService
                 'region' => $geo['regions'][] = ['key' => (string) $location['key']],
                 'city' => $geo['cities'][] = ['key' => (string) $location['key']]
                     + (isset($location['radius_km']) ? ['radius' => (int) $location['radius_km'], 'distance_unit' => 'kilometer'] : []),
+                // 2026-12-02: an area with a km radius is sent as its address + radius (Meta takes a radius
+                // only on cities and custom locations); without one, by its Meta key.
+                'zip', 'neighborhood', 'subcity' => isset($location['radius_km']) && ! empty($location['name'])
+                    ? $geo['custom_locations'][] = ['address_string' => (string) $location['name'], 'radius' => (int) $location['radius_km'], 'distance_unit' => 'kilometer']
+                    : $geo[['zip' => 'zips', 'neighborhood' => 'neighborhoods', 'subcity' => 'subcities'][$location['type']]][] = ['key' => (string) $location['key']],
                 default => null,
             };
         }
 
         foreach ((array) ($targeting['custom_locations'] ?? []) as $point) {
-            $geo['custom_locations'][] = [
-                'latitude' => round((float) $point['latitude'], 6),
-                'longitude' => round((float) $point['longitude'], 6),
-                'radius' => (int) $point['radius_km'],
-                'distance_unit' => 'kilometer',
-            ];
+            // 2026-12-02: a typed address with a radius (Meta geocodes `address_string`), else a lat/long pin.
+            $geo['custom_locations'][] = (! empty($point['address']) && ! isset($point['latitude'])
+                ? ['address_string' => (string) $point['address']]
+                : ['latitude' => round((float) $point['latitude'], 6), 'longitude' => round((float) $point['longitude'], 6)])
+                + ['radius' => (int) $point['radius_km'], 'distance_unit' => 'kilometer'];
         }
 
         if ($countries !== []) {
@@ -770,9 +821,188 @@ class MetaAdsService
             'age_min' => $targeting['age_min'],
             'age_max' => $targeting['age_max'],
             ...(isset(self::GENDER_CODES[$targeting['gender'] ?? 'all']) ? ['genders' => self::GENDER_CODES[$targeting['gender']]] : []),
-            ...$this->buildInterestTargeting($accessToken, $targeting['interests'] ?? []),
+            ...$this->buildDetailedTargeting($accessToken, $targeting),
         ];
     }
+
+    /**
+     * 2026-12-02 — detailed targeting like Facebook's: interests, job titles and employers picked from Meta's
+     * own search (exact ids), plus any free-text interests (resolved to their first match, as before). One
+     * flexible_spec group, so a person matching ANY of them is in the audience (Facebook's default).
+     *
+     * @param  array<string, mixed>  $targeting
+     */
+    private function buildDetailedTargeting(string $accessToken, array $targeting): array
+    {
+        $group = [];
+        $free = $this->buildInterestTargeting($accessToken, $targeting['interests'] ?? []);
+        if ($free !== []) {
+            $group['interests'] = $free['flexible_spec'][0]['interests'];
+        }
+        foreach (array_keys(self::TARGETING_SEARCH_TYPES) as $category) {
+            foreach ((array) ($targeting['detailed'][$category] ?? []) as $item) {
+                $group[$category][] = ['id' => (string) $item['id'], 'name' => (string) ($item['name'] ?? '')];
+            }
+        }
+        foreach ($group as $category => $items) {
+            $group[$category] = array_values(collect($items)->unique('id')->all());
+        }
+
+        return $group === [] ? [] : ['flexible_spec' => [$group]];
+    }
+
+    /**
+     * 2026-12-02 — Meta's targeting search for the detailed-targeting picker (interests, job titles,
+     * employers). A read; each row carries Meta's id, so the ad targets exactly what was picked.
+     *
+     * @return list<array{id: string, name: string, audience_lower: int|null, audience_upper: int|null, path: string|null}>
+     */
+    public function searchTargeting(Account $account, string $category, string $query, int $limit = 15): array
+    {
+        $type = self::TARGETING_SEARCH_TYPES[$category] ?? throw new RuntimeException("Unknown targeting category '{$category}'.");
+        [$accessToken, $source] = $this->searchToken($account, 'ads.targeting_search');
+        $connections = app(SocialConnectionService::class);
+
+        try {
+            $response = Http::withToken($accessToken)->timeout(10)->get('https://graph.facebook.com/'.self::API_VERSION.'/search', [
+                'type' => $type,
+                'q' => $query,
+                'limit' => $limit,
+            ]);
+        } catch (Throwable $e) {
+            throw new RuntimeException('Could not reach Meta to search targeting.', previous: $e);
+        }
+
+        if ($response->failed()) {
+            $failure = ProviderRequestFailed::fromResponse($response, 'Meta rejected the targeting search.');
+            $source ? $connections->escalate($source, $failure, 'ads.targeting_search') : throw new RuntimeException('Meta rejected the targeting search. Try again, or connect your Meta account in Social Accounts.');
+        }
+
+        return collect($response->json('data') ?? [])
+            ->filter(fn ($row) => is_array($row) && isset($row['id'], $row['name']))
+            ->map(fn (array $row) => [
+                'id' => (string) $row['id'],
+                'name' => (string) $row['name'],
+                'audience_lower' => is_numeric($row['audience_size_lower_bound'] ?? $row['audience_size'] ?? null) ? (int) ($row['audience_size_lower_bound'] ?? $row['audience_size']) : null,
+                'audience_upper' => is_numeric($row['audience_size_upper_bound'] ?? null) ? (int) $row['audience_size_upper_bound'] : null,
+                'path' => isset($row['path']) && is_array($row['path']) ? implode(' > ', array_map('strval', $row['path'])) : null,
+            ])
+            ->values()->all();
+    }
+
+    /**
+     * 2026-12-02 — the ad account's Meta pixels (datasets), for a SALES ad's conversion tracking. A read.
+     *
+     * @return list<array{id: string, name: string, last_fired_time: string|null, is_unavailable: bool}>
+     */
+    public function pixels(Account $account): array
+    {
+        $adAccount = $this->resolveAdAccount($account);
+        $accessToken = $adAccount->access_token ?: throw new RuntimeException('The connected Meta Ad Account has no stored access token. Please reconnect it.');
+        $connections = app(SocialConnectionService::class);
+        $connections->assertUsable($adAccount, 'ads.pixels');
+
+        try {
+            $response = Http::withToken($accessToken)->timeout(10)->get(
+                'https://graph.facebook.com/'.self::API_VERSION."/{$adAccount->provider_id}/adspixels",
+                ['fields' => 'id,name,last_fired_time,is_unavailable', 'limit' => 50]
+            );
+        } catch (Throwable $e) {
+            throw new RuntimeException('Could not reach Meta to list the pixels.', previous: $e);
+        }
+
+        if ($response->failed()) {
+            $connections->escalate($adAccount, ProviderRequestFailed::fromResponse($response, 'Meta rejected the pixel list.'), 'ads.pixels');
+        }
+
+        return collect($response->json('data') ?? [])
+            ->filter(fn ($row) => is_array($row) && isset($row['id']))
+            ->map(fn (array $row) => [
+                'id' => (string) $row['id'],
+                'name' => (string) ($row['name'] ?? 'Pixel '.$row['id']),
+                'last_fired_time' => isset($row['last_fired_time']) ? (string) $row['last_fired_time'] : null,
+                'is_unavailable' => (bool) ($row['is_unavailable'] ?? false),
+            ])
+            ->values()->all();
+    }
+
+    /**
+     * 2026-12-02 (owner: "per day money spent — how many leads will come"): Meta's delivery estimate for the
+     * objective and daily budget — estimated people reached and results (leads, clicks, conversations,
+     * purchases…) per day, read off Meta's daily outcomes curve at the budget. Null when Meta has no curve.
+     *
+     * @param  array<string, mixed>  $targeting
+     * @param  list<string>  $placements
+     * @return array{daily_reach: int, daily_results: int, result_label: string, daily_budget: float}|null
+     */
+    private function dailyEstimate(SocialAccount $adAccount, string $accessToken, Account $account, array $targeting, array $placements, string $objective, float $dailyBudget, array $tracking = []): ?array
+    {
+        $promoted = match ($objective) {
+            'SALES' => ! empty($tracking['pixel_id']) ? ['pixel_id' => (string) $tracking['pixel_id'], 'custom_event_type' => (string) ($tracking['conversion_event'] ?? 'PURCHASE')] : null,
+            'LEAD_GENERATION', 'MESSAGES', 'CLICK_TO_WHATSAPP' => ($page = $this->resolvePage($account)) ? ['page_id' => $page->provider_id] : null,
+            default => null,
+        };
+        $info = $this->probeAdAccount($adAccount, $accessToken);
+        $offset = self::currencyOffset($info['currency'] ?? null);
+
+        try {
+            $response = Http::withToken($accessToken)->timeout(15)->get(
+                'https://graph.facebook.com/'.self::API_VERSION."/{$adAccount->provider_id}/delivery_estimate",
+                array_filter([
+                    'optimization_goal' => self::OPTIMIZATION_GOAL_MAP[$objective],
+                    'targeting_spec' => json_encode($this->buildTargeting($accessToken, $targeting, self::placementsFor($placements))),
+                    'promoted_object' => $promoted ? json_encode($promoted) : null,
+                ])
+            );
+        } catch (Throwable) {
+            return null;
+        }
+        if ($response->failed()) {
+            return null;
+        }
+
+        $curve = collect($response->json('data.0.daily_outcomes_curve') ?? [])
+            ->filter(fn ($p) => is_array($p) && is_numeric($p['spend'] ?? null))
+            ->sortBy('spend')->values();
+        if ($curve->isEmpty()) {
+            return null;
+        }
+
+        $spend = $dailyBudget * $offset;
+        $at = function (string $field) use ($curve, $spend): float {
+            $prev = null;
+            foreach ($curve as $point) {
+                if ((float) $point['spend'] >= $spend) {
+                    if ($prev === null || (float) $point['spend'] === (float) $prev['spend']) {
+                        return (float) ($point[$field] ?? 0);
+                    }
+                    $t = ($spend - (float) $prev['spend']) / ((float) $point['spend'] - (float) $prev['spend']);
+
+                    return (float) ($prev[$field] ?? 0) + $t * ((float) ($point[$field] ?? 0) - (float) ($prev[$field] ?? 0));
+                }
+                $prev = $point;
+            }
+
+            return (float) ($prev[$field] ?? 0); // beyond Meta's curve: its last (highest) point
+        };
+
+        return [
+            'daily_reach' => (int) round($at('reach')),
+            'daily_results' => (int) round($at('actions')),
+            'result_label' => self::RESULT_LABELS[$objective],
+            'daily_budget' => $dailyBudget,
+        ];
+    }
+
+    /** What one "result" is for each objective (Meta's optimisation event). */
+    public const RESULT_LABELS = [
+        'LEAD_GENERATION' => 'leads',
+        'MESSAGES' => 'conversations',
+        'CLICK_TO_WHATSAPP' => 'WhatsApp chats',
+        'TRAFFIC' => 'website visits (link clicks)',
+        'SALES' => 'conversions',
+        'AWARENESS' => 'people reached',
+    ];
 
     /**
      * Meta's estimated audience size (GET act_{id}/reachestimate) for targeting
@@ -783,7 +1013,7 @@ class MetaAdsService
      * @param list<string> $placements
      * @return array{users_lower_bound: int, users_upper_bound: int}|null
      */
-    public function reachEstimate(Account $account, array $targeting, array $placements = []): ?array
+    public function reachEstimate(Account $account, array $targeting, array $placements = [], ?string $objective = null, ?float $dailyBudget = null, array $tracking = []): ?array
     {
         $adAccount = $this->resolveAdAccount($account);
         $accessToken = $adAccount->access_token ?: throw new RuntimeException('The connected Meta Ad Account has no stored access token. Please reconnect it.');
@@ -813,7 +1043,16 @@ class MetaAdsService
         $lower = is_array($row) && is_numeric($row['users_lower_bound'] ?? null) ? (int) $row['users_lower_bound'] : -1;
         $upper = is_array($row) && is_numeric($row['users_upper_bound'] ?? null) ? (int) $row['users_upper_bound'] : -1;
 
-        return $lower >= 0 && $upper >= $lower ? ['users_lower_bound' => $lower, 'users_upper_bound' => $upper] : null;
+        $audience = $lower >= 0 && $upper >= $lower ? ['users_lower_bound' => $lower, 'users_upper_bound' => $upper] : null;
+        // 2026-12-02: with an objective and a daily budget, also the estimated daily reach and results.
+        $wantsDaily = $objective !== null && $dailyBudget !== null && $dailyBudget > 0;
+        $daily = $wantsDaily ? $this->dailyEstimate($adAccount, $accessToken, $account, $targeting, $placements, $objective, $dailyBudget, $tracking) : null;
+
+        if ($audience === null && $daily === null) {
+            return null;
+        }
+
+        return ($audience ?? ['users_lower_bound' => null, 'users_upper_bound' => null]) + ($wantsDaily ? ['daily' => $daily] : []);
     }
 
     /** @param list<string> $placements */
@@ -945,6 +1184,40 @@ class MetaAdsService
         }
 
         return $adAccount;
+    }
+
+    /**
+     * 2026-12-02 — a token for Meta's targeting searches (locations, interests, job titles). These are reads
+     * that need any valid Meta token, not the Ad Account itself: the client's Ad Account, else its Page or
+     * Instagram connection, else the platform's own Meta app (app_id|app_secret, Admin → Social settings).
+     * A client connection known to be expired / revoked is skipped. Returns [token, the connection or null].
+     *
+     * @return array{0: string, 1: SocialAccount|null}
+     */
+    private function searchToken(Account $account, string $operation): array
+    {
+        $connections = SocialAccount::query()->forAccount($account->id)
+            ->whereIn('asset_type', ['meta_ad_account', 'facebook_page', 'instagram'])
+            ->whereNotNull('access_token')
+            ->get()
+            ->sortBy(fn (SocialAccount $s) => array_search($s->asset_type, ['meta_ad_account', 'facebook_page', 'instagram'], true));
+
+        foreach ($connections as $connection) {
+            try {
+                app(SocialConnectionService::class)->assertUsable($connection, $operation);
+            } catch (Throwable) {
+                continue;
+            }
+
+            return [(string) $connection->access_token, $connection];
+        }
+
+        $app = \App\Models\SocialProviderConfig::findByProviderCached('meta');
+        if ($app?->client_id && $app?->client_secret) {
+            return [$app->client_id.'|'.$app->client_secret, null];
+        }
+
+        throw new RuntimeException('To search areas and interests, connect your Meta (Facebook) account in Social Accounts first. You can still use "Use my current location" with a radius.');
     }
 
     /** The tenant's connected Facebook Page, if any — used as promoted_object/creative page_id. */
@@ -1081,6 +1354,18 @@ class MetaAdsService
             $body['destination_type'] = 'WHATSAPP';
         }
 
+        // 2026-12-02 — a website ad (Traffic / Sales) sends people to the advertiser's site; a Sales ad
+        // optimises for the chosen pixel event.
+        if (in_array($objective, self::WEBSITE_OBJECTIVES, true)) {
+            $body['destination_type'] = 'WEBSITE';
+        }
+        if ($objective === 'SALES') {
+            $body['promoted_object'] = [
+                'pixel_id' => (string) $payload['pixel_id'],
+                'custom_event_type' => (string) $payload['conversion_event'],
+            ];
+        }
+
         $response = $this->post($accessToken, "/{$adAccountId}/adsets", $body);
 
         return $this->createdId($response);
@@ -1214,10 +1499,20 @@ class MetaAdsService
         $allowedCtas = self::CALL_TO_ACTIONS[$objective] ?? ['LEARN_MORE'];
         $cta = in_array($creative['call_to_action'] ?? null, $allowedCtas, true) ? $creative['call_to_action'] : $allowedCtas[0];
 
+        // 2026-12-02: Traffic / Sales (and Awareness when given) go to the advertiser's website; it used to
+        // be the Facebook Page for every objective, so a "site visits" ad never reached the site.
+        $link = ! empty($creative['link_url']) && ! in_array($objective, ['LEAD_GENERATION', 'MESSAGES', 'CLICK_TO_WHATSAPP'], true)
+            ? (string) $creative['link_url']
+            : 'https://www.facebook.com/'.$page->provider_id;
+
+        if (! empty($creative['video_url'])) {
+            return $this->createVideoCreative($adAccountId, $accessToken, $page, $creative, $objective, $cta, $link, $instagramActorId);
+        }
+
         $linkData = [
             'message' => $creative['primary_text'],
             'name' => $creative['headline'],
-            'link' => 'https://www.facebook.com/'.$page->provider_id,
+            'link' => $link,
             'call_to_action' => array_filter([
                 'type' => $cta,
                 // QA fixes (2026-10-14): the instant form a lead ad opens.
@@ -1248,6 +1543,57 @@ class MetaAdsService
                 // the Page). Sent only when an Instagram asset is connected.
                 'instagram_actor_id' => $instagramActorId,
                 'link_data' => $linkData,
+            ], fn ($v) => $v !== null),
+        ]);
+
+        return $this->createdId($response);
+    }
+
+    /**
+     * 2026-12-02 — a video ad. Meta needs the video uploaded to the ad account first (POST act_x/advideos with
+     * file_url, a public URL of the uploaded file) and a cover image: the one uploaded with the ad, else the
+     * thumbnail Meta made for the video. [Fact] documented AdCreative video_data contract.
+     */
+    private function createVideoCreative(string $adAccountId, string $accessToken, SocialAccount $page, array $creative, string $objective, string $cta, string $link, ?string $instagramActorId): string
+    {
+        $videoId = $this->createdId($this->post($accessToken, "/{$adAccountId}/advideos", [
+            'file_url' => (string) $creative['video_url'],
+            'name' => $creative['headline'],
+        ]));
+
+        $cover = $creative['image_url'] ?? null;
+        if (empty($cover)) {
+            try {
+                $cover = Http::withToken($accessToken)->timeout(10)
+                    ->get('https://graph.facebook.com/'.self::API_VERSION."/{$videoId}", ['fields' => 'picture'])
+                    ->json('picture');
+            } catch (Throwable) {
+                $cover = null;
+            }
+        }
+        if (empty($cover)) {
+            throw new RuntimeException('Meta has not made a cover image for the video yet. Add a cover image (thumbnail) for the video ad and launch again.');
+        }
+
+        $value = match (true) {
+            $objective === 'LEAD_GENERATION' && ! empty($creative['lead_gen_form_id']) => ['lead_gen_form_id' => (string) $creative['lead_gen_form_id']],
+            $objective === 'CLICK_TO_WHATSAPP' => ['app_destination' => 'WHATSAPP'],
+            default => ['link' => $link],
+        };
+
+        $response = $this->post($accessToken, "/{$adAccountId}/adcreatives", [
+            'name' => $creative['headline'],
+            'object_story_spec' => array_filter([
+                'page_id' => $page->provider_id,
+                'instagram_actor_id' => $instagramActorId,
+                'video_data' => array_filter([
+                    'video_id' => $videoId,
+                    'image_url' => (string) $cover,
+                    'title' => $creative['headline'],
+                    'message' => $creative['primary_text'],
+                    'call_to_action' => ['type' => $cta, 'value' => $value],
+                    'page_welcome_message' => self::welcomeMessageSpec($objective, $creative),
+                ], fn ($v) => $v !== null),
             ], fn ($v) => $v !== null),
         ]);
 

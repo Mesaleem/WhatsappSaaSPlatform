@@ -14,6 +14,7 @@ import { extractErrorMessage } from '../../utils/apiError';
 import { TableSkeletonRows } from '../../components/common/Skeleton';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import DismissibleAlert from '../../components/common/DismissibleAlert';
+import { ExportMenu } from '../../components/common/ImportExport';
 
 const ENGINE_BADGE: Record<EngineType, string> = {
   qr: 'bg-blue-50 text-blue-700 ring-blue-600/20',
@@ -261,6 +262,11 @@ export default function AccountsPage() {
           >
             <RefreshCw className="h-4 w-4" />
           </button>
+          {/* 2026-12-02 - the client list as CSV / Excel, with the filters on screen. */}
+          <ExportMenu
+            path="/admin/accounts/export"
+            params={{ search, status: statusFilter, from, to, account_type: 'client', agent_id: agentFilter }}
+          />
           <button
             onClick={openCreate}
             className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"

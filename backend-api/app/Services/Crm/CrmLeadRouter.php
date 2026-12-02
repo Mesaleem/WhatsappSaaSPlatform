@@ -21,6 +21,9 @@ use Throwable;
  * round robin among active members with CRM access) when it has no assignee
  * yet, and notifies the assignee (in-app + email). Without an assignee the
  * account's admins get an in-app notice instead. Never throws.
+ *
+ * New-lead WhatsApp alert (owner request 2026-12-02): on a QR account the business also gets
+ * a WhatsApp message with the lead's details — see sendWhatsAppAlert().
  */
 class CrmLeadRouter
 {
@@ -39,6 +42,8 @@ class CrmLeadRouter
             }
 
             $this->notify($lead, $settings);
+
+            $this->sendWhatsAppAlert($lead, $settings);
 
             \App\Services\Webhooks\WebhookDispatcher::fire((int) $lead->account_id, 'crm.lead.created', self::webhookPayload($lead));
 
@@ -119,6 +124,64 @@ class CrmLeadRouter
 
             return $next;
         });
+    }
+
+    /**
+     * Owner request 2026-12-02 — "when a lead comes, the CRM person gets its details on WhatsApp".
+     *
+     * Sent over the account's own QR number (Meta would need an approved template for a business-
+     * initiated message, so Meta accounts are skipped). Goes to the assigned person's profile phone;
+     * with nobody assigned (or no phone on their profile) to the alert number from Sales Settings,
+     * else the account's main phone. Not sent when the setting is off, for a lead typed in by hand,
+     * or for a Meta lead-form lead (MetaLeadWebhookHandler::notifyTenant() already alerts those).
+     */
+    private function sendWhatsAppAlert(CrmLead $lead, CrmLeadSetting $settings): void
+    {
+        if (! ($settings->whatsapp_alert ?? true) || ($lead->source ?: CrmLead::SOURCE_MANUAL) === CrmLead::SOURCE_MANUAL) {
+            return;
+        }
+        if ($lead->capture_lead_id !== null && $lead->captureLead?->provider === 'meta') {
+            return;
+        }
+
+        $account = Account::query()->with('currentSubscription')->find($lead->account_id);
+        if ($account === null || $account->currentSubscription?->engine_type !== 'qr') {
+            return;
+        }
+
+        $assignee = $lead->assigned_user_id !== null ? User::query()->find($lead->assigned_user_id) : null;
+        $candidates = [$assignee?->phone_number, $settings->whatsapp_alert_number, $account->primary_phone];
+        $phone = '';
+        foreach ($candidates as $candidate) {
+            $phone = \App\Support\PhoneNumberNormalizer::normalize((string) $candidate);
+            if ($phone !== '') {
+                break;
+            }
+        }
+        if ($phone === '') {
+            return;
+        }
+        // Do not send the alert to the lead itself (a business testing with its own number).
+        $leadPhone = \App\Support\PhoneNumberNormalizer::normalize((string) ($lead->contact?->phone_number ?? ''));
+        if ($leadPhone !== '' && $leadPhone === $phone) {
+            return;
+        }
+
+        $lines = ['🔔 New lead', 'Name: '.(trim((string) ($lead->contact?->name ?? '')) ?: 'Not given')];
+        if ($leadPhone !== '') {
+            $lines[] = 'Phone: +'.ltrim($leadPhone, '+');
+        }
+        if (filled($lead->contact?->email)) {
+            $lines[] = 'Email: '.$lead->contact->email;
+        }
+        $lines[] = 'Source: '.ucfirst(str_replace('_', ' ', (string) $lead->source));
+        if ($assignee !== null) {
+            $lines[] = 'Assigned to: '.$assignee->name;
+        }
+        $lines[] = 'Open: '.$this->mailer->url('/crm/leads');
+
+        \App\Jobs\SendLeadWhatsAppAlertJob::dispatch((int) $account->id, (int) $lead->id, $phone, implode("
+", $lines))->afterCommit();
     }
 
     private function notify(CrmLead $lead, CrmLeadSetting $settings): void

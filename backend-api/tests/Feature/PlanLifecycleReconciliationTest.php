@@ -388,14 +388,14 @@ class PlanLifecycleReconciliationTest extends TestCase
     {
         // Phase 7 Task 1.5: journey_automation became QR-supported (owner
         // decision) and is now received; the provider dimension is still
-        // independent, shown with ads (a QR refusal) bundled in-test.
+        // independent, shown with commerce (a QR refusal since ads moved to QR on 2026-12-02) bundled in-test.
         Plan::where('slug', 'growth')->firstOrFail()->capabilities()->syncWithoutDetaching([
-            $this->capabilityId('ads') => ['usage_limit' => null],
+            $this->capabilityId('commerce') => ['usage_limit' => null],
         ]);
         ['account' => $account] = $this->tenant('growth');
 
-        $this->assertContains('ads', Plan::where('slug', 'growth')->firstOrFail()->capabilities->pluck('slug')->all());
-        $this->assertNotContains('ads', $this->heldBy($account));
+        $this->assertContains('commerce', Plan::where('slug', 'growth')->firstOrFail()->capabilities->pluck('slug')->all());
+        $this->assertNotContains('commerce', $this->heldBy($account));
         $this->assertContains('journey_automation', $this->heldBy($account));
     }
 

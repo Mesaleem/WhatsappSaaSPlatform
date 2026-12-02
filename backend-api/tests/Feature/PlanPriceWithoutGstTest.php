@@ -24,7 +24,8 @@ class PlanPriceWithoutGstTest extends TestCase
         $response = $this->getJson('/api/public/plans')->assertOk();
         $this->assertEquals(0, $response->json('tax_rate'));
         $plans = collect($response->json('data'))->keyBy('key');
-        foreach (['starter' => '599.00', 'growth' => '1999.00', 'business' => '7999.00'] as $slug => $price) {
+        // The public line-up since 2026-12-02 (Growth / Business are hidden).
+        foreach (['starter' => '599.00', 'education' => '1499.00', 'meta_ads_crm' => '1499.00'] as $slug => $price) {
             $this->assertSame($price, $plans[$slug]['total_amount'], $slug);
             $this->assertSame('0.00', $plans[$slug]['tax_amount'], $slug);
         }

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Loader2, RefreshCw, X, XCircle } from 'lucide-react';
 import accountService from '../../services/accountService';
 import type { Account } from '../../types/account';
 import type { ExpiringSoonAccount } from '../../types/analytics';
 import CreateAccountModal from './CreateAccountModal';
 import DismissibleAlert from '../common/DismissibleAlert';
+import { Pagination } from '../common/DataTableControls';
 
 function extractMessage(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
@@ -34,24 +35,44 @@ function urgencyBadge(daysRemaining: number): string {
  */
 export default function ExpiringSoonModal({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<ExpiringSoonAccount[]>([]);
+  // 2026-12-02: a page at a time (thousands of clients can be due), with a name search.
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(25);
+  const [meta, setMeta] = useState({ lastPage: 1, total: 0 });
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [renewTarget, setRenewTarget] = useState<Account | null>(null);
   const [loadingRenewId, setLoadingRenewId] = useState<number | null>(null);
 
-  const load = () => {
+  const load = useCallback(() => {
     setIsLoading(true);
     setError(null);
     accountService
-      .expiringSoon()
-      .then(setRows)
+      .expiringSoon({ page, per_page: perPage, search: query || undefined })
+      .then((res) => {
+        setRows(res.data);
+        setMeta({ lastPage: res.last_page, total: res.total });
+      })
       .catch((err) => setError(extractMessage(err, 'Failed to load expiring accounts.')))
       .finally(() => setIsLoading(false));
-  };
+  }, [page, perPage, query]);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
+
+  // Search as you type, after a short pause; a new search starts at page 1.
+  useEffect(() => {
+    const term = search.trim();
+    if (term === query) return undefined;
+    const t = setTimeout(() => {
+      setQuery(term);
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [search, query]);
 
   const openRenew = async (accountId: number) => {
     setLoadingRenewId(accountId);
@@ -76,6 +97,7 @@ export default function ExpiringSoonModal({ onClose }: { onClose: () => void }) 
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-amber-500" />
             <h2 className="text-lg font-semibold text-slate-900">Expiring in 7 Days</h2>
+            {meta.total > 0 && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">{meta.total.toLocaleString()}</span>}
           </div>
           <div className="flex items-center gap-2">
             <button onClick={load} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600" title="Refresh">
@@ -88,6 +110,14 @@ export default function ExpiringSoonModal({ onClose }: { onClose: () => void }) 
         </div>
 
         <div className="px-6 py-4">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search client name"
+            aria-label="Search client name"
+            className="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+          />
           {error && (
             <DismissibleAlert className="mb-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               <XCircle className="h-4 w-4 flex-shrink-0" />
@@ -100,7 +130,7 @@ export default function ExpiringSoonModal({ onClose }: { onClose: () => void }) 
               <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
             </div>
           ) : rows.length === 0 ? (
-            <p className="py-10 text-center text-sm text-slate-400">No accounts expiring in the next 7 days.</p>
+            <p className="py-10 text-center text-sm text-slate-400">{query ? 'No client matches this search.' : 'No accounts expiring in the next 7 days.'}</p>
           ) : (
             <div className="overflow-hidden rounded-lg border border-slate-200">
               <table className="w-full divide-y divide-slate-200 text-sm">
@@ -140,6 +170,18 @@ export default function ExpiringSoonModal({ onClose }: { onClose: () => void }) 
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {!isLoading && meta.total > 0 && (
+            <div className="mt-3">
+              <Pagination
+                page={page}
+                lastPage={meta.lastPage}
+                total={meta.total}
+                perPage={perPage}
+                onPageChange={setPage}
+                onPerPageChange={(n) => { setPerPage(n); setPage(1); }}
+              />
             </div>
           )}
         </div>

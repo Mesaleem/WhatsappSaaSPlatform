@@ -85,7 +85,7 @@ export default function RecordPaymentModal({
         </p>
         <div className="mt-4 space-y-3">
           <label className="block text-xs font-medium text-slate-600">
-            Amount *
+            Amount <span className="text-red-500">*</span>
             <input className={inputClass} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
             {field('amount')}
           </label>

@@ -38,9 +38,12 @@ function MaskedSecretField({
   value,
   onChange,
   placeholder,
+  required = false,
 }: {
   label: string;
   isSet: boolean;
+  /** Shows the red required mark next to the label. */
+  required?: boolean;
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
@@ -50,7 +53,15 @@ function MaskedSecretField({
   return (
     <div>
       <div className="flex items-center justify-between">
-        <label className="text-xs font-medium text-slate-700">{label}</label>
+        <label className="text-xs font-medium text-slate-700">
+          {label}
+          {required && (
+            <>
+              {' '}
+              <span className="text-red-500">*</span>
+            </>
+          )}
+        </label>
         {!isEditing && (
           <button
             type="button"
@@ -221,10 +232,21 @@ function ProviderCard({ config, onSaved }: ProviderCardProps) {
         </button>
       </div>
 
+      <p className="mt-3 text-xs text-slate-500">
+        {isActive ? (
+          <>
+            <span className="text-red-500">*</span> required while this provider is enabled (Client ID, Secret and Redirect URI make it
+            &quot;Configured&quot;)
+          </>
+        ) : (
+          'Client ID, Client Secret and Redirect URI are required only when the provider is enabled.'
+        )}
+      </p>
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <MaskedSecretField
           label="Client ID"
           isSet={config.client_id_set}
+          required={isActive && !config.client_id_set}
           value={clientId}
           onChange={setClientId}
           placeholder="App / Client ID"
@@ -232,12 +254,21 @@ function ProviderCard({ config, onSaved }: ProviderCardProps) {
         <MaskedSecretField
           label="Client Secret"
           isSet={config.client_secret_set}
+          required={isActive && !config.client_secret_set}
           value={clientSecret}
           onChange={setClientSecret}
           placeholder="App / Client Secret"
         />
         <div>
-          <label className="text-xs font-medium text-slate-700">Redirect URI</label>
+          <label className="text-xs font-medium text-slate-700">
+            Redirect URI
+            {isActive && (
+              <>
+                {' '}
+                <span className="text-red-500">*</span>
+              </>
+            )}
+          </label>
           <input
             value={redirectUri}
             onChange={(e) => setRedirectUri(e.target.value)}

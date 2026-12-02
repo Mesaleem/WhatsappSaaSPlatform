@@ -108,11 +108,17 @@ export function ProtectedRoute({ children, permission, role, strictRole, module,
     return <Navigate to="/unauthorized" replace />;
   }
 
+  // 2026-12-02 (owner): a Free Trial client opening a feature its trial does not include goes to Billing to
+  // upgrade, instead of an "unauthorized" page.
+  const onTrial = !superAdmin && Boolean(user.account?.on_trial);
+
   if (module && !hasModule(module)) {
+    if (onTrial) return <Navigate to={`/billing?upgrade=${encodeURIComponent(location.pathname)}`} replace />;
     return <Navigate to="/unauthorized" state={{ reason: 'module' }} replace />;
   }
 
   if (capability && !superAdmin && user.capabilities && !user.capabilities[capability]) {
+    if (onTrial) return <Navigate to={`/billing?upgrade=${encodeURIComponent(location.pathname)}`} replace />;
     return <Navigate to="/unauthorized" state={{ reason: 'capability' }} replace />;
   }
 

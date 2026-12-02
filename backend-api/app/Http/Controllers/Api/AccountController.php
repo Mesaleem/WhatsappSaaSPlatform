@@ -97,15 +97,10 @@ class AccountController extends Controller
      * debounced client-side); ?status filters by the account's own status
      * (the status filter dropdown), independent of its subscription status.
      */
-    public function index(Request $request): JsonResponse
+    /** The Clients list query (index() and export()), before ordering and paging. */
+    private function indexQuery(Request $request, bool $isSuperAdmin, ?int $agentScopeId)
     {
-        $perPage = min((int) $request->integer('per_page', 15), 100);
-
-        // 3-Tier Hierarchy & Agent-Client Scope Engine (Phase 1).
-        $isSuperAdmin = (bool) $request->user()?->isSuperAdmin();
-        $agentScopeId = $this->callerAgentScopeId($request);
-
-        $accounts = Account::query()
+        return Account::query()
             ->with(['currentSubscription', 'owner:id,name,email,account_id', 'agent:id,company_name,account_type'])
             ->when($request->filled('search'), function ($query) use ($request) {
                 $search = $request->string('search')->toString();
@@ -163,7 +158,67 @@ class AccountController extends Controller
             })
             ->when($request->filled('to'), function ($query) use ($request) {
                 $query->whereDate('created_at', '<=', $request->date('to'));
-            })
+            });
+    }
+
+    /**
+     * GET /api/admin/accounts/export — the Clients list as CSV / Excel (2026-12-02, owner request): the same
+     * filters and the same Agent scope as index(), so an Agent exports only its own clients.
+     */
+    public function export(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $request->validate([
+            'search' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'status' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'account_type' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'agent_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'nullable', 'integer'],
+            'page' => ['sometimes', 'nullable', 'integer'],
+            'from' => ['sometimes', 'nullable', 'date'],
+            'to' => ['sometimes', 'nullable', 'date'],
+        ]);
+
+        $isSuperAdmin = (bool) $request->user()?->isSuperAdmin();
+        $query = $this->indexQuery($request, $isSuperAdmin, $this->callerAgentScopeId($request));
+
+        $headers = ['ID', 'Company', 'Type', 'Status', 'Primary phone', 'Owner', 'Owner email', 'Agent', 'Plan engine', 'Billing', 'Plan status', 'Expires on', 'Created on'];
+        $rows = (function () use ($query) {
+            foreach ($query->lazyByIdDesc(500, 'accounts.id', 'id') as $a) {
+                $sub = $a->currentSubscription;
+                yield [
+                    $a->id, $a->company_name, $a->account_type, $a->status, $a->primary_phone,
+                    $a->owner?->name, $a->owner?->email, $a->agent?->company_name,
+                    $sub?->engine_type, $sub?->billing_model, $sub?->status,
+                    $sub?->expires_at?->format('Y-m-d'), $a->created_at?->format('Y-m-d'),
+                ];
+            }
+        })();
+
+        return \App\Support\TabularExport::download($request, 'clients', $headers, $rows, 'Clients');
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        // 2026-12-02 red-team fix: an array or a negative per_page used to reach the
+        // query builder and fail with a 500 (SQL error / "Array to string conversion").
+        $request->validate([
+            'search' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'status' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'account_type' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'agent_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'nullable', 'integer'],
+            'page' => ['sometimes', 'nullable', 'integer'],
+            'from' => ['sometimes', 'nullable', 'date'],
+            'to' => ['sometimes', 'nullable', 'date'],
+        ]);
+
+        $perPage = max(1, min((int) $request->integer('per_page', 15), 100));
+
+        // 3-Tier Hierarchy & Agent-Client Scope Engine (Phase 1).
+        $isSuperAdmin = (bool) $request->user()?->isSuperAdmin();
+        $agentScopeId = $this->callerAgentScopeId($request);
+
+        $accounts = $this->indexQuery($request, $isSuperAdmin, $agentScopeId)
             ->latest('id')
             ->paginate($perPage);
 
@@ -245,6 +300,14 @@ class AccountController extends Controller
      */
     public function expiringSoon(Request $request): JsonResponse
     {
+        // 2026-12-02 (owner: "it takes time to open"): one page at a time (?page, ?per_page up to 100, ?search on
+        // the company name), sorted by renewal date in the database. It used to load every expiring client and
+        // refresh each one's status before answering (2,856 rows → a long wait).
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:120'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
         $now = now();
         $window = $now->copy()->addDays(7);
 
@@ -252,39 +315,40 @@ class AccountController extends Controller
         // forced isolation as index() above.
         $agentScopeId = $this->callerAgentScopeId($request);
 
-        $accounts = Account::query()
+        $expiresAt = \App\Models\Subscription::query()->select('expires_at')
+            ->whereColumn('subscriptions.account_id', 'accounts.id')
+            ->orderByDesc('starts_at')->orderByDesc('id')->limit(1);
+
+        $page = Account::query()
             ->with(['currentSubscription', 'owner:id,name,email,account_id'])
             ->when($agentScopeId, fn ($query, $scopeId) => $query->ownedByAgent($scopeId))
             ->whereHas('currentSubscription', function ($q) use ($now, $window) {
                 $q->where('status', 'active')->whereBetween('expires_at', [$now, $window]);
             })
-            ->get();
-
-        $accounts->each(fn (Account $account) => $account->currentSubscription?->refreshStatus());
+            ->when($filters['search'] ?? null, fn ($q, $term) => $q->where('company_name', 'like', '%'.addcslashes($term, '%_\\').'%'))
+            ->orderBy($expiresAt)
+            ->orderBy('accounts.id')
+            ->paginate((int) ($filters['per_page'] ?? 25));
 
         $today = $now->copy()->startOfDay();
+        $page->getCollection()->each(fn (Account $account) => $account->currentSubscription?->refreshStatus());
+        $page->setCollection($page->getCollection()->map(function (Account $account) use ($today) {
+            $sub = $account->currentSubscription;
 
-        $rows = $accounts
-            ->filter(fn (Account $account) => $account->currentSubscription?->status === 'active')
-            ->map(function (Account $account) use ($today) {
-                $sub = $account->currentSubscription;
+            return [
+                'account_id' => $account->id,
+                'company_name' => $account->company_name,
+                'plan_label' => ucwords(str_replace('_', ' ', $sub->billing_model)).' ('.strtoupper($sub->engine_type).')',
+                'expires_at' => $sub->expires_at,
+                // Calendar-day distance (not a raw hour count), so
+                // "expires in 6 hours" and "expires in 6 hours,
+                // tomorrow" both read as sensible whole-day counts
+                // rather than both rounding to "0 days".
+                'days_remaining' => max(0, $today->diffInDays($sub->expires_at->copy()->startOfDay())),
+            ];
+        }));
 
-                return [
-                    'account_id' => $account->id,
-                    'company_name' => $account->company_name,
-                    'plan_label' => ucwords(str_replace('_', ' ', $sub->billing_model)).' ('.strtoupper($sub->engine_type).')',
-                    'expires_at' => $sub->expires_at,
-                    // Calendar-day distance (not a raw hour count), so
-                    // "expires in 6 hours" and "expires in 6 hours,
-                    // tomorrow" both read as sensible whole-day counts
-                    // rather than both rounding to "0 days".
-                    'days_remaining' => max(0, $today->diffInDays($sub->expires_at->copy()->startOfDay())),
-                ];
-            })
-            ->sortBy('days_remaining')
-            ->values();
-
-        return response()->json(['data' => $rows]);
+        return response()->json($page);
     }
 
     /**
@@ -381,7 +445,8 @@ class AccountController extends Controller
 
         $rules = [
             'company_name' => ['required', 'string', 'max:255'],
-            'primary_phone' => ['nullable', 'string', 'max:32'],
+            // 2026-12-02 (owner): a phone number is required — lead alerts and notices go to it.
+            'primary_phone' => ['required', 'string', 'max:32', 'regex:/^\+?[0-9 ()-]{8,20}$/'],
             'status' => ['sometimes', Rule::in(self::ACCOUNT_STATUSES)],
 
             'admin_name' => ['required', 'string', 'max:255'],
@@ -391,7 +456,7 @@ class AccountController extends Controller
             // schema itself has no phone field of its own (spec's
             // explicit note), so this is stored on the created admin
             // User's phone_number column, same as any other team member.
-            'admin_phone' => ['nullable', 'string', 'max:32'],
+            'admin_phone' => ['required', 'string', 'max:32', 'regex:/^\+?[0-9 ()-]{8,20}$/'],
             'admin_password' => ['required', 'string', 'min:8'],
 
             'engine_type' => ['required', Rule::in(self::ENGINE_TYPES)],
@@ -455,7 +520,10 @@ class AccountController extends Controller
             $rules['starts_at'] = ['nullable', 'date'];
             // QA fixes (2026-10-14): a public plan only — never another client's
             // custom plan, and never the hidden website trial.
-            $rules['plan_key'] = ['required', 'string', Rule::exists('plans', 'slug')->where('is_active', true)->whereNull('account_id')->where('slug', '!=', Plan::TRIAL_SLUG)];
+            // 2026-12-02 red-team fix: whereNot, not where('slug', '!=', ...). A validation
+            // rule's where() takes (column, value) only, so the old call read as
+            // "slug != '='" and let an agent provision the hidden trial plan.
+            $rules['plan_key'] = ['required', 'string', Rule::exists('plans', 'slug')->where('is_active', true)->whereNull('account_id')->whereNot('slug', Plan::TRIAL_SLUG)];
             // What the client actually paid; defaults to the plan's total. Super Admin
             // only (QA fixes, 2026-10-14) — an agent could otherwise give a plan away for 0.
             if ($isSuperAdmin) {
@@ -560,6 +628,12 @@ class AccountController extends Controller
                 'account_type' => $data['account_type'],
                 'agent_id' => $data['agent_id'],
             ]);
+
+            // Manage Clients red-team fix (2026-12-02): a non-active status the Super Admin
+            // sets at creation is locked the same way as one set in update().
+            if ($account->status !== 'active' && $request->user()?->isSuperAdmin()) {
+                $account->forceFill(['suspended_by_super_admin' => true])->save();
+            }
 
             // Corrected Unified Client & Admin User Creation — the Account
             // record is created first, then the initial admin User is
@@ -727,7 +801,7 @@ class AccountController extends Controller
         abort_if($blocked !== [], 403, 'You are not allowed to sell this plan ('.implode(', ', $blocked).'). Ask the Super Admin.');
     }
 
-    private function provisionPlan(Account $account, array $data, User $actor): void
+    private function provisionPlan(Account $account, array $data, User $actor, bool $isPlanChange = false): void
     {
         $plan = Plan::where('slug', $data['plan_key'])->where('is_active', true)->firstOrFail();
         $taxRate = PaymentGatewayController::TAX_RATE;
@@ -759,10 +833,10 @@ class AccountController extends Controller
             app(ManualPaymentService::class)->record($invoice, $actor, [
                 'amount' => $total,
                 'method' => $data['payment_method'],
-                'transaction_id' => ($data['transaction_id'] ?? null) ?: 'NEW-CLIENT-'.$account->id.'-'.now()->format('YmdHis'),
+                'transaction_id' => ($data['transaction_id'] ?? null) ?: ($isPlanChange ? 'PLAN-CHANGE-' : 'NEW-CLIENT-').$account->id.'-'.now()->format('YmdHis'),
                 'paid_on' => $paidOn,
                 'term_starts_on' => $termStart,
-                'note' => 'Plan given when the client was created.',
+                'note' => $isPlanChange ? 'Plan changed from Edit Client.' : 'Plan given when the client was created.',
             ]);
         } catch (WhatsAppNumberException $e) {
             // Thrown inside store()'s transaction, so the half-made client is rolled back too.
@@ -772,6 +846,65 @@ class AccountController extends Controller
                 'errors' => ['plan_key' => [$e->getMessage()]],
             ], $e->status));
         }
+    }
+
+    /**
+     * POST /api/admin/accounts/{id}/change-plan (owner request 2026-12-02) — puts an EXISTING
+     * client on a plan from Edit Client, exactly like Create Client does for a new one: a plan
+     * invoice is issued and recorded as paid (ManualPaymentService), which switches the plan's
+     * features, engine, term, quota and menu (InvoiceCreditService::markPaidAndCreditQuota).
+     * Same rules as store(): a public active plan only (never the trial or another client's
+     * custom plan); an Agent only for its own sub-clients, only plans it may sell, always at the
+     * plan's price; only the Super Admin may record a different amount (plan_total).
+     */
+    public function changePlan(Request $request, int $id): JsonResponse
+    {
+        $account = Account::findOrFail($id);
+        $this->assertCallerCanAccessAccount($request, $account);
+        $agentScopeId = $this->callerAgentScopeId($request);
+        $isSuperAdmin = (bool) $request->user()?->isSuperAdmin();
+
+        abort_if($account->isPlatformAccount() || $account->is_platform_device, 422, 'The platform account has no plan.');
+        abort_if($account->account_type !== 'client', 422, 'Only a client can be put on a plan here.');
+        // A paid plan's features are only granted to an active account
+        // (PlanEntitlementReconciliationService). A suspension is a deliberate block, so it
+        // must be lifted first; an expired account is renewed by the plan (below).
+        abort_if($account->status === 'suspended', 422, 'This client is suspended. Activate it before changing its plan.');
+
+        $rules = [
+            'plan_key' => ['required', 'string', Rule::exists('plans', 'slug')->where('is_active', true)->whereNull('account_id')->whereNot('slug', Plan::TRIAL_SLUG)],
+            'payment_method' => ['required', Rule::in(ManualPayment::METHODS)],
+            'transaction_id' => ['nullable', 'string', 'max:100', Rule::unique('manual_payments', 'transaction_id')],
+            'starts_at' => ['nullable', 'date'],
+        ];
+        if ($isSuperAdmin) {
+            $rules['plan_total'] = ['nullable', 'numeric', 'min:0'];
+        }
+        $data = $request->validate($rules);
+
+        if ($agentScopeId !== null) {
+            $this->assertAgentMaySellPlan($agentScopeId, (string) $data['plan_key']);
+        }
+
+        DB::transaction(function () use ($account, $data, $request) {
+            $plan = Plan::query()->with('capabilities:id,slug')->where('slug', $data['plan_key'])->firstOrFail();
+            $account->forceFill([
+                'module_assignment' => \App\Services\Access\PlanModules::assignmentFor($plan->capabilities->pluck('slug')->all(), $plan->engine_type),
+                'max_users_limit' => null,
+                // The new paid plan renews an expired account; without this its features stay off.
+                ...($account->status === 'expired' ? ['status' => 'active'] : []),
+            ])->save();
+
+            $this->provisionPlan($account, $data, $request->user(), isPlanChange: true);
+        });
+
+        $account = $account->fresh(['currentSubscription']);
+
+        return response()->json([
+            'message' => 'Plan changed.',
+            'data' => $account,
+            'plan_key' => $data['plan_key'],
+        ]);
     }
 
     /**
@@ -797,7 +930,7 @@ class AccountController extends Controller
 
         $rules = [
             'company_name' => ['sometimes', 'string', 'max:255'],
-            'primary_phone' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'primary_phone' => ['sometimes', 'required', 'string', 'max:32', 'regex:/^\+?[0-9 ()-]{8,20}$/'],
             'status' => ['sometimes', Rule::in(self::ACCOUNT_STATUSES)],
             // Module 9 — requests/minute allowed on this account's
             // external Developer API (Api\V1\*); see AppServiceProvider's
@@ -842,6 +975,21 @@ class AccountController extends Controller
         }
 
         $data = $request->validate($rules);
+
+        // Manage Clients red-team fix (2026-12-02): an Agent may suspend and re-activate its
+        // own sub-client, but not change a status the Super Admin set. The edit form always
+        // sends the current status, so an unchanged value is not a change. A Super Admin's
+        // non-active status locks it; becoming active clears the lock (Account::booted()).
+        if (array_key_exists('status', $data) && $data['status'] !== $account->status) {
+            abort_if(
+                ! $isSuperAdmin && $account->suspended_by_super_admin,
+                403,
+                'The Super Admin set this client\'s status. Only the Super Admin can change it.'
+            );
+            if ($isSuperAdmin && $data['status'] !== 'active') {
+                $account->suspended_by_super_admin = true;
+            }
+        }
 
         $isConvertingType = array_key_exists('account_type', $data) && $data['account_type'] !== $account->account_type;
         $newType = $data['account_type'] ?? $account->account_type;

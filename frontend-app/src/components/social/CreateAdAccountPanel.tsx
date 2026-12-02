@@ -96,7 +96,7 @@ export default function CreateAdAccountPanel({
       ) : (
         <div className="mt-2 space-y-2">
           <label className="block text-xs font-medium text-slate-700">
-            Business portfolio
+            Business portfolio <span className="text-red-500">*</span>
             <select value={businessId} onChange={(e) => setBusinessId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm">
               <option value="">Choose…</option>
               {businesses.map((b) => (
@@ -107,7 +107,7 @@ export default function CreateAdAccountPanel({
             </select>
           </label>
           <label className="block text-xs font-medium text-slate-700">
-            Ad account name
+            Ad account name <span className="text-red-500">*</span>
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm" />
           </label>
           <button

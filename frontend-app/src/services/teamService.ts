@@ -1,6 +1,5 @@
 import axiosInstance from '../core/api/axiosInstance';
-import type { AssignableRole, InviteTeamUserPayload, TeamUser, TeamUsersScope, UpdateTeamUserPayload } from '../types/team';
-import type { TeamMemberPermissions, UpdateTeamMemberPermissionsPayload } from '../types/permissions';
+import type { AccessRolesResponse, AssignableRole, ClientRole, ClientRolePayload, InviteTeamUserPayload, TeamUser, TeamUsersScope, UpdateTeamUserPayload } from '../types/team';
 
 /**
  * Client-User Mapping — every mutating call below now takes an optional
@@ -25,6 +24,31 @@ const teamService = {
   listUsers() {
     return axiosInstance
       .get<{ data: TeamUser[]; scope: TeamUsersScope }>('/team/users')
+      .then((res) => res.data);
+  },
+
+  /** One page of the team roster, filtered on the server (2026-12-02: the global roster can be thousands of users). */
+  listUsersPage(params: {
+    page: number;
+    per_page: number;
+    search?: string;
+    role?: string;
+    status?: string;
+    client_id?: string;
+    from?: string;
+    to?: string;
+  }) {
+    const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v != null));
+    return axiosInstance
+      .get<{
+        data: TeamUser[];
+        scope: TeamUsersScope;
+        current_page: number;
+        last_page: number;
+        total: number;
+        per_page: number;
+        account_total: number | null;
+      }>('/team/users', { params: clean })
       .then((res) => res.data);
   },
 
@@ -56,17 +80,25 @@ const teamService = {
     return axiosInstance.get<{ data: AssignableRole[] }>('/team/roles').then((res) => res.data.data);
   },
 
-  /** Client Admin Granular Permission Matrix. */
-  getPermissions(id: number, accountId?: number) {
-    return axiosInstance
-      .get<{ data: TeamMemberPermissions }>(`/team/users/${id}/permissions`, accountParams(accountId))
-      .then((res) => res.data.data);
+  // 2026-12-02 - Team → Roles (access by role only; the per-person permission screen is gone).
+  accessRoles() {
+    return axiosInstance.get<AccessRolesResponse>('/team/access-roles').then((res) => res.data);
   },
-
-  updatePermissions(id: number, payload: UpdateTeamMemberPermissionsPayload, accountId?: number) {
-    return axiosInstance
-      .patch<{ message: string; data: TeamMemberPermissions }>(`/team/users/${id}/permissions`, payload, accountParams(accountId))
-      .then((res) => res.data);
+  createRole(payload: ClientRolePayload) {
+    return axiosInstance.post<{ message: string; data: ClientRole }>('/team/access-roles', payload).then((res) => res.data);
+  },
+  updateRole(id: number, payload: ClientRolePayload) {
+    return axiosInstance.put<{ message: string; data: ClientRole }>(`/team/access-roles/${id}`, payload).then((res) => res.data);
+  },
+  deleteRole(id: number) {
+    return axiosInstance.delete<{ message: string }>(`/team/access-roles/${id}`).then((res) => res.data);
+  },
+  /** This client's own version of a built-in role (Admin, User, Sales, Social marketer). */
+  updateBuiltInRole(name: string, permissions: string[]) {
+    return axiosInstance.put<{ message: string }>(`/team/access-roles/built-in/${encodeURIComponent(name)}`, { permissions }).then((res) => res.data);
+  },
+  resetBuiltInRole(name: string) {
+    return axiosInstance.delete<{ message: string }>(`/team/access-roles/built-in/${encodeURIComponent(name)}`).then((res) => res.data);
   },
 };
 

@@ -1,7 +1,7 @@
 import TourButton from './TourButton';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, Menu, RefreshCw, Zap } from 'lucide-react';
+import { Building2, Globe, Menu, RefreshCw, Zap } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useTenant } from '../../core/context/TenantContext';
 import { indigo, activeGradient } from '../../theme/signalIndigo';
@@ -206,6 +206,19 @@ export default function Header({
         <ExpiryHeaderChip />
         <QuotaBadge />
         <AiCreditChip />
+        {/* 2026-12-02 owner request: one button to open the public website (new tab, so the dashboard stays open). */}
+        <a
+          href="/home"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="View website"
+          title="View website"
+          data-testid="view-website"
+          className="flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+        >
+          <Globe className="h-5 w-5" />
+          <span className="hidden lg:inline">View website</span>
+        </a>
         {onRefresh && (
           <button
             type="button"

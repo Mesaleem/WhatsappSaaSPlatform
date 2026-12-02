@@ -79,7 +79,7 @@ export default function ResetPasswordPage() {
                 ['Confirm new password', confirm, setConfirm, 'confirm-password'] as const,
               ].map(([label, value, setter, id]) => (
                 <div key={id}>
-                  <label htmlFor={id} className="block text-sm font-medium text-slate-700">{label}</label>
+                  <label htmlFor={id} className="block text-sm font-medium text-slate-700">{label} <span className="text-red-500">*</span></label>
                   <div className="relative mt-1.5">
                     <Lock className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input id={id} type={show ? 'text' : 'password'} autoComplete="new-password" value={value} onChange={(e) => setter(e.target.value)} disabled={saving} className={input} />

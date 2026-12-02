@@ -72,11 +72,11 @@ export default function RecordPaymentModal({
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium text-slate-700">
-            Amount received (₹)
+            Amount received (₹) <span className="text-red-500">*</span>
             <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.trim())} className={fieldClass} aria-label="Amount received" />
           </label>
           <label className="text-sm font-medium text-slate-700">
-            Method
+            Method <span className="text-red-500">*</span>
             <select value={method} onChange={(e) => setMethod(e.target.value as typeof method)} className={fieldClass}>
               {CRM_PAYMENT_METHODS.map((m) => (
                 <option key={m} value={m}>

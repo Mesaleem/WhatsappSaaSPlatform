@@ -212,11 +212,14 @@ class SuperAdminPlatformAdsTest extends TestCase
         $this->graph['#^GET /v19\.0/search$#'] = ['data' => [
             ['key' => '2295411', 'name' => 'Mumbai', 'type' => 'city', 'country_code' => 'IN', 'country_name' => 'India', 'region' => 'Maharashtra'],
             ['key' => '1740', 'name' => 'Maharashtra', 'type' => 'region', 'country_code' => 'IN', 'country_name' => 'India'],
-            ['key' => 'x', 'name' => 'Zip', 'type' => 'zip'],
+            // 2026-12-02: pincodes and localities are targetable too; other Meta types are still dropped.
+            ['key' => 'IN:400001', 'name' => '400001', 'type' => 'zip', 'country_code' => 'IN'],
+            ['key' => 'x', 'name' => 'Some market', 'type' => 'geo_market'],
         ]];
 
         $this->actingAs($this->user($account))->getJson('/api/social/ads/locations?q=Mum')->assertOk()
-            ->assertJsonCount(2, 'data')
+            ->assertJsonCount(3, 'data')
+            ->assertJsonPath('data.2.type', 'zip')
             ->assertJsonPath('data.0', ['key' => '2295411', 'name' => 'Mumbai', 'type' => 'city', 'country_code' => 'IN', 'country_name' => 'India', 'region' => 'Maharashtra']);
         Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'type=adgeolocation') && str_contains($r->url(), 'q=Mum'));
 

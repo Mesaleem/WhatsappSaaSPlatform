@@ -81,6 +81,7 @@ export default function SendDocumentModal({ doc, onCancel, onDone }: { doc: CrmD
         <div className="mt-4 space-y-3">
           <label className="block text-sm font-medium text-slate-700">
             {channel === 'email' ? 'Email address' : channel === 'manual' ? 'Sent to' : 'WhatsApp number'}
+            {channel === 'manual' && <> <span className="text-red-500">*</span></>}
             <input value={recipient} onChange={(e) => setRecipient(e.target.value)} maxLength={191} className={fieldClass} />
           </label>
           {channel === 'manual' ? (

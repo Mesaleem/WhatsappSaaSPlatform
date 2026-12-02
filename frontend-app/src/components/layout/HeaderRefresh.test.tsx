@@ -39,3 +39,17 @@ describe('Header refresh button', () => {
     expect(screen.queryByRole('button', { name: 'Refresh this page' })).toBeNull();
   });
 });
+
+describe('Header view website button', () => {
+  it('opens the public website in a new tab', () => {
+    render(
+      <MemoryRouter>
+        <Header pageTitle="Dashboard" />
+      </MemoryRouter>,
+    );
+    const link = screen.getByRole('link', { name: 'View website' });
+    expect(link).toHaveAttribute('href', '/home');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+});

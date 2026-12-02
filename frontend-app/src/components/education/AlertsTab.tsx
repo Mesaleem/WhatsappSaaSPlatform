@@ -14,12 +14,13 @@ const ALERTS: Array<{ type: AlertType; title: string; hint: string }> = [
   { type: 'fee_reminder', title: 'Fee reminder', hint: 'Every morning: before the due date, on it, and after it while the fee is still unpaid.' },
   { type: 'fee_paid', title: 'Fee paid receipt', hint: 'When you record a payment: the amount, the fee and the balance left.' },
   { type: 'test_result', title: 'Test result', hint: 'When you press “Send results to parents” on a test.' },
+  { type: 'exam_reminder', title: 'Test reminder', hint: 'Every morning: to the parents of a class or batch that has a test coming up.' },
   { type: 'attendance_report', title: 'Attendance report', hint: 'Automatic report to parents: attendance and tests of the week (Monday), month (1st) or quarter.' },
 ];
 
 const TYPE_LABELS: Record<string, string> = {
   absent: 'Absent', late: 'Late', fee_reminder: 'Fee reminder', fee_paid: 'Fee paid', test_result: 'Test result',
-  attendance_report: 'Report', announcement: 'Announcement',
+  attendance_report: 'Report', announcement: 'Announcement', exam_reminder: 'Test reminder',
 };
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -54,6 +55,12 @@ export default function AlertsTab({
 
   const save = () => {
     if (!draft || saving) return;
+    // The server refuses a blank message (string, min 5) for every alert type it receives.
+    const blank = ALERTS.find(({ type }) => draft[type] && (draft[type].message ?? '').trim() === '');
+    if (blank) {
+      setError(`Enter the ${blank.title.toLowerCase()} message.`);
+      return;
+    }
     setSaving(true);
     setError(null);
     educationService
@@ -116,6 +123,12 @@ export default function AlertsTab({
                     </label>
                   </div>
                 )}
+                {type === 'exam_reminder' && (
+                  <label className="mt-3 block max-w-[10rem] text-xs font-medium text-slate-600">
+                    Days before the test
+                    <input type="number" min={0} max={7} className={inputClass} value={cfg.days_before ?? 1} disabled={disabled} aria-label="Days before the test" onChange={(e) => set(type, { days_before: Number(e.target.value) })} />
+                  </label>
+                )}
                 {type === 'attendance_report' && (
                   <div className="mt-3 flex flex-wrap gap-4 text-sm text-slate-700">
                     {(['weekly', 'monthly', 'quarterly'] as const).map((p) => (
@@ -128,7 +141,7 @@ export default function AlertsTab({
                 )}
 
                 <label className="mt-3 block text-xs font-medium text-slate-600">
-                  Message
+                  Message <span className="text-red-500">*</span>
                   <textarea className={`${inputClass} min-h-[72px]`} value={cfg.message} maxLength={1000} disabled={disabled} aria-label={`${title} message`} onChange={(e) => set(type, { message: e.target.value })} />
                 </label>
                 {placeholders?.[type] && (
@@ -166,7 +179,12 @@ function ReportNow({ readOnly, onToast }: { readOnly: boolean; onToast: (message
   const [error, setError] = useState<string | null>(null);
 
   const send = () => {
-    if (busy || !window.confirm(`Send the attendance and test report for ${from} to ${to} to every parent on WhatsApp?`)) return;
+    if (busy) return;
+    if (!from || !to) {
+      setError('Choose the From and To dates.');
+      return;
+    }
+    if (!window.confirm(`Send the attendance and test report for ${from} to ${to} to every parent on WhatsApp?`)) return;
     setBusy(true);
     setError(null);
     educationService
@@ -186,12 +204,12 @@ function ReportNow({ readOnly, onToast }: { readOnly: boolean; onToast: (message
           <p className="mt-0.5 text-xs text-slate-500">Attendance and tests for any period, to every parent — e.g. before a parents’ meeting.</p>
         </div>
         <label className="text-xs font-medium text-slate-600">
-          From
-          <input type="date" className={inputClass} value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+          From <span className="text-red-500">*</span>
+          <input type="date" className={inputClass} value={from} max={to} required onChange={(e) => setFrom(e.target.value)} />
         </label>
         <label className="text-xs font-medium text-slate-600">
-          To
-          <input type="date" className={inputClass} value={to} min={from} max={daysAgo(0)} onChange={(e) => setTo(e.target.value)} />
+          To <span className="text-red-500">*</span>
+          <input type="date" className={inputClass} value={to} min={from} required max={daysAgo(0)} onChange={(e) => setTo(e.target.value)} />
         </label>
         <button type="button" onClick={send} disabled={busy || readOnly} className={btn}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

@@ -67,6 +67,14 @@ class SocialGatewayController extends Controller
             $config->webhook_verify_token = Str::random(40);
         }
 
+        // 2026-12-02 red-team: a provider switched on without its app id / secret sent clients to a sign-in
+        // that could only fail.
+        if ($config->is_active) {
+            $missing = array_values(array_filter(['client_id', 'client_secret'], fn ($f) => blank($config->{$f})));
+            if ($missing !== []) {
+                throw \Illuminate\Validation\ValidationException::withMessages(array_fill_keys($missing, ['Enter the app id and secret before turning '.ucfirst($provider).' on.']));
+            }
+        }
         $config->save();
 
         return response()->json([

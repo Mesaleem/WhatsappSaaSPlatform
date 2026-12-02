@@ -27,7 +27,8 @@ class WebsiteAssistantTest extends TestCase
     /** @var list<AiRequest> */
     private array $requests = [];
 
-    private array $reply = ['answer' => 'Meta Pro has the CRM and the chatbot.', 'plan_key' => 'meta_pro', 'action' => 'none'];
+    // 2026-12-02: the CRM-only plan is hidden; Ads + CRM is the public plan with the CRM.
+    private array $reply = ['answer' => 'The CRM plan has leads, deals and tasks.', 'plan_key' => 'meta_ads_crm', 'action' => 'none'];
 
     protected function setUp(): void
     {
@@ -67,13 +68,15 @@ class WebsiteAssistantTest extends TestCase
     {
         $this->postJson('/api/public/assistant', ['question' => 'mujhe crm aur chatbot dono chahiye'])
             ->assertOk()
-            ->assertJsonPath('data.answer', 'Meta Pro has the CRM and the chatbot.')
-            ->assertJsonPath('data.plan_key', 'meta_pro')
+            ->assertJsonPath('data.answer', 'The CRM plan has leads, deals and tasks.')
+            ->assertJsonPath('data.plan_key', 'meta_ads_crm')
             ->assertJsonPath('data.action', 'none');
 
         $system = $this->requests[0]->system;
         $this->assertStringContainsString('Answer ONLY from the FACTS', $system);
-        $this->assertStringContainsString('Meta Pro (key: meta_pro): ₹2,999', $system, 'the live plans are in the facts');
+        $this->assertStringContainsString('Ads + CRM (key: meta_ads_crm): ₹1,499', $system, 'the live plans are in the facts');
+        $this->assertStringNotContainsString('(key: crm)', $system, 'the hidden CRM-only plan is not offered');
+        $this->assertStringNotContainsString('meta_pro', $system, 'a hidden plan is not offered on the website');
         $this->assertStringContainsString('native WhatsApp groups are a paid add-on', $system);
         $this->assertStringContainsString('Visitor: mujhe crm aur chatbot dono chahiye', $this->requests[0]->prompt);
     }

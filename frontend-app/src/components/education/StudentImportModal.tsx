@@ -106,7 +106,7 @@ export default function StudentImportModal({ onDone, onCancel }: { onDone: (mess
         </table>
 
         <label className="mt-4 block text-xs font-medium text-slate-600">
-          Your file (.xlsx or .csv, up to 2 MB)
+          Your file (.xlsx or .csv, up to 2 MB) <span className="text-red-500">*</span>
           <input
             type="file"
             accept=".xlsx,.csv"

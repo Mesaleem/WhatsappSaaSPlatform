@@ -312,7 +312,7 @@ export interface ExamSheet {
   students: ExamResultRow[];
 }
 
-export type AlertType = 'absent' | 'fee_reminder' | 'fee_paid' | 'test_result' | 'attendance_report';
+export type AlertType = 'absent' | 'fee_reminder' | 'fee_paid' | 'test_result' | 'exam_reminder' | 'attendance_report';
 
 export interface AlertConfig {
   enabled: boolean;
@@ -348,7 +348,8 @@ export interface EducationAlertRow {
 }
 
 export const ANNOUNCEMENT_KINDS = ['holiday', 'timing', 'notes', 'general'] as const;
-export type AnnouncementKind = (typeof ANNOUNCEMENT_KINDS)[number];
+/** homework (2026-12-02) is sent from the Homework tab, timetable from Batches → Timetable. */
+export type AnnouncementKind = (typeof ANNOUNCEMENT_KINDS)[number] | 'homework' | 'timetable';
 export const ANNOUNCEMENT_AUDIENCES = ['parents', 'students', 'both'] as const;
 export type AnnouncementAudience = (typeof ANNOUNCEMENT_AUDIENCES)[number];
 
@@ -368,6 +369,8 @@ export interface EducationAnnouncement {
   group_post_status: string | null;
   sent_at: string | null;
   created_at: string;
+  subject?: string | null;
+  due_date?: string | null;
 }
 
 export interface AnnouncementPayload {
@@ -377,6 +380,39 @@ export interface AnnouncementPayload {
   message: string;
   file: File | null;
   contact_group_id: number | null;
+  subject?: string;
+  due_date?: string | null;
+}
+
+/** One period of a class / batch's weekly timetable (2026-12-02). day_of_week: 1 = Mon … 7 = Sun. */
+export interface TimetableSlot {
+  id?: number;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  subject: string;
+  teacher: string | null;
+  room: string | null;
+}
+
+export interface GroupTimetable {
+  group_id: number;
+  group_name: string;
+  slots: TimetableSlot[];
+}
+
+export interface GroupStudentRow {
+  id: number;
+  name: string | null;
+  phone_number: string | null;
+  admission_number: string | null;
+  status: string;
+}
+
+export interface PromotePayload {
+  to_group_id: number | null;
+  student_ids?: number[];
+  archive?: boolean;
 }
 
 export interface StudentImportResult {
@@ -384,4 +420,75 @@ export interface StudentImportResult {
   created: number;
   failed: number;
   errors: Array<{ line: number; message: string }>;
+}
+
+/** Education settings (2026-12-02): institute type (sets the app's wording) and how parents pay. */
+export type InstitutionType = 'tuition' | 'coaching' | 'school' | 'college';
+
+export interface EducationSettings {
+  institution_type: InstitutionType;
+  upi_id: string | null;
+  upi_name: string | null;
+  receipt_note: string | null;
+  /** Thank the parent on WhatsApp after a form enquiry (default on). */
+  enquiry_auto_reply?: boolean;
+  /** The public admission enquiry form (read-only, from the server). */
+  enquiry_url?: string;
+}
+
+/** Admission enquiry (2026-12-02): a CRM lead marked education_enquiry. */
+export type EnquiryStatus = 'new' | 'contacted' | 'converted' | 'not_converted';
+
+export interface EducationEnquiry {
+  id: number;
+  status: EnquiryStatus;
+  source: string;
+  student_name: string | null;
+  parent_name: string | null;
+  phone_number: string | null;
+  email: string | null;
+  group_id: number | null;
+  group_name: string | null;
+  message: string | null;
+  student_id: number | null;
+  not_converted_reason: string | null;
+  created_at: string | null;
+}
+
+export interface EnquiryPayload {
+  student_name: string;
+  parent_name: string;
+  phone_number: string;
+  email?: string | null;
+  group_id?: number | null;
+  message?: string | null;
+}
+
+export interface AdmitPayload {
+  student_phone: string;
+  admission_number?: string | null;
+  admission_date?: string | null;
+  group_ids?: number[];
+}
+
+export interface PublicEnquiryForm {
+  institute: string;
+  institution_type: InstitutionType;
+  groups: Array<{ id: number; name: string }>;
+}
+
+/** The parents' fee page (/fee/:token, no login). */
+export interface PublicFee {
+  institute: string;
+  institute_phone: string | null;
+  student_name: string;
+  admission_number: string | null;
+  fee_name: string;
+  due_date: string | null;
+  amount_due: string;
+  amount_paid: string;
+  outstanding: string;
+  status: string;
+  upi: { id: string; name: string; link: string } | null;
+  payments: Array<{ id: number; amount: string; payment_date: string; payment_method: string | null; receipt_url: string }>;
 }

@@ -7,6 +7,7 @@ import { SearchInput } from '../../../components/common/DataTableControls';
 import { TableSkeletonRows } from '../../../components/common/Skeleton';
 import { EmptyState, ErrorBanner, NoClientSelected, READ_ONLY_TITLE, Toast } from '../../../components/crm/CrmUi';
 import { useCrmContext, useCrmQuery, useCrmToast } from '../../../components/crm/crmHooks';
+import { ExportMenu } from '../../../components/common/ImportExport';
 import { fieldClass } from '../../../components/crm/sales/SalesUi';
 import { describeApiError } from '../../../utils/apiError';
 import { crmLabel, formatMoney } from '../../../types/crm';
@@ -36,9 +37,13 @@ export default function CrmProductsPage() {
             <p className="mt-1 text-sm text-slate-500">What you sell, with price, GST and HSN/SAC, ready to add to quotations and invoices.</p>
           </div>
           {!needsClient && (
-            <button type="button" onClick={() => setEditing('new')} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
-              <Plus className="h-4 w-4" /> New product
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* 2026-12-02 — export what the list shows (its search). */}
+              <ExportMenu path="/crm/products/export" params={{ search: search.trim() }} />
+              <button type="button" onClick={() => setEditing('new')} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
+                <Plus className="h-4 w-4" /> New product
+              </button>
+            </div>
           )}
         </div>
         {needsClient ? (
@@ -145,7 +150,8 @@ function ProductModal({ product, onCancel, onSaved }: { product: CrmProduct | nu
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ok = form.name.trim() !== '' && /^\d{1,10}(\.\d{1,2})?$/.test(form.unit_price) && /^\d{1,3}(\.\d{1,2})?$/.test(form.tax_rate);
+  // The server also refuses a blank unit (it is always sent, and must be a string).
+  const ok = form.name.trim() !== '' && form.unit.trim() !== '' && /^\d{1,10}(\.\d{1,2})?$/.test(form.unit_price) && /^\d{1,3}(\.\d{1,2})?$/.test(form.tax_rate);
 
   const save = () => {
     setSaving(true);
@@ -174,11 +180,11 @@ function ProductModal({ product, onCancel, onSaved }: { product: CrmProduct | nu
             <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={191} className={fieldClass} />
           </label>
           <label className="text-sm font-medium text-slate-700">
-            Price (₹, before GST)
+            Price (₹, before GST) <span className="text-red-500">*</span>
             <input inputMode="decimal" value={form.unit_price} onChange={(e) => setForm({ ...form, unit_price: e.target.value.trim() })} className={fieldClass} />
           </label>
           <label className="text-sm font-medium text-slate-700">
-            GST %
+            GST % <span className="text-red-500">*</span>
             <select value={form.tax_rate} onChange={(e) => setForm({ ...form, tax_rate: e.target.value })} className={fieldClass}>
               {['0', '5', '12', '18', '28'].map((r) => (
                 <option key={r} value={r}>
@@ -197,7 +203,7 @@ function ProductModal({ product, onCancel, onSaved }: { product: CrmProduct | nu
             <input value={form.hsn_sac} onChange={(e) => setForm({ ...form, hsn_sac: e.target.value })} maxLength={20} className={fieldClass} />
           </label>
           <label className="text-sm font-medium text-slate-700">
-            Unit
+            Unit <span className="text-red-500">*</span>
             <input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} maxLength={20} className={fieldClass} />
           </label>
           <label className="text-sm font-medium text-slate-700">

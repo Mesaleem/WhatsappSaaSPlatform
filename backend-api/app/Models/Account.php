@@ -35,6 +35,14 @@ class Account extends Model
      */
     protected static function booted(): void
     {
+        // Manage Clients red-team fix (2026-12-02): a Super Admin lock on the status ends the
+        // moment the account is active again, whichever path re-activated it.
+        static::saving(function (Account $account) {
+            // Only touch the column when it is set (also keeps a deploy safe before the migration runs).
+            if ($account->isDirty('status') && $account->status === 'active' && $account->suspended_by_super_admin) {
+                $account->suspended_by_super_admin = false;
+            }
+        });
         static::saved(fn (Account $account) => Cache::forget(self::cacheKey($account->id)));
         static::deleted(fn (Account $account) => Cache::forget(self::cacheKey($account->id)));
 
@@ -268,6 +276,7 @@ class Account extends Model
             // 3-Tier Hierarchy (Phase 1).
             'agent_id' => 'integer',
             'is_platform_device' => 'boolean',
+            'suspended_by_super_admin' => 'boolean',
             'allow_facebook' => 'boolean',
             'allow_instagram' => 'boolean',
             'allow_linkedin' => 'boolean',
@@ -433,6 +442,20 @@ class Account extends Model
     public function isAdministrativelyActive(): bool
     {
         return $this->status === 'active';
+    }
+
+    /**
+     * Manage Clients red-team fix (2026-12-02): suspending an Agent also stops its sub-clients
+     * (login, session tokens and API keys). Only 'suspended' cascades; an expired Agent plan
+     * does not cut off clients who paid for their own plan.
+     */
+    public function isSuspendedThroughAgent(): bool
+    {
+        if ($this->agent_id === null) {
+            return false;
+        }
+
+        return self::findCached((int) $this->agent_id)?->status === 'suspended';
     }
 
     /**

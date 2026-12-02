@@ -58,6 +58,15 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
   // PhonePe only (2026-10-20).
   const isPhonePe = settings.gateway === 'phonepe';
   const labels = GATEWAY_LABELS[settings.gateway] ?? GATEWAY_LABELS.razorpay;
+  // Required marks: the selected mode's credentials are what isFullyConfigured() checks, so they
+  // are only required once the gateway is enabled (the backend itself accepts partial saves).
+  const reqMark = (m: GatewayMode, alreadySet = false) =>
+    isEnabled && mode === m && !alreadySet ? (
+      <>
+        {' '}
+        <span className="text-red-500">*</span>
+      </>
+    ) : null;
   const [testClientVersion, setTestClientVersion] = useState(settings.test_client_version ?? '');
   const [testWebhookUsername, setTestWebhookUsername] = useState(settings.test_webhook_username ?? '');
   const [liveClientVersion, setLiveClientVersion] = useState(settings.live_client_version ?? '');
@@ -196,7 +205,16 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
         </p>
       )}
 
-      <div className="mt-4 flex items-center justify-end">
+      <div className="mt-4 flex items-center justify-between gap-3">
+        <p className="text-xs text-slate-500">
+          {isEnabled ? (
+            <>
+              <span className="text-red-500">*</span> required for {mode} mode while the gateway is enabled
+            </>
+          ) : (
+            'Credentials are required only when the gateway is enabled.'
+          )}
+        </p>
         <button
           type="button"
           onClick={() => setShowSecrets((v) => !v)}
@@ -211,13 +229,19 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
         <div className="space-y-3 rounded-lg border border-slate-200 p-4">
           <p className="text-xs font-semibold uppercase text-slate-400">Test mode</p>
           <div>
-            <label className="text-xs font-medium text-slate-700">{labels.keyId}</label>
+            <label className="text-xs font-medium text-slate-700">
+              {labels.keyId}
+              {reqMark('test')}
+            </label>
             <input value={testKeyId} onChange={(e) => setTestKeyId(e.target.value)} className={inputClass} placeholder={labels.testId} aria-label={`Test ${labels.keyId}`} />
           </div>
           {isPhonePe && (
             <>
               <div>
-                <label className="text-xs font-medium text-slate-700">Client Version</label>
+                <label className="text-xs font-medium text-slate-700">
+                  Client Version
+                  {reqMark('test')}
+                </label>
                 <input value={testClientVersion} onChange={(e) => setTestClientVersion(e.target.value)} className={inputClass} placeholder="1" aria-label="Test Client Version" />
               </div>
               <div>
@@ -229,7 +253,10 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
           {showSecrets && (
             <>
               <div>
-                <label className="text-xs font-medium text-slate-700">{labels.keySecret}</label>
+                <label className="text-xs font-medium text-slate-700">
+                  {labels.keySecret}
+                  {reqMark('test', settings.test_key_secret_set)}
+                </label>
                 <input
                   type="password"
                   value={testKeySecret}
@@ -257,13 +284,19 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
         <div className="space-y-3 rounded-lg border border-slate-200 p-4">
           <p className="text-xs font-semibold uppercase text-slate-400">Live mode</p>
           <div>
-            <label className="text-xs font-medium text-slate-700">{labels.keyId}</label>
+            <label className="text-xs font-medium text-slate-700">
+              {labels.keyId}
+              {reqMark('live')}
+            </label>
             <input value={liveKeyId} onChange={(e) => setLiveKeyId(e.target.value)} className={inputClass} placeholder={labels.liveId} aria-label={`Live ${labels.keyId}`} />
           </div>
           {isPhonePe && (
             <>
               <div>
-                <label className="text-xs font-medium text-slate-700">Client Version</label>
+                <label className="text-xs font-medium text-slate-700">
+                  Client Version
+                  {reqMark('live')}
+                </label>
                 <input value={liveClientVersion} onChange={(e) => setLiveClientVersion(e.target.value)} className={inputClass} placeholder="1" aria-label="Live Client Version" />
               </div>
               <div>
@@ -275,7 +308,10 @@ function GatewayCard({ settings, onSaved }: GatewayCardProps) {
           {showSecrets && (
             <>
               <div>
-                <label className="text-xs font-medium text-slate-700">{labels.keySecret}</label>
+                <label className="text-xs font-medium text-slate-700">
+                  {labels.keySecret}
+                  {reqMark('live', settings.live_key_secret_set)}
+                </label>
                 <input
                   type="password"
                   value={liveKeySecret}
@@ -428,7 +464,8 @@ function MailSettingsCard({ settings, onSaved }: { settings: MailSettings; onSav
       </div>
       <p className="mt-1 text-sm text-slate-500">
         Used platform-wide for outgoing email (e.g. the Send Test Mail button below). Changes apply immediately —
-        no .env edit or deploy required.
+        no .env edit or deploy required. <span className="text-red-500">*</span> Host and Port are needed to send any email,
+        including the test mail.
       </p>
 
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -449,11 +486,15 @@ function MailSettingsCard({ settings, onSaved }: { settings: MailSettings; onSav
           </select>
         </div>
         <div>
-          <label className="text-xs font-medium text-slate-700">SMTP Host</label>
+          <label className="text-xs font-medium text-slate-700">
+            SMTP Host <span className="text-red-500">*</span>
+          </label>
           <input value={host} onChange={(e) => setHost(e.target.value)} className={inputClass} placeholder="smtp.gmail.com" />
         </div>
         <div>
-          <label className="text-xs font-medium text-slate-700">Port</label>
+          <label className="text-xs font-medium text-slate-700">
+            Port <span className="text-red-500">*</span>
+          </label>
           <input
             type="number"
             min="1"

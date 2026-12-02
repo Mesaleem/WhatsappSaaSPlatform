@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FileSpreadsheet, Plus } from 'lucide-react';
 import educationService from '../../services/educationService';
 import { TableCard } from '../common/Card';
+import { ExportMenu } from '../common/ImportExport';
 import { ClearFiltersButton, Pagination, SearchInput } from '../common/DataTableControls';
 import { TableSkeletonRows } from '../common/Skeleton';
 import { EmptyState, ErrorBanner, READ_ONLY_TITLE } from '../crm/CrmUi';
@@ -70,13 +71,17 @@ export default function StudentsPanel({
           ))}
         </select>
         <ClearFiltersButton active={filtersActive} onClear={() => { setSearch(''); setStatus(''); setGroupId(null); setPage(1); }} />
+        {/* 2026-12-02 — the whole filtered list (every page) as CSV / Excel, with parents and classes. Reading only. */}
+        <div className="ml-auto">
+          <ExportMenu path="/industry/education/students/export" params={{ search: search.trim(), status, group_id: groupId }} />
+        </div>
         {canManage && (
           <button
             type="button"
             onClick={() => setImporting(true)}
             disabled={readOnly}
             title={readOnly ? READ_ONLY_TITLE : undefined}
-            className="ml-auto flex items-center gap-2 rounded-lg border border-emerald-600 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex items-center gap-2 rounded-lg border border-emerald-600 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <FileSpreadsheet className="h-4 w-4" />
             Import Excel

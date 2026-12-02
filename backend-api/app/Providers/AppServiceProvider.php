@@ -46,6 +46,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // 2026-12-02 elephant test: exports walk their list with ->lazyInOrder() (linear), not ->lazy() (OFFSET).
+        \App\Support\LazyInOrder::register();
+
         // Phase 12 Task 3 — observability baseline (operational logs only; see config/observability.php).
         // Sanctum announces the resolved token owner: record ids (never attributes) in the log context.
         \Illuminate\Support\Facades\Event::listen(
@@ -67,7 +70,12 @@ class AppServiceProvider extends ServiceProvider
                 return false;
             }
 
-            return $user->account_id === null || $user->account?->status !== 'suspended';
+            if ($user->account_id === null) {
+                return true;
+            }
+
+            // Red-team fix (2026-12-02): a suspended Agent's sub-clients are stopped too.
+            return $user->account?->status !== 'suspended' && ! $user->account?->isSuspendedThroughAgent();
         });
 
         /**
@@ -90,6 +98,16 @@ class AppServiceProvider extends ServiceProvider
                 ->by($accountId ? "api-account:{$accountId}" : $request->ip())
                 ->response(fn () => response()->json([
                     'message' => 'Rate limit exceeded. Please slow down your requests.',
+                ], 429));
+        });
+
+        // 2026-12-02 red-team fix: the platform admin API (/api/admin, manage-accounts)
+        // had no rate limit at all. Keyed per user; ADMIN_API_RATE_LIMIT_PER_MINUTE overrides.
+        RateLimiter::for('admin-api', function (Request $request) {
+            return Limit::perMinute((int) config('security.admin_api_per_minute', 120))
+                ->by('admin-api:'.($request->user()?->id ?? $request->ip()))
+                ->response(fn () => response()->json([
+                    'message' => 'Too many requests. Please wait a moment and try again.',
                 ], 429));
         });
 

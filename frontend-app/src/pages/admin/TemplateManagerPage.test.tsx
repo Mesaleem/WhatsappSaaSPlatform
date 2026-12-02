@@ -179,7 +179,7 @@ describe('existing variable configurator', () => {
     expect(screen.getByText('{{name}}')).toBeInTheDocument();
     expect(screen.getByText('{{dose_name}}')).toBeInTheDocument();
     // The pre-existing controls are untouched.
-    expect(screen.getAllByText('Field Label')).toHaveLength(2);
+    expect(screen.getAllByText(/^Field Label/)).toHaveLength(2);
     expect(screen.getAllByText('Input Type')).toHaveLength(2);
     // ...and nothing Meta-specific is offered without a Meta template name.
     expect(screen.queryByLabelText('Meta component')).not.toBeInTheDocument();

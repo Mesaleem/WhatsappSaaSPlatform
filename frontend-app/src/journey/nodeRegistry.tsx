@@ -1142,6 +1142,7 @@ const UTILITY_NODES: JourneyNodeDefinition[] = [
         key: 'journeyId',
         label: 'Journey',
         type: 'subJourney',
+        markRequiredWhen: (c) => str(c, 'mode') !== 'dynamic',
         help: 'Static mode only. The journey to run.',
       },
       {
@@ -1155,6 +1156,7 @@ const UTILITY_NODES: JourneyNodeDefinition[] = [
         label: 'Journey ID expression',
         type: 'text',
         placeholder: '{{ var_local.targetJourneyId }}',
+        markRequiredWhen: (c) => str(c, 'mode') === 'dynamic',
         help: 'Dynamic mode only. A {{ variable }} expression resolving to the target journey\'s id at run time.',
       },
       {

@@ -603,6 +603,12 @@ export interface JourneyNodeField {
   required?: boolean;
   /** Phase 8 Task 11 — `required` is waived while this other field of the node has a value. */
   requiredUnless?: string;
+  /**
+   * Display-only: shows the red required mark when this returns true, for a
+   * field whose requirement is conditional and enforced by the node's own
+   * validate() (e.g. a sub-journey's Static vs Dynamic target).
+   */
+  markRequiredWhen?: (config: Record<string, unknown>) => boolean;
   placeholder?: string;
   help?: string;
   options?: JourneyFieldOption[];

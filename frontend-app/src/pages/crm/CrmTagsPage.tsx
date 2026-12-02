@@ -141,6 +141,7 @@ export default function CrmTagsPage() {
                 />
                 {createError && <DismissibleAlert as="p" className="mt-1 text-xs text-red-600 flex items-start justify-between gap-2" role="alert">{createError}</DismissibleAlert>}
               </div>
+              <span className="-ml-2 mt-2 text-red-500" title="Required">*</span>
               <button
                 type="submit"
                 disabled={readOnly || creating || newName.trim() === ''}

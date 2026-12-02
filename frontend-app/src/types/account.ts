@@ -221,6 +221,8 @@ export interface Account {
   api_access?: boolean;
   /** False once the plan has expired: the key is kept, but sending from it is paused. */
   subscription_active?: boolean;
+  /** 2026-12-02: on the 14-day Free Trial - other features show locked and a click goes to Billing to upgrade. */
+  on_trial?: boolean;
   /** White-Label Automated PDF Reporting — Final Phase. Both nullable; unset = no branding applied (SimplePdfWriter::renderBrandedReport() falls back to a default accent color and omits the logo line). */
   logo_url: string | null;
   brand_accent_color: string | null;
@@ -313,6 +315,16 @@ export interface CreateAccountPayload {
   max_users_limit?: number | null;
   /** Not sent for a client on a plan: the plan decides (2026-10-18). */
   module_assignment?: ModuleAssignment;
+}
+
+/** POST /api/admin/accounts/{id}/change-plan — put an existing client on a plan (2026-12-02). */
+export interface ChangePlanPayload {
+  plan_key: string;
+  /** Super Admin only; defaults to the plan's total. */
+  plan_total?: number;
+  payment_method: ManualPaymentMethod;
+  transaction_id?: string;
+  starts_at?: string;
 }
 
 export const MANUAL_PAYMENT_METHODS = ['cash', 'upi', 'bank_transfer', 'cheque', 'other'] as const;

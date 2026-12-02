@@ -54,6 +54,15 @@ class GatewaySettingsController extends Controller
 
         $settings = PaymentGatewaySetting::firstOrNew(['gateway' => $gateway]);
         $settings->fill($data);
+        // 2026-12-02 red-team: a gateway switched on without the keys of its mode took clients to a checkout that
+        // could only fail. Turning it on (or keeping it on) needs the key id and secret of the chosen mode.
+        if ($settings->is_enabled) {
+            $mode = $settings->mode ?: 'test';
+            $missing = array_values(array_filter(["{$mode}_key_id", "{$mode}_key_secret"], fn ($f) => blank($settings->{$f})));
+            if ($missing !== []) {
+                throw \Illuminate\Validation\ValidationException::withMessages(array_fill_keys($missing, ["Enter the {$mode} key id and secret before turning ".ucfirst($gateway).' on.']));
+            }
+        }
         $settings->save();
 
         return response()->json([

@@ -175,7 +175,7 @@ class QaSecurityAndBillingFixesTest extends TestCase
         $starter = Plan::where('slug', 'starter')->firstOrFail();
 
         $res = $this->actingAs($agent)->postJson('/api/admin/accounts', [
-            'company_name' => 'Free Ride Co', 'admin_name' => 'Owner', 'admin_email' => 'free@example.com', 'admin_password' => 'secret-pass-1',
+            'company_name' => 'Free Ride Co', 'admin_name' => 'Owner', 'admin_email' => 'free@example.com', 'admin_password' => 'secret-pass-1', 'primary_phone' => '9800000000', 'admin_phone' => '9800000001',
             'module_assignment' => 'both', 'plan_key' => 'starter', 'plan_total' => 0, 'payment_method' => 'cash',
             'starts_at' => now()->toDateString(), 'max_users_limit' => 999,
         ])->assertCreated();

@@ -152,7 +152,7 @@ export default function VariableSettings({
                 defaultValue={(field.options ?? []).join(', ')}
                 onBlur={(e) => update(field.key, { options: e.target.value.split(',').map((o) => o.trim()).filter(Boolean) })}
                 aria-label={`Dropdown options for ${field.key}`}
-                placeholder="Dropdown options, comma-separated — e.g. Paid, Pending, Overdue"
+                placeholder="Dropdown options (required), comma-separated — e.g. Paid, Pending, Overdue"
                 className={`${inputClass} mt-2`}
               />
             )}

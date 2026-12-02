@@ -8,6 +8,7 @@ import DealStageControl from '../../components/crm/DealStageControl';
 import StageManagerModal from '../../components/crm/StageManagerModal';
 import { ErrorBanner, NoClientSelected, READ_ONLY_TITLE, Spinner, Toast } from '../../components/crm/CrmUi';
 import { useCrmContext, useCrmQuery, useCrmToast } from '../../components/crm/crmHooks';
+import { ExportMenu } from '../../components/common/ImportExport';
 import { formatMoney, type CrmBoardColumn, type CrmStage } from '../../types/crm';
 
 const KIND_ACCENT: Record<CrmStage['kind'], string> = {
@@ -51,6 +52,8 @@ export default function CrmDealsPage() {
           </div>
           {!needsClient && (
             <div className="flex gap-2">
+            {/* 2026-12-02 — every deal matching the board's search, as CSV / Excel. */}
+            <ExportMenu path="/crm/deals/export" params={{ search: search.trim() }} />
             <button
               type="button"
               onClick={() => setEditingStages(true)}

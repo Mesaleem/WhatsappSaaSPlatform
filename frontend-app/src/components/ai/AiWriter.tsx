@@ -114,6 +114,7 @@ export default function AiWriter({
       </div>
       <label className="mt-2 block text-xs font-medium text-slate-600">
         {promptLabel}
+        {promptRequired && <> <span className="text-red-500">*</span></>}
         <textarea
           rows={2}
           value={prompt}

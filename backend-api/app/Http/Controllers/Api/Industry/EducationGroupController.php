@@ -76,6 +76,34 @@ class EducationGroupController extends Controller
         return response()->json(['message' => 'Updated.', 'data' => $this->present($group)]);
     }
 
+    /**
+     * 2026-12-02 — year-end promotion: POST /groups/{id}/promote
+     * { to_group_id: id | null (= graduated), student_ids?: [] (default: every active student), archive?: bool }
+     */
+    public function promote(Request $request, int $id): JsonResponse
+    {
+        $from = $this->find($request, $id);
+        $data = $request->validate([
+            'to_group_id' => ['present', 'nullable', 'integer'],
+            'student_ids' => ['nullable', 'array', 'max:1000'],
+            'student_ids.*' => ['integer'],
+            'archive' => ['nullable', 'boolean'],
+        ]);
+        $to = null;
+        if ($data['to_group_id'] !== null) {
+            $to = EducationGroup::query()->forAccount((int) $from->account_id)->find((int) $data['to_group_id']);
+            abort_if(! $to, 422, 'Choose one of your active classes / batches.');
+        }
+        $ids = isset($data['student_ids']) ? array_map('intval', $data['student_ids']) : null;
+        $result = $this->groups->promote($from, $to, $ids, (bool) ($data['archive'] ?? false));
+
+        $message = $to
+            ? "{$result['moved']} student(s) moved to {$to->name}."
+            : "{$result['graduated']} student(s) marked as passed out.";
+
+        return response()->json(['message' => $message, 'data' => $result + ['group' => $this->present($from->fresh()->loadCount('students'))]]);
+    }
+
     private function find(Request $request, int $id): EducationGroup
     {
         $account = $this->requireTargetAccount($request);

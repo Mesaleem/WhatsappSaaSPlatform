@@ -231,6 +231,7 @@ class WhatsAppController extends Controller
     private function phoneNumberRules(): array
     {
         return [
+            'bail',
             'nullable',
             'string',
             'max:25',

@@ -4,6 +4,8 @@ import { TableCard } from '../common/Card';
 import { TableSkeletonRows } from '../common/Skeleton';
 import { EmptyState, ErrorBanner, READ_ONLY_TITLE } from '../crm/CrmUi';
 import GroupFormModal from './GroupFormModal';
+import PromoteModal from './PromoteModal';
+import TimetableModal from './TimetableModal';
 import type { EducationGroup } from '../../types/education';
 
 /** Classes / batches — the list is loaded by the page (GET /groups) because the students tab needs it too. */
@@ -15,6 +17,7 @@ export default function GroupsPanel({
   readOnly,
   onChanged,
   onToast,
+  canSendTimetable = false,
 }: {
   groups: EducationGroup[];
   isLoading: boolean;
@@ -23,8 +26,13 @@ export default function GroupsPanel({
   readOnly: boolean;
   onChanged: () => void;
   onToast: (message: string) => void;
+  /** 2026-12-02 — the Announcements module is on, so a timetable can be sent on WhatsApp. */
+  canSendTimetable?: boolean;
 }) {
   const [editing, setEditing] = useState<EducationGroup | 'new' | null>(null);
+  const [timetableOf, setTimetableOf] = useState<EducationGroup | null>(null);
+  const [promoting, setPromoting] = useState<EducationGroup | null>(null);
+  const link = 'text-xs font-semibold text-emerald-700 hover:text-emerald-900 disabled:cursor-not-allowed disabled:opacity-50';
 
   return (
     <div className="space-y-4" data-testid="groups-panel">
@@ -71,18 +79,22 @@ export default function GroupsPanel({
                   <td className="px-4 py-3 text-slate-700">{g.academic_year ?? '—'}</td>
                   <td className="px-4 py-3 capitalize text-slate-700">{g.status}</td>
                   <td className="px-4 py-3 text-slate-700">{g.students_count}</td>
-                  <td className="px-4 py-3 text-right">
-                    {canManage && (
-                      <button
-                        type="button"
-                        onClick={() => setEditing(g)}
-                        disabled={readOnly}
-                        title={readOnly ? READ_ONLY_TITLE : undefined}
-                        className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        Edit
+                  <td className="whitespace-nowrap px-4 py-3 text-right">
+                    <div className="flex justify-end gap-3">
+                      <button type="button" onClick={() => setTimetableOf(g)} className={link}>
+                        Timetable
                       </button>
-                    )}
+                      {canManage && g.status === 'active' && (
+                        <button type="button" onClick={() => setPromoting(g)} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className={link}>
+                          Promote
+                        </button>
+                      )}
+                      {canManage && (
+                        <button type="button" onClick={() => setEditing(g)} disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className={link}>
+                          Edit
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -90,6 +102,22 @@ export default function GroupsPanel({
           </tbody>
         </table>
       </TableCard>
+
+      {timetableOf && (
+        <TimetableModal group={timetableOf} canManage={canManage} readOnly={readOnly} canSend={canSendTimetable} onClose={() => setTimetableOf(null)} onToast={onToast} />
+      )}
+      {promoting && (
+        <PromoteModal
+          group={promoting}
+          groups={groups}
+          onClose={() => setPromoting(null)}
+          onDone={(message) => {
+            setPromoting(null);
+            onToast(message);
+            onChanged();
+          }}
+        />
+      )}
 
       {editing !== null && (
         <GroupFormModal

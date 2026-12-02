@@ -309,7 +309,7 @@ export default function OrganicPostModal({
           ) : (
             <>
               <div>
-                <label className="block text-sm font-medium text-slate-700">Publish To</label>
+                <label className="block text-sm font-medium text-slate-700">Publish To <span className="text-red-500">*</span></label>
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   {PLATFORMS.map((platform) => (
                     <button
@@ -371,7 +371,8 @@ export default function OrganicPostModal({
 
               <div>
                 <label className="block text-sm font-medium text-slate-700">
-                  {format === 'carousel' ? `Media (${items.length}/${CAROUSEL_MAX})` : format === 'post' ? 'Media (optional)' : 'Media'}
+                  {format === 'carousel' ? `Media (${items.length}/${CAROUSEL_MAX})` : format === 'post' && !selectedPlatforms.includes('instagram') ? 'Media (optional)' : 'Media'}
+                  {(format !== 'post' || selectedPlatforms.includes('instagram')) && <> <span className="text-red-500">*</span></>}
                 </label>
                 <input
                   ref={fileInputRef}
@@ -494,7 +495,7 @@ export default function OrganicPostModal({
                 </div>
                 {when === 'schedule' && (
                   <label className="mt-2 block text-xs font-medium text-slate-600">
-                    Publish at (your local time)
+                    Publish at (your local time) <span className="text-red-500">*</span>
                     <input
                       type="datetime-local"
                       className={inputClass}

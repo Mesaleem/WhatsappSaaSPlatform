@@ -11,6 +11,7 @@ import type {
 } from '../../types/messageLog';
 import type { ApiErrorResponse } from '../../types/auth';
 import { PageHeader, PageShell } from '../../components/common/PageShell';
+import { ExportMenu } from '../../components/common/ImportExport';
 import { TableCard } from '../../components/common/Card';
 import { ClearFiltersButton, Pagination, SearchInput, StatusFilterSelect } from '../../components/common/DataTableControls';
 import { TableSkeletonRows } from '../../components/common/Skeleton';
@@ -170,14 +171,18 @@ export default function MessageLogsPage() {
         title="Message Logs"
         subtitle="Every outbound WhatsApp send attempt, across Send Notification, Send Template, Chatbot and Journey Builder — web and Developer API alike."
         actions={
-          <button
-            onClick={() => void load(page)}
-            className="rounded-lg border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-50"
-            aria-label="Refresh"
-            title="Refresh"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {/* 2026-12-02 - the list as CSV / Excel, with the filters on screen. */}
+            <ExportMenu path="/message-logs/export" params={filters} />
+            <button
+              onClick={() => void load(page)}
+              className="rounded-lg border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-50"
+              aria-label="Refresh"
+              title="Refresh"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </button>
+          </div>
         }
       />
 

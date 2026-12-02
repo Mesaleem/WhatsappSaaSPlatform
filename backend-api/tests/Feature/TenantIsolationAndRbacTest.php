@@ -111,19 +111,16 @@ class TenantIsolationAndRbacTest extends TestCase
         $response->assertForbidden();
     }
 
-    public function test_client_admin_cannot_grant_a_non_whitelisted_permission_via_team_matrix(): void
+    /** 2026-12-02: access is by role only - the per-person permission screen and its routes are gone. */
+    public function test_client_admin_cannot_grant_a_permission_to_one_person(): void
     {
         $account = Account::factory()->create();
         \App\Models\Subscription::factory()->for($account)->create();
         $admin = $this->makePlainAdmin($account);
         $teamMember = User::factory()->create(['account_id' => $account->id]);
 
-        $response = $this->actingAs($admin)->patchJson(
-            "/api/team/users/{$teamMember->id}/permissions",
-            ['permissions' => ['manage-roles']]
-        );
-
-        $response->assertStatus(422);
+        $this->actingAs($admin)->patchJson("/api/team/users/{$teamMember->id}/permissions", ["permissions" => ["manage-roles"]])->assertNotFound();
+        $this->actingAs($admin)->getJson("/api/team/users/{$teamMember->id}/permissions")->assertNotFound();
         $this->assertFalse($teamMember->fresh()->can('manage-roles'));
     }
 
@@ -252,7 +249,7 @@ class TenantIsolationAndRbacTest extends TestCase
             'company_name' => 'Test Co '.uniqid(),
             'admin_name' => 'Test Admin',
             'admin_email' => 'admin-'.uniqid().'@example.com',
-            'admin_password' => 'password123',
+            'admin_password' => 'password123', 'primary_phone' => '9800000000', 'admin_phone' => '9800000001',
             'engine_type' => 'qr',
             'billing_model' => 'flat_quota',
             'total_allocated_messages' => 500,
@@ -279,7 +276,7 @@ class TenantIsolationAndRbacTest extends TestCase
             'company_name' => 'Test Co '.uniqid(),
             'admin_name' => 'Test Admin',
             'admin_email' => 'admin-'.uniqid().'@example.com',
-            'admin_password' => 'password123',
+            'admin_password' => 'password123', 'primary_phone' => '9800000000', 'admin_phone' => '9800000001',
             'plan_key' => 'agent-test-plan',
             'payment_method' => 'cash',
             'module_assignment' => 'whatsapp_messaging',

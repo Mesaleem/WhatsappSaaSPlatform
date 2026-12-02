@@ -40,18 +40,31 @@ const PLANS: Record<string, [string[], string[]]> = {
     [...BASE, 'team_management', ...SEND, 'lead_crm', 'chatbot', 'meta_ads', 'social_accounts', 'social_inbox', 'comment_automation', 'reports', 'developer_api'],
     ['whatsapp_send', 'journey_automation', 'crm', 'ads', 'social', 'ai', 'external_api'],
   ],
+  // 2026-12-02 line-up (modules as PlanModules::forPlanTerms gives them on the real seeded plans).
+  meta_ads_crm: [
+    [...BASE, 'team_management', 'lead_crm', 'meta_ads', 'social_accounts', 'social_inbox', 'comment_automation', 'reports', 'whatsapp_setup'],
+    ['crm', 'ads', 'social'],
+  ],
+  education: [
+    [...BASE, 'team_management', 'industry_modules', 'contact_groups', 'whatsapp_setup'],
+    ['industry_education', 'billing_collections', 'whatsapp_groups'],
+  ],
 };
 
-const current: { modules: string[]; caps: string[]; engine: string } = { modules: [], caps: [], engine: 'qr' };
+/** "industry.module" keys /auth/me returns (only the Education plan has any). */
+const EDUCATION_KEYS = ['education.students', 'education.batches', 'education.attendance', 'education.fees', 'education.exams', 'education.announcements', 'education.alerts'];
+
+const current: { modules: string[]; caps: string[]; engine: string; industry: string[]; onTrial?: boolean } = { modules: [], caps: [], engine: 'qr', industry: [] };
 
 vi.mock('../../core/context/AuthContext', () => ({
   useAuth: () => ({
     isLoading: false,
     isAuthenticated: true,
     user: {
-      id: 1, account_id: 7, account: { id: 7, account_type: 'client', effective_modules: current.modules, engine_type: current.engine },
+      id: 1, account_id: 7, account: { id: 7, account_type: 'client', effective_modules: current.modules, engine_type: current.engine, on_trial: current.onTrial },
       permissions: ADMIN_PERMISSIONS, roles: ['admin'],
       capabilities: Object.fromEntries(current.caps.map((c) => [c, true])),
+      industry_modules: current.industry,
     },
     hasPermission: (p: string) => ADMIN_PERMISSIONS.includes(p),
     hasRole: (r: string) => r === 'admin',
@@ -64,7 +77,8 @@ vi.mock('../../core/context/AuthContext', () => ({
 
 function sidebarFor(plan: string): string[] {
   [current.modules, current.caps] = PLANS[plan];
-  current.engine = plan.startsWith('meta_') ? 'meta' : 'qr';
+  current.engine = plan === 'meta_growth' || plan === 'meta_pro' ? 'meta' : 'qr';
+  current.industry = plan === 'education' ? EDUCATION_KEYS : [];
   const { unmount } = render(
     <MemoryRouter initialEntries={['/']}>
       <Routes>
@@ -126,8 +140,58 @@ describe('Sidebar per plan (client admin)', () => {
     }
   });
 
+  it('Ads + CRM (QR): Meta Ads, social and the CRM — no sending tools, chatbot, Meta items or API', () => {
+    const s = sidebarFor('meta_ads_crm');
+    for (const item of [...ADS_ITEMS, ...SOCIAL_ITEMS, 'CRM Leads', 'Quotes & Invoices', 'Sales Settings', 'Team Users', 'WhatsApp Setup', 'Help & Support']) expect(s, item).toContain(item);
+    for (const item of [...SEND_ITEMS, ...META_ITEMS, 'Chatbot Rules', 'Journey Builder', 'Developer API', 'Education']) expect(s, item).not.toContain(item);
+  });
+
+  it('Education (QR): Education, WhatsApp groups and setup, team — no sending tools, CRM, social, ads or API', () => {
+    const s = sidebarFor('education');
+    for (const item of ['Education', 'Contact Groups', 'WhatsApp Setup', 'Team Users', 'Billing & Plans', 'Help & Support']) expect(s, item).toContain(item);
+    for (const item of ['Send Notification', 'WhatsApp Inbox', 'Message Logs', ...CRM_ITEMS, ...SOCIAL_ITEMS, ...ADS_ITEMS, ...META_ITEMS, 'Chatbot Rules', 'Developer API']) expect(s, item).not.toContain(item);
+  });
+
   it('Meta Pro: everything — sending, chatbot, CRM, social and Meta Ads', () => {
     const s = sidebarFor('meta_pro');
     for (const item of [...SEND_ITEMS, 'Chatbot Rules', 'Journey Builder', 'Team Users', ...SOCIAL_ITEMS, ...ADS_ITEMS, 'CRM Leads', 'Help & Support']) expect(s, item).toContain(item);
+  });
+});
+
+describe('Free Trial sidebar (2026-12-02)', () => {
+  it('shows the paid features locked; a click goes to Billing to upgrade', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    [current.modules, current.caps] = PLANS.starter;
+    current.engine = 'qr';
+    current.industry = [];
+    current.onTrial = true;
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/" element={<div>home</div>} />
+            <Route path="/billing" element={<div>billing page</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    const locked = screen.getByTestId('trial-locked-nav');
+    expect(locked.textContent).toContain('CRM Leads');
+    expect(locked.textContent).toContain('Team Users');
+    // What the trial includes is a normal link, not locked.
+    expect(locked.textContent).not.toContain('Send Notification');
+    expect(screen.getAllByRole('link').map((a) => a.textContent)).toContain('Send Notification');
+    // Super Admin / agent tools never show, locked or not.
+    expect(locked.textContent).not.toContain('Manage Clients');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /CRM Leads \(locked/ }));
+    expect(await screen.findByText('billing page')).toBeTruthy();
+    current.onTrial = false;
+  });
+
+  it('a paying Starter client sees no locked section', () => {
+    current.onTrial = false;
+    sidebarFor('starter');
+    expect(screen.queryByTestId('trial-locked-nav')).toBeNull();
   });
 });

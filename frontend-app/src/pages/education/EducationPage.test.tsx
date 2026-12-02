@@ -19,6 +19,7 @@ vi.mock('../../services/educationService', () => ({
     createStudent: vi.fn(),
     updateStudent: vi.fn(),
     listGroups: vi.fn(),
+    settings: vi.fn(() => Promise.resolve({ institution_type: "tuition", upi_id: null, upi_name: null, receipt_note: null })), saveSettings: vi.fn(),
     createGroup: vi.fn(),
     updateGroup: vi.fn(),
   },

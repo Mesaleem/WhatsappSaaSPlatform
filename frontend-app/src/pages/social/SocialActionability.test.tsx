@@ -198,15 +198,21 @@ describe('Meta Ads Launcher — Paid Meta Ad Campaign', () => {
     expect(screen.queryByTestId('ads-prerequisite')).toBeNull();
   });
 
-  it('a missing Page is only a recommendation: the user may continue', async () => {
+  // 2026-12-02 (owner): no Page = a warning to create one first; "Check again" opens the form once it exists.
+  it('a missing Page blocks the launch with how to create one, and Check again opens the form once it exists', async () => {
     social.listAccounts.mockResolvedValue([adAccount()]);
     const user = userEvent.setup();
     renderAt('/social/ads');
 
     await user.click(screen.getByTestId('open-paid-campaign'));
     const notice = await screen.findByTestId('ads-prerequisite');
-    await user.click(within(notice).getByRole('button', { name: /continue without a page/i }));
+    expect(within(notice).getByText('Create a Facebook Page first')).toBeTruthy();
+    expect(within(notice).getByTestId('ads-no-page-warning')).toBeTruthy();
+    expect(within(notice).getByRole('link', { name: /Create a Facebook Page/ }).getAttribute('href')).toBe('https://www.facebook.com/pages/create');
+    expect(within(notice).queryByRole('button', { name: /continue without a page/i })).toBeNull();
 
+    social.listAccounts.mockResolvedValue([adAccount(), page]);
+    await user.click(within(notice).getByRole('button', { name: 'Check again' }));
     expect(await screen.findByText('Objective & Budget')).toBeTruthy();
   });
 

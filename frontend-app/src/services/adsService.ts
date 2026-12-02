@@ -1,5 +1,5 @@
 import axiosInstance from '../core/api/axiosInstance';
-import type { AdAccountInfo, AdCampaign, AdCampaignResponse, AdLocation, AdPlacement, AdReachEstimate, LaunchCampaignPayload, TargetingSpecs } from '../types/ads';
+import type { AdAccountInfo, AdCampaign, AdCampaignResponse, AdConversionEvent, AdLocation, AdObjective, AdPixel, AdPlacement, AdReachEstimate, AdTargetingCategory, AdTargetingOption, LaunchCampaignPayload, TargetingSpecs } from '../types/ads';
 
 const BASE = '/social/ads';
 
@@ -47,11 +47,31 @@ const adsService = {
     return axiosInstance.get<{ data: AdLocation[] }>(`${BASE}/locations`, { params: { q } }).then((res) => res.data.data);
   },
 
-  /** Meta's estimated audience for the targeting being built; null = Meta has no estimate. */
-  reachEstimate(targeting_specs: TargetingSpecs, placements: AdPlacement[] = []) {
+  /**
+   * Meta's estimated audience for the targeting being built; null = Meta has no estimate. With an objective and
+   * a daily budget (2026-12-02) the answer also has `daily`: estimated people reached and results per day.
+   */
+  reachEstimate(
+    targeting_specs: TargetingSpecs,
+    placements: AdPlacement[] = [],
+    extra: { objective?: AdObjective; daily_budget?: number; pixel_id?: string; conversion_event?: AdConversionEvent } = {},
+  ) {
+    const clean = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined && v !== '' && v !== null));
     return axiosInstance
-      .post<{ data: AdReachEstimate | null }>(`${BASE}/reach-estimate`, { targeting_specs, placements })
+      .post<{ data: AdReachEstimate | null }>(`${BASE}/reach-estimate`, { targeting_specs, placements, ...clean })
       .then((res) => res.data.data);
+  },
+
+  /** 2026-12-02 — Meta's search for detailed targeting: interests, job titles, employers. */
+  targetingSearch(category: AdTargetingCategory, q: string) {
+    return axiosInstance
+      .get<{ data: AdTargetingOption[] }>(`${BASE}/targeting-search`, { params: { category, q } })
+      .then((res) => res.data.data);
+  },
+
+  /** 2026-12-02 — the ad account's Meta pixels, for a Sales ad. */
+  pixels() {
+    return axiosInstance.get<{ data: AdPixel[] }>(`${BASE}/pixels`).then((res) => res.data.data);
   },
 
   updateCplThreshold(id: number, cplThreshold: number | null) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AxiosError } from 'axios';
 import {
   AlertTriangle,
@@ -104,6 +104,9 @@ interface StripeModalState {
  */
 export default function BillingPage() {
   const { user, isSuperAdmin, hasRole } = useAuth();
+  // 2026-12-02: ?upgrade=<page> - the client was sent here from a feature its plan (or free trial) lacks.
+  const [searchParams] = useSearchParams();
+  const upgradeFrom = searchParams.get('upgrade');
   // Who may record a manual payment: Super Admin, or an Agent (for its own clients;
   // the server enforces that and refuses the rest).
   // Re-mounts Amounts due when a wallet recharge invoice is created.
@@ -459,6 +462,13 @@ export default function BillingPage() {
           <h1 className="mt-2 text-xl font-semibold text-slate-900">Billing & Plans</h1>
           <p className="mt-1 text-sm text-slate-500">Manage your subscription, upgrade plans, and view invoices.</p>
         </div>
+
+        {upgradeFrom !== null && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status" data-testid="upgrade-notice">
+            <p className="font-semibold">{account.on_trial ? 'This feature is not in your free trial.' : 'This feature is not in your plan.'}</p>
+            <p className="mt-0.5">Pick a plan below to unlock it — Starter for WhatsApp, Education for schools and coaching, or Ads + CRM for Meta lead ads and a CRM.</p>
+          </div>
+        )}
 
         {/* Wallet Visibility for Agents, disclosed: this Agent's OWN plan
             (Current Plan Status + checkout below) is unchanged — this

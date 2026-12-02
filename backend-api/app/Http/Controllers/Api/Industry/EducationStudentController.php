@@ -8,9 +8,11 @@ use App\Models\Contact;
 use App\Models\Education\EducationStudent;
 use App\Models\Education\EducationStudentGuardian;
 use App\Services\Education\EducationStudentService;
+use App\Support\TabularExport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Phase 11 Task 2 — /api/industry/education/students.
@@ -34,40 +36,45 @@ class EducationStudentController extends Controller
     public function index(Request $request): JsonResponse
     {
         $account = $this->requireTargetAccount($request);
-
-        $filters = $request->validate([
-            'search' => ['nullable', 'string', 'max:255'],
-            'status' => ['nullable', Rule::in(EducationStudent::STATUSES)],
-            'group_id' => ['nullable', 'integer'],
-            'per_page' => ['nullable', 'integer', 'min:1'],
-        ]);
+        $filters = $request->validate($this->listRules());
         $perPage = min((int) $request->integer('per_page', 20), self::PER_PAGE_MAX);
 
-        $query = EducationStudent::query()->forAccount($account->id)
-            ->join('contacts', function ($join) {
-                $join->on('contacts.id', '=', 'education_students.contact_id')->on('contacts.account_id', '=', 'education_students.account_id');
-            })
-            ->select('education_students.*')
-            ->with(['contact', 'guardians.contact', 'groups'])
-            ->when($filters['status'] ?? null, fn ($q, $v) => $q->where('education_students.status', $v))
-            ->when($filters['group_id'] ?? null, fn ($q, $v) => $q->whereExists(function ($sub) use ($v) {
-                $sub->selectRaw('1')->from('education_group_members')
-                    ->whereColumn('education_group_members.student_id', 'education_students.id')
-                    ->where('education_group_members.group_id', $v);
-            }))
-            ->when(isset($filters['search']) && trim($filters['search']) !== '', function ($q) use ($filters) {
-                $term = '%'.addcslashes(trim($filters['search']), '%_\\').'%';
-                $q->where(fn ($w) => $w->where('contacts.name', 'like', $term)
-                    ->orWhere('contacts.phone_number', 'like', $term)
-                    ->orWhere('contacts.email', 'like', $term)
-                    ->orWhere('education_students.admission_number', 'like', $term));
-            })
-            ->orderBy('contacts.name')->orderBy('education_students.id');
-
-        $page = $query->paginate($perPage);
+        $page = $this->listQuery($account->id, $filters)->paginate($perPage);
         $page->getCollection()->transform(fn (EducationStudent $s) => $this->present($s));
 
         return response()->json($page);
+    }
+
+    /**
+     * 2026-12-02 — GET /students/export (?format=xlsx for Excel): the list with the SAME filters (search, status,
+     * group_id), every page, with parents and classes/batches. Same guard and tenant as index().
+     */
+    public function export(Request $request): Response
+    {
+        $account = $this->requireTargetAccount($request);
+        $filters = $request->validate($this->listRules() + ['format' => ['nullable', Rule::in(['csv', 'xlsx'])]]);
+
+        $rows = $this->listQuery($account->id, $filters)->lazyInOrder(500)->map(function (EducationStudent $s) {
+            $guardians = $s->guardians;
+
+            return [
+                $s->contact?->name,
+                $s->contact?->phone_number,
+                $s->contact?->email,
+                $s->admission_number,
+                $s->admission_date?->toDateString(),
+                $s->status,
+                $s->groups->pluck('name')->implode(', '),
+                $guardians->map(fn (EducationStudentGuardian $g) => $g->contact?->name)->filter()->implode(', '),
+                $guardians->map(fn (EducationStudentGuardian $g) => $g->contact?->phone_number)->filter()->implode(', '),
+                $guardians->pluck('relationship')->implode(', '),
+            ];
+        });
+
+        return TabularExport::download($request, 'students', [
+            'Student name', 'Student phone', 'Email', 'Admission no.', 'Admission date', 'Status',
+            'Classes / batches', 'Parent / guardian name', 'Parent / guardian phone', 'Relationship',
+        ], $rows, 'Students');
     }
 
     public function store(Request $request): JsonResponse
@@ -119,6 +126,48 @@ class EducationStudentController extends Controller
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** @return array<string, array<int, mixed>> the list's filters (index and export) */
+    private function listRules(): array
+    {
+        return [
+            'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', Rule::in(EducationStudent::STATUSES)],
+            'group_id' => ['nullable', 'integer'],
+            'per_page' => ['nullable', 'integer', 'min:1'],
+        ];
+    }
+
+    /**
+     * The students list, scoped to the account, filtered and sorted by name.
+     *
+     * @param array<string, mixed> $filters
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<EducationStudent>
+     */
+    private function listQuery(int $accountId, array $filters)
+    {
+        return EducationStudent::query()->forAccount($accountId)
+            ->join('contacts', function ($join) {
+                $join->on('contacts.id', '=', 'education_students.contact_id')->on('contacts.account_id', '=', 'education_students.account_id');
+            })
+            ->select('education_students.*')
+            ->with(['contact', 'guardians.contact', 'groups'])
+            ->when($filters['status'] ?? null, fn ($q, $v) => $q->where('education_students.status', $v))
+            ->when($filters['group_id'] ?? null, fn ($q, $v) => $q->whereExists(function ($sub) use ($v) {
+                $sub->selectRaw('1')->from('education_group_members')
+                    ->whereColumn('education_group_members.student_id', 'education_students.id')
+                    ->where('education_group_members.group_id', $v);
+            }))
+            ->when(isset($filters['search']) && trim($filters['search']) !== '', function ($q) use ($filters) {
+                $term = '%'.addcslashes(trim($filters['search']), '%_\\').'%';
+                $q->where(fn ($w) => $w->where('contacts.name', 'like', $term)
+                    ->orWhere('contacts.phone_number', 'like', $term)
+                    ->orWhere('contacts.email', 'like', $term)
+                    ->orWhere('education_students.admission_number', 'like', $term));
+            })
+            ->orderBy('contacts.name')->orderBy('education_students.id');
+    }
 
     private function find(Request $request, int $id): EducationStudent
     {

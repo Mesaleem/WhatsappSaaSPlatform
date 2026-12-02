@@ -16,6 +16,7 @@ vi.mock('../../services/educationService', () => ({
   default: {
     listStudents: vi.fn(), createStudent: vi.fn(), updateStudent: vi.fn(),
     listGroups: vi.fn(), createGroup: vi.fn(), updateGroup: vi.fn(),
+    settings: vi.fn(() => Promise.resolve({ institution_type: "tuition", upi_id: null, upi_name: null, receipt_note: null })), saveSettings: vi.fn(),
     attendanceSheet: vi.fn(), saveAttendance: vi.fn(), studentAttendance: vi.fn(),
   },
 }));
@@ -74,6 +75,7 @@ beforeEach(() => {
   auth.keys = ALL_KEYS;
   tenant.selectedAccountId = null;
   Object.values(edu).forEach((m) => m.mockReset());
+  edu.settings.mockResolvedValue({ institution_type: "tuition", upi_id: null, upi_name: null, receipt_note: null });
   industry.context.mockReset();
   edu.listStudents.mockResolvedValue(paginated([makeStudent({ id: 1, contact: { id: 1, name: 'Asha', phone_number: '919800000001', email: null } })]));
   edu.listGroups.mockResolvedValue(paginated([class5, old]));

@@ -88,7 +88,9 @@ export default function WhatsAppSignupSettingsCard() {
 
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <div className="min-w-[240px] flex-1">
-          <label htmlFor="wa-signup-config" className="mb-1 block text-sm font-medium text-slate-700">Embedded Signup configuration ID</label>
+          <label htmlFor="wa-signup-config" className="mb-1 block text-sm font-medium text-slate-700">
+            Embedded Signup configuration ID{mode === 'embedded' && <> <span className="text-red-500">*</span></>}
+          </label>
           <input
             id="wa-signup-config"
             value={configId}
@@ -97,6 +99,7 @@ export default function WhatsAppSignupSettingsCard() {
             placeholder="e.g. 123123123123123"
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
           />
+          {mode === 'embedded' && <p className="mt-1 text-xs text-slate-500">Required for Embedded Signup mode.</p>}
           {settings?.meta_app_id && <p className="mt-1 text-xs text-slate-500">Meta app: <span className="font-mono">{settings.meta_app_id}</span></p>}
         </div>
         <button type="button" onClick={save} disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">

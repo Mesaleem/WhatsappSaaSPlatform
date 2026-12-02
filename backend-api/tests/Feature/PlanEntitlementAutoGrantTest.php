@@ -220,10 +220,11 @@ class PlanEntitlementAutoGrantTest extends TestCase
          *
          * Phase 7 Task 1.5: journey_automation became QR-supported (owner
          * decision); the example is now 'ads', still a QR refusal.
+         * 2026-12-02: ads became QR-supported (the Ads + CRM plan), so the example is now 'commerce' (the Baileys driver has no catalog).
          */
         $starterPlan = Plan::where('slug', 'starter')->firstOrFail();
         $starterPlan->capabilities()->syncWithoutDetaching([
-            $this->capabilityId('ads') => ['usage_limit' => null],
+            $this->capabilityId('commerce') => ['usage_limit' => null],
         ]);
 
         $account = Account::factory()->create();
@@ -237,7 +238,7 @@ class PlanEntitlementAutoGrantTest extends TestCase
         ]);
         $this->assertDatabaseMissing('account_entitlements', [
             'account_id' => $account->id,
-            'capability_id' => $this->capabilityId('ads'),
+            'capability_id' => $this->capabilityId('commerce'),
         ]);
     }
 }

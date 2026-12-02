@@ -8,13 +8,19 @@ import FeesTab from '../../components/education/FeesTab';
 import ExamsTab from '../../components/education/ExamsTab';
 import AlertsTab from '../../components/education/AlertsTab';
 import AnnouncementsTab from '../../components/education/AnnouncementsTab';
+import SettingsTab from '../../components/education/SettingsTab';
+import EnquiriesTab from '../../components/education/EnquiriesTab';
+import HomeworkTab from '../../components/education/HomeworkTab';
+import { institutionWords } from '../../components/education/institutionWords';
+import type { EducationSettings } from '../../types/education';
+import { useEffect, useState } from 'react';
 import { hasIndustryModule } from '../../components/layout/industryNav';
 import { useIndustryModuleKeys } from '../../components/layout/useIndustryModuleKeys';
 import { useEducationContext } from '../../components/education/educationHooks';
 import { NoClientSelected, Toast } from '../../components/crm/CrmUi';
 import { useCrmQuery, useCrmToast } from '../../components/crm/crmHooks';
 
-type Tab = 'students' | 'groups' | 'attendance' | 'history' | 'fees' | 'tests' | 'announcements' | 'alerts';
+type Tab = 'students' | 'enquiries' | 'groups' | 'attendance' | 'history' | 'fees' | 'tests' | 'homework' | 'announcements' | 'alerts' | 'settings';
 
 /**
  * Phase 11 Task 2 — Education landing page, with Students and Classes / Batches kept clearly apart. Each
@@ -36,12 +42,23 @@ export default function EducationPage() {
   const requested = params.get('tab');
   const tab: Tab =
     requested === 'groups' ? 'groups'
+    : requested === 'enquiries' ? 'enquiries'
     : attendanceUsable && (requested === 'attendance' || requested === 'history') ? requested
     : feesUsable && requested === 'fees' ? 'fees'
     : testsUsable && requested === 'tests' ? 'tests'
+    : announcementsUsable && requested === 'homework' ? 'homework'
     : announcementsUsable && requested === 'announcements' ? 'announcements'
     : alertsUsable && requested === 'alerts' ? 'alerts'
+    : requested === 'settings' ? 'settings'
     : 'students';
+
+  // 2026-12-02 — institute type (Batch / Class / Course wording) and UPI details.
+  const settingsQuery = useCrmQuery(needsClient ? null : `education-settings:${selectedAccountId ?? 'own'}`, () => educationService.settings(), 'Failed to load the Education settings.');
+  const [settings, setSettings] = useState<EducationSettings | null>(null);
+  useEffect(() => {
+    if (settingsQuery.data) setSettings(settingsQuery.data);
+  }, [settingsQuery.data]);
+  const words = institutionWords(settings?.institution_type);
 
   // One read of the class/batch list per client: the Classes tab shows it, the Students tab filters and assigns by it.
   const groupsQuery = useCrmQuery(
@@ -66,12 +83,15 @@ export default function EducationPage() {
           <NoClientSelected what="students and classes" />
         ) : (
           <>
-            <div className="flex gap-2 border-b border-slate-200" role="tablist">
+            <div className="flex gap-2 overflow-x-auto border-b border-slate-200" role="tablist">
               <button type="button" role="tab" aria-selected={tab === 'students'} className={tabClass(tab === 'students')} onClick={() => setParams({})}>
                 Students
               </button>
+              <button type="button" role="tab" aria-selected={tab === 'enquiries'} className={tabClass(tab === 'enquiries')} onClick={() => setParams({ tab: 'enquiries' })}>
+                Enquiries
+              </button>
               <button type="button" role="tab" aria-selected={tab === 'groups'} className={tabClass(tab === 'groups')} onClick={() => setParams({ tab: 'groups' })}>
-                Classes / Batches
+                {settings ? words.groups : 'Classes / Batches'}
               </button>
               {attendanceUsable && (
                 <>
@@ -94,6 +114,11 @@ export default function EducationPage() {
                 </button>
               )}
               {announcementsUsable && (
+                <button type="button" role="tab" aria-selected={tab === 'homework'} className={tabClass(tab === 'homework')} onClick={() => setParams({ tab: 'homework' })}>
+                  Homework
+                </button>
+              )}
+              {announcementsUsable && (
                 <button type="button" role="tab" aria-selected={tab === 'announcements'} className={tabClass(tab === 'announcements')} onClick={() => setParams({ tab: 'announcements' })}>
                   Announcements
                 </button>
@@ -103,20 +128,29 @@ export default function EducationPage() {
                   Parent alerts
                 </button>
               )}
+              <button type="button" role="tab" aria-selected={tab === 'settings'} className={tabClass(tab === 'settings')} onClick={() => setParams({ tab: 'settings' })}>
+                Settings
+              </button>
             </div>
 
             {tab === 'students' ? (
               <StudentsPanel accountKey={selectedAccountId} groups={groups} canManage={canManage} readOnly={readOnly} onToast={show} />
+            ) : tab === 'enquiries' ? (
+              <EnquiriesTab accountKey={selectedAccountId} groups={groups} words={words} canManage={canManage} readOnly={readOnly} onToast={show} />
             ) : tab === 'attendance' ? (
               <AttendancePanel accountKey={selectedAccountId} groups={groups} groupsLoading={groupsQuery.isLoading} canManage={canManage} readOnly={readOnly} onToast={show} />
             ) : tab === 'fees' ? (
               <FeesTab accountKey={selectedAccountId} canManage={canManage} readOnly={readOnly} onToast={show} />
             ) : tab === 'tests' ? (
               <ExamsTab accountKey={selectedAccountId} groups={groups} canManage={canManage} readOnly={readOnly} onToast={show} />
+            ) : tab === 'homework' ? (
+              <HomeworkTab accountKey={selectedAccountId} groups={groups} words={words} canManage={canManage} readOnly={readOnly} onToast={show} />
             ) : tab === 'announcements' ? (
               <AnnouncementsTab accountKey={selectedAccountId} groups={groups} canManage={canManage} readOnly={readOnly} onToast={show} />
             ) : tab === 'alerts' ? (
               <AlertsTab accountKey={selectedAccountId} canManage={canManage} readOnly={readOnly} onToast={show} />
+            ) : tab === 'settings' ? (
+              <SettingsTab settings={settings} canManage={canManage} readOnly={readOnly} onSaved={setSettings} onToast={show} />
             ) : tab === 'history' ? (
               <AttendanceHistory accountKey={selectedAccountId} groups={groups} />
             ) : (
@@ -127,6 +161,7 @@ export default function EducationPage() {
                 canManage={canManage}
                 readOnly={readOnly}
                 onChanged={groupsQuery.reload}
+                canSendTimetable={announcementsUsable}
                 onToast={show}
               />
             )}

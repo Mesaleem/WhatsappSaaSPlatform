@@ -264,7 +264,7 @@ export default function ManageApiConnectionsModal({ onClose, onChanged }: { onCl
           ) : (
             <div className="space-y-3 rounded-lg border p-3" style={{ borderColor: indigo.border }}>
               <label className="block text-xs font-medium text-slate-700">
-                Name
+                Name <span className="text-red-500">*</span>
                 <input type="text" className={inputClass} value={draftName} onChange={(e) => setDraftName(e.target.value)} placeholder="e.g. CRM Lookup" />
               </label>
               <label className="block text-xs font-medium text-slate-700">

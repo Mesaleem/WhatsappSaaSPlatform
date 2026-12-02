@@ -118,7 +118,7 @@ function RequestChangeModal({ apiKey, onClose, onDone }: { apiKey: ApiKey; onClo
             </select>
           </div>
           <div>
-            <label htmlFor="change-ips" className="text-sm font-medium text-slate-700">New server IP</label>
+            <label htmlFor="change-ips" className="text-sm font-medium text-slate-700">New server IP <span className="text-red-500">*</span></label>
             <input id="change-ips" value={ips} onChange={(e) => setIps(e.target.value)} placeholder="203.0.113.55" className={inputClass} />
           </div>
         </div>

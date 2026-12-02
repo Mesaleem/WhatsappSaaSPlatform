@@ -1,4 +1,5 @@
 import axiosInstance from '../core/api/axiosInstance';
+import { crmLeadQueryParams } from '../components/crm/crmFilters';
 import type {
   CrmAnalytics,
   CrmAssignee,
@@ -28,15 +29,8 @@ import type {
 const BASE = '/crm';
 
 /** Only non-empty filters go on the wire, so the URL mirrors what the user chose. */
-function leadParams(filters: CrmLeadFilters, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  const params: Record<string, unknown> = { ...extra };
-  if (filters.search?.trim()) params.search = filters.search.trim();
-  if (filters.status) params.status = filters.status;
-  if (filters.source) params.source = filters.source;
-  if (filters.assigned_user_id) params.assigned_user_id = filters.assigned_user_id;
-  if (filters.tag_ids && filters.tag_ids.length > 0) params.tag_ids = filters.tag_ids;
-  return params;
-}
+// 2026-12-02: moved to crmFilters so the lead export sends exactly the same params.
+const leadParams = crmLeadQueryParams;
 
 export interface CreateLeadPayload {
   phone_number: string;

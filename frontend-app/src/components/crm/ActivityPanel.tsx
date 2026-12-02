@@ -106,6 +106,7 @@ export default function ActivityPanel({
               maxLength={191}
               className={fieldClass}
             />
+            <span className="self-center text-red-500" title="Required">*</span>
             <button
               type="button"
               onClick={add}

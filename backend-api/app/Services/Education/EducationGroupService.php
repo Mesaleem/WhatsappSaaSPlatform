@@ -5,6 +5,7 @@ namespace App\Services\Education;
 use App\Models\Account;
 use App\Models\Education\EducationGroup;
 use App\Services\Industry\IndustryRegistry;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -50,6 +51,52 @@ class EducationGroupService
         $group->fill($attributes)->save();
 
         return $group->fresh();
+    }
+
+    /**
+     * Year-end promotion (2026-12-02): move the class's active students to the next class / batch, or —
+     * with no target — mark them graduated (they then get no fee, attendance or test messages). Only the
+     * chosen students when $studentIds is given (the ones held back stay). Optionally archive the old
+     * class. Other memberships (a second batch) are left as they are.
+     *
+     * @param  list<int>|null  $studentIds
+     * @return array{moved: int, graduated: int, archived: bool}
+     */
+    public function promote(EducationGroup $from, ?EducationGroup $to, ?array $studentIds, bool $archiveFrom): array
+    {
+        if ($to && (int) $to->id === (int) $from->id) {
+            throw ValidationException::withMessages(['to_group_id' => ['Choose a different class / batch to move them to.']]);
+        }
+        if ($to && ($to->status !== 'active' || (int) $to->account_id !== (int) $from->account_id)) {
+            throw ValidationException::withMessages(['to_group_id' => ['Choose one of your active classes / batches.']]);
+        }
+
+        return DB::transaction(function () use ($from, $to, $studentIds, $archiveFrom): array {
+            $students = $from->students()->where('education_students.status', 'active')
+                ->when($studentIds !== null, fn ($q) => $q->whereIn('education_students.id', $studentIds))
+                ->lockForUpdate()->get();
+            if ($studentIds !== null && $students->count() !== count(array_unique($studentIds))) {
+                throw ValidationException::withMessages(['student_ids' => ['Choose active students of this class / batch.']]);
+            }
+
+            $ids = $students->pluck('id')->map(fn ($v) => (int) $v)->all();
+            $from->students()->detach($ids);
+            if ($to) {
+                $already = $to->students()->whereIn('education_students.id', $ids)->pluck('education_students.id')->map(fn ($v) => (int) $v)->all();
+                foreach (array_diff($ids, $already) as $id) {
+                    $to->students()->attach($id, ['account_id' => $from->account_id]);
+                }
+            } else {
+                foreach ($students as $student) {
+                    $student->forceFill(['status' => 'graduated'])->save();
+                }
+            }
+            if ($archiveFrom) {
+                $from->forceFill(['status' => 'archived'])->save();
+            }
+
+            return ['moved' => $to ? count($ids) : 0, 'graduated' => $to ? 0 : count($ids), 'archived' => $archiveFrom];
+        });
     }
 
     /** The kind a NEW group gets: from the account's education vertical (school → class), else batch. */

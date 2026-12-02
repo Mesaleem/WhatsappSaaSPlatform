@@ -314,12 +314,16 @@ function FreeDailyCreditsCard() {
       </p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <label className="block text-sm font-medium text-slate-700">
-          Per client account, per day
-          <input type="number" min={0} value={client} onChange={(e) => setClient(e.target.value)} className={inputClass} />
+          <span>
+            Per client account, per day <span className="text-red-500">*</span>
+          </span>
+          <input type="number" min={0} required value={client} onChange={(e) => setClient(e.target.value)} className={inputClass} />
         </label>
         <label className="block text-sm font-medium text-slate-700">
-          Per agent account, per day
-          <input type="number" min={0} value={agent} onChange={(e) => setAgent(e.target.value)} className={inputClass} />
+          <span>
+            Per agent account, per day <span className="text-red-500">*</span>
+          </span>
+          <input type="number" min={0} required value={agent} onChange={(e) => setAgent(e.target.value)} className={inputClass} />
         </label>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">

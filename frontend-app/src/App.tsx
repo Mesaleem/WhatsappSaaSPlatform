@@ -40,7 +40,7 @@ const ChannelsPage = lazy(() => import('./pages/whatsapp/ChannelsPage'));
 const JourneyBuilderPage = lazy(() => import('./pages/whatsapp/JourneyBuilderPage'));
 const ContactGroupsPage = lazy(() => import('./pages/whatsapp/ContactGroupsPage'));
 const UsersPage = lazy(() => import('./pages/users/UsersPage'));
-const TeamPermissionsPage = lazy(() => import('./pages/team/TeamPermissionsPage'));
+const RolesPage = lazy(() => import('./pages/team/RolesPage'));
 const AuditLogsPage = lazy(() => import('./pages/audit/AuditLogsPage'));
 const NotificationsPage = lazy(() => import('./pages/notifications/NotificationsPage'));
 const SupportPage = lazy(() => import('./pages/support/SupportPage'));
@@ -78,6 +78,8 @@ const CrmProductsPage = lazy(() => import('./pages/crm/sales/CrmProductsPage'));
 const CrmSalesSettingsPage = lazy(() => import('./pages/crm/sales/CrmSalesSettingsPage'));
 const CrmSalesDashboardPage = lazy(() => import('./pages/crm/sales/CrmSalesDashboardPage'));
 const PublicDocumentPage = lazy(() => import('./pages/public/PublicDocumentPage'));
+const PublicFeePage = lazy(() => import('./pages/public/PublicFeePage'));
+const PublicEnquiryPage = lazy(() => import('./pages/public/PublicEnquiryPage'));
 const EducationPage = lazy(() => import('./pages/education/EducationPage'));
 const SubscriptionExpiredPage = lazy(() => import('./pages/errors/SubscriptionExpiredPage'));
 const UnauthorizedPage = lazy(() => import('./pages/errors/UnauthorizedPage'));
@@ -105,6 +107,8 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           {/* CRM Sales Phases 3–4 — a business's customer opens / pays a document from its link (no login). */}
           <Route path="/d/:token" element={<PublicDocumentPage />} />
+          <Route path="/fee/:token" element={<PublicFeePage />} />
+          <Route path="/enquiry/:token" element={<PublicEnquiryPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/subscription-expired" element={<SubscriptionExpiredPage />} />
@@ -451,14 +455,17 @@ export default function App() {
                 still holds manage-team for the plain Team Users page
                 above), since the spec restricts this specific screen to
                 the 'admin' role alone. */}
+            {/* 2026-12-02 (owner request) - Team → Roles: client roles with a View / Create / Edit / Delete
+                matrix. Access is by role only; the old per-person /team/permissions screen points here. */}
             <Route
-              path="/team/permissions"
+              path="/team/roles"
               element={
-                <ProtectedRoute permission="manage-team" module="team_management" strictRole="admin">
-                  <TeamPermissionsPage />
+                <ProtectedRoute permission="manage-team" module="team_management">
+                  <RolesPage />
                 </ProtectedRoute>
               }
             />
+            <Route path="/team/permissions" element={<Navigate to="/team/roles" replace />} />
             <Route
               path="/audit-logs"
               element={

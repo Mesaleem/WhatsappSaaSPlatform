@@ -6,6 +6,7 @@ import type {
   AccountEntitlementsResponse,
   AccountStatus,
   AccountType,
+  ChangePlanPayload,
   CreateAccountPayload,
   PaginatedResponse,
   UpdateAccountPayload,
@@ -118,6 +119,11 @@ const accountService = {
       .then((res) => res.data);
   },
 
+  /** Puts an existing client on a plan (invoice + recorded payment), like Create Client does. */
+  changePlan(id: number, payload: ChangePlanPayload) {
+    return axiosInstance.post<{ message: string; data: Account; plan_key: string }>(`${BASE}/${id}/change-plan`, payload).then((res) => res.data);
+  },
+
   create(payload: CreateAccountPayload) {
     return axiosInstance.post<Account>(BASE, payload).then((res) => res.data);
   },
@@ -190,10 +196,11 @@ const accountService = {
       .then((res) => res.data);
   },
 
-  expiringSoon() {
+  /** One page of the clients whose plan ends in the next 7 days (2026-12-02: paginated, ?search on the name). */
+  expiringSoon(params: { page?: number; per_page?: number; search?: string } = {}) {
     return axiosInstance
-      .get<{ data: ExpiringSoonAccount[] }>(`${BASE}/expiring-soon`)
-      .then((res) => res.data.data);
+      .get<{ data: ExpiringSoonAccount[]; current_page: number; last_page: number; total: number; per_page: number }>(`${BASE}/expiring-soon`, { params })
+      .then((res) => res.data);
   },
 };
 

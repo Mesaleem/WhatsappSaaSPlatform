@@ -99,6 +99,47 @@ class CrmLeadController extends Controller
     }
 
     /**
+     * GET /api/crm/leads/export — 2026-12-02 (owner request). The same rows the list shows (same
+     * account, same own-leads-only visibility, same filters, same order), every page, as CSV
+     * (default) or Excel (?format=xlsx). See TabularExport.
+     */
+    public function export(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $account = $this->requireAccount($request);
+        $filters = $request->validate(CrmLead::filterRules($account->id) + ['format' => ['nullable', 'in:csv,xlsx']], CrmLead::filterMessages());
+
+        $rows = CrmLead::query()
+            ->forAccount($account->id)
+            ->visibleTo($request->user())
+            ->with(['contact', 'assignedUser', 'tags'])
+            ->filter($filters)
+            ->orderedForList()
+            ->lazyInOrder(500)
+            ->map(fn (CrmLead $lead) => [
+                $lead->id,
+                $lead->contact?->name,
+                $lead->contact?->phone_number,
+                $lead->contact?->email,
+                $lead->status,
+                $lead->source,
+                $lead->assignedUser?->name,
+                $lead->tags->pluck('name')->sort()->implode(', '),
+                $lead->company_name,
+                $lead->requirement,
+                $lead->budget === null ? null : (string) $lead->budget,
+                $lead->timeline,
+                $lead->temperature,
+                $lead->next_follow_up_at,
+                $lead->created_at,
+            ]);
+
+        return \App\Support\TabularExport::download($request, 'crm-leads', [
+            'ID', 'Name', 'Phone', 'Email', 'Status', 'Source', 'Assigned to', 'Tags', 'Company', 'Requirement',
+            'Budget', 'Timeline', 'Temperature', 'Next follow-up', 'Created at',
+        ], $rows, 'Leads');
+    }
+
+    /**
      * POST /api/crm/leads — create a lead, reusing this account's
      * existing contact for the phone number when there is one.
      */

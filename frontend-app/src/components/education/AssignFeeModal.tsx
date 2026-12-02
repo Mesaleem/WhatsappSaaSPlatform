@@ -65,7 +65,7 @@ export default function AssignFeeModal({
         </div>
         <div className="mt-4 space-y-3">
           <label className="block text-xs font-medium text-slate-600">
-            Fee *
+            Fee <span className="text-red-500">*</span>
             <select className={inputClass} value={itemId} onChange={(e) => setItemId(e.target.value === '' ? '' : Number(e.target.value))}>
               <option value="">Select a fee…</option>
               {active.map((i) => (

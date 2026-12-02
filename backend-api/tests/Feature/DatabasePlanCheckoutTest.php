@@ -143,7 +143,9 @@ class DatabasePlanCheckoutTest extends TestCase
 
         // Plan restructure (2026-10-15): the seeded line-up includes crm, meta_growth and meta_pro.
         // Meta Pro ₹2,999 since 2026-10-18, below Business.
-        $this->assertSame(['starter', 'crm', 'meta_growth', 'meta_pro', 'business'], $slugs);
+        // The Meta plans are hidden since 2026-12-02 (no Meta business verification yet).
+        // 2026-12-02 line-up: Starter 599, Education 1,499, Ads + CRM 1,499 (CRM / Growth / Business hidden).
+        $this->assertSame(['starter', 'education', 'meta_ads_crm'], $slugs);
     }
 
     // =================================================================
@@ -528,14 +530,14 @@ class DatabasePlanCheckoutTest extends TestCase
         ['account' => $account] = $this->tenant();
         // Phase 7 Task 1.5: journey_automation is now QR-supported (owner
         // decision), so the confirmed matrix no longer has an incompatible
-        // growth cell. Bundle one in-test: ads is a QR refusal.
+        // growth cell. Bundle one in-test: commerce is a QR refusal (ads is QR-supported since 2026-12-02).
         Plan::where('slug', 'growth')->firstOrFail()->capabilities()->syncWithoutDetaching([
-            \App\Models\Capability::where('slug', 'ads')->value('id') => ['usage_limit' => null],
+            \App\Models\Capability::where('slug', 'commerce')->value('id') => ['usage_limit' => null],
         ]);
         $this->buy($account, 'growth');
 
-        $this->assertContains('ads', Plan::where('slug', 'growth')->firstOrFail()->capabilities->pluck('slug')->all());
-        $this->assertNotContains('ads', $this->heldBy($account->fresh()));
+        $this->assertContains('commerce', Plan::where('slug', 'growth')->firstOrFail()->capabilities->pluck('slug')->all());
+        $this->assertNotContains('commerce', $this->heldBy($account->fresh()));
         $this->assertContains('journey_automation', $this->heldBy($account->fresh()));
         $this->assertContains('crm', $this->heldBy($account->fresh()));
     }

@@ -54,6 +54,13 @@ class MailSettingsController extends Controller
 
         $settings = $this->current();
         $settings->fill($data);
+        // 2026-12-02 red-team: a host with no port (or no sender) saved fine and every system email then failed.
+        if (filled($settings->host)) {
+            $missing = array_values(array_filter(['port', 'from_address'], fn ($f) => blank($settings->{$f})));
+            if ($missing !== []) {
+                throw \Illuminate\Validation\ValidationException::withMessages(array_fill_keys($missing, ['Enter the SMTP port and the From address with the host.']));
+            }
+        }
         $settings->save();
 
         return response()->json([

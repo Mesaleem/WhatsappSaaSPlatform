@@ -1,6 +1,7 @@
 import educationService from '../../services/educationService';
 import { useCrmQuery } from '../crm/crmHooks';
 import FeeItemsPanel from './FeeItemsPanel';
+import FeeReportsPanel from './FeeReportsPanel';
 import StudentFeesPanel from './StudentFeesPanel';
 
 /**
@@ -33,6 +34,7 @@ export default function FeesTab({
         onToast={onToast}
       />
       <StudentFeesPanel accountKey={accountKey} items={items.data?.data ?? []} canManage={canManage} readOnly={readOnly} onToast={onToast} />
+      <FeeReportsPanel />
     </div>
   );
 }

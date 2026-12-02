@@ -9,6 +9,7 @@ import ContactFormModal from '../../components/crm/ContactFormModal';
 import { EmptyState, ErrorBanner, NoClientSelected, READ_ONLY_TITLE, Toast } from '../../components/crm/CrmUi';
 import { CRM_DEFAULT_PER_PAGE, CRM_PER_PAGE_OPTIONS, formatDate } from '../../components/crm/crmFilters';
 import { useCrmContext, useCrmQuery, useCrmToast } from '../../components/crm/crmHooks';
+import { ExportMenu, ImportButton, ImportModal } from '../../components/common/ImportExport';
 import type { CrmContact } from '../../types/crm';
 
 /**
@@ -40,6 +41,8 @@ export default function CrmContactsPage() {
   };
 
   const [creating, setCreating] = useState(false);
+  // 2026-12-02 (owner request): import (sample file + per-row results) and export of the list.
+  const [importing, setImporting] = useState(false);
 
   const query = useCrmQuery(
     needsClient ? null : JSON.stringify({ account: selectedAccountId, search, page, perPage }),
@@ -54,6 +57,29 @@ export default function CrmContactsPage() {
 
   return (
     <div className="p-6">
+      {importing && (
+        <ImportModal
+          title="Import contacts"
+          intro="Download the sample, fill one contact per row and upload it. A phone number this account already has is never duplicated: only its blank fields are filled, nothing is overwritten."
+          columns={[
+            ['phone', 'Mobile number with the country code, e.g. 919876543210.', true],
+            ['name', 'The person’s name.'],
+            ['email', 'Email address.'],
+            ['designation', 'Job title, e.g. Purchase Manager.'],
+            ['preferred_channel', 'whatsapp, email or phone.'],
+            ['opted_out', 'yes to stop marketing messages. An import never opts anyone back in.'],
+          ]}
+          templatePath="/crm/contacts/import-template"
+          templateName="crm-contacts-import-sample"
+          importPath="/crm/contacts/import"
+          onDone={(message) => {
+            setImporting(false);
+            show(message);
+            query.reload();
+          }}
+          onCancel={() => setImporting(false)}
+        />
+      )}
       <div className="w-full space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -61,16 +87,20 @@ export default function CrmContactsPage() {
             <p className="mt-1 text-sm text-slate-500">The people behind your CRM leads, one per phone number.</p>
           </div>
           {!needsClient && (
-            <button
-              type="button"
-              onClick={() => setCreating(true)}
-              disabled={readOnly}
-              title={readOnly ? READ_ONLY_TITLE : undefined}
-              className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <Plus className="h-4 w-4" />
-              New contact
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <ExportMenu path="/crm/contacts/export" params={{ search: search.trim() }} />
+              <ImportButton onClick={() => setImporting(true)} disabled={readOnly} />
+              <button
+                type="button"
+                onClick={() => setCreating(true)}
+                disabled={readOnly}
+                title={readOnly ? READ_ONLY_TITLE : undefined}
+                className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" />
+                New contact
+              </button>
+            </div>
           )}
         </div>
 

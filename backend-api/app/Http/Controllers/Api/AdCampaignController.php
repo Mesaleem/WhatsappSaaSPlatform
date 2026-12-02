@@ -93,6 +93,15 @@ class AdCampaignController extends Controller
             // message and the text pre-filled in the customer's chat box.
             'creative.welcome_message' => ['nullable', 'string', 'max:500'],
             'creative.autofill_message' => ['nullable', 'string', 'max:200'],
+            // 2026-12-02: where a Traffic / Sales ad sends people, a video ad, and a Sales ad's pixel + event.
+            'creative.link_url' => ['nullable', 'required_if:objective,TRAFFIC,SALES', 'url:http,https', 'max:2048'],
+            'creative.video_url' => ['nullable', 'url', 'max:2048'],
+            'pixel_id' => ['nullable', 'required_if:objective,SALES', 'string', 'max:64', 'regex:/^[0-9]+$/'],
+            'conversion_event' => ['nullable', 'required_if:objective,SALES', 'string', Rule::in(MetaAdsService::CONVERSION_EVENTS)],
+        ], [
+            'creative.link_url.required_if' => 'Enter the website address people go to when they tap the ad.',
+            'pixel_id.required_if' => 'Choose the Meta pixel installed on your website.',
+            'conversion_event.required_if' => 'Choose what counts as a sale (e.g. Purchase).',
         ]);
 
         self::assertHasLocation($data);
@@ -129,11 +138,14 @@ class AdCampaignController extends Controller
             'targeting_specs.locations.*.key' => ['required', 'string', 'max:64'],
             'targeting_specs.locations.*.type' => ['required', 'string', Rule::in(MetaAdsService::LOCATION_TYPES)],
             'targeting_specs.locations.*.name' => ['nullable', 'string', 'max:255'],
-            // Meta: a radius around a city is 17-80 km; only cities take one.
-            'targeting_specs.locations.*.radius_km' => ['nullable', 'integer', 'min:17', 'max:80', 'prohibited_unless:targeting_specs.locations.*.type,city'],
+            // Meta: a radius around a city is 17-80 km (checked in assertHasLocation()). 2026-12-02: a pincode /
+            // locality / city area takes 1-80 km (sent to Meta as an address with a radius).
+            'targeting_specs.locations.*.radius_km' => ['nullable', 'integer', 'min:1', 'max:80', 'prohibited_unless:targeting_specs.locations.*.type,city,zip,neighborhood,subcity'],
             'targeting_specs.custom_locations' => ['nullable', 'array', 'max:50'],
-            'targeting_specs.custom_locations.*.latitude' => ['required', 'numeric', 'between:-90,90'],
-            'targeting_specs.custom_locations.*.longitude' => ['required', 'numeric', 'between:-180,180'],
+            // 2026-12-02 (owner: "km area"): a typed address (e.g. "Vikhroli, Mumbai, India") instead of a point.
+            'targeting_specs.custom_locations.*.address' => ['nullable', 'string', 'min:3', 'max:255'],
+            'targeting_specs.custom_locations.*.latitude' => ['required_without:targeting_specs.custom_locations.*.address', 'nullable', 'numeric', 'between:-90,90'],
+            'targeting_specs.custom_locations.*.longitude' => ['required_without:targeting_specs.custom_locations.*.address', 'nullable', 'numeric', 'between:-180,180'],
             // Meta: a radius around a pinned point is 1-80 km.
             'targeting_specs.custom_locations.*.radius_km' => ['required', 'integer', 'min:1', 'max:80'],
             'targeting_specs.custom_locations.*.name' => ['nullable', 'string', 'max:255'],
@@ -144,6 +156,13 @@ class AdCampaignController extends Controller
             'targeting_specs.age_max' => ['required', 'integer', 'min:13', 'max:65', 'gte:targeting_specs.age_min'],
             'targeting_specs.interests' => ['nullable', 'array'],
             'targeting_specs.interests.*' => ['string', 'max:100'],
+            // 2026-12-02 — detailed targeting picked from Meta's search (GET /social/ads/targeting-search).
+            'targeting_specs.detailed' => ['nullable', 'array'],
+            ...collect(array_keys(MetaAdsService::TARGETING_SEARCH_TYPES))->flatMap(fn ($c) => [
+                "targeting_specs.detailed.{$c}" => ['nullable', 'array', 'max:50'],
+                "targeting_specs.detailed.{$c}.*.id" => ['required', 'string', 'max:64', 'regex:/^[0-9]+$/'],
+                "targeting_specs.detailed.{$c}.*.name" => ['nullable', 'string', 'max:255'],
+            ])->all(),
         ];
     }
 
@@ -179,6 +198,11 @@ class AdCampaignController extends Controller
         if (empty($specs['countries']) && empty($specs['locations']) && empty($specs['custom_locations'])) {
             throw ValidationException::withMessages(['targeting_specs.locations' => 'Choose at least one location.']);
         }
+        foreach ($specs['locations'] ?? [] as $i => $location) {
+            if (($location['type'] ?? null) === 'city' && isset($location['radius_km']) && (int) $location['radius_km'] < 17) {
+                throw ValidationException::withMessages(["targeting_specs.locations.{$i}.radius_km" => 'Around a whole city Meta allows 17 to 80 km. For a smaller area, add the area or pincode itself with its km.']);
+            }
+        }
     }
 
     /**
@@ -189,11 +213,24 @@ class AdCampaignController extends Controller
     public function reachEstimate(Request $request, MetaAdsService $service): JsonResponse
     {
         $account = $this->requireTargetAccount($request);
-        $data = $request->validate(self::targetingRules());
+        $data = $request->validate(self::targetingRules() + [
+            // 2026-12-02: with these, the answer also carries the estimated daily reach and results.
+            'objective' => ['nullable', 'string', Rule::in(AdCampaign::OBJECTIVES)],
+            'daily_budget' => ['nullable', 'numeric', 'min:1'],
+            'pixel_id' => ['nullable', 'string', 'max:64', 'regex:/^[0-9]+$/'],
+            'conversion_event' => ['nullable', 'string', Rule::in(MetaAdsService::CONVERSION_EVENTS)],
+        ]);
         self::assertHasLocation($data);
 
         try {
-            return response()->json(['data' => $service->reachEstimate($account, $data['targeting_specs'], $data['placements'] ?? [])]);
+            return response()->json(['data' => $service->reachEstimate(
+                $account,
+                $data['targeting_specs'],
+                $data['placements'] ?? [],
+                $data['objective'] ?? null,
+                isset($data['daily_budget']) ? (float) $data['daily_budget'] : null,
+                array_filter(['pixel_id' => $data['pixel_id'] ?? null, 'conversion_event' => $data['conversion_event'] ?? null]),
+            )]);
         } catch (SocialConnectionException $e) {
             return $e->render();
         } catch (RuntimeException $e) {
@@ -266,6 +303,38 @@ class AdCampaignController extends Controller
 
         try {
             return response()->json(['data' => $service->searchLocations($account, $data['q'])]);
+        } catch (SocialConnectionException $e) {
+            return $e->render();
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /** GET /api/social/ads/targeting-search?category=interests|work_positions|work_employers&q= — detailed targeting picker. */
+    public function targetingSearch(Request $request, MetaAdsService $service): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+        $data = $request->validate([
+            'category' => ['required', 'string', Rule::in(array_keys(MetaAdsService::TARGETING_SEARCH_TYPES))],
+            'q' => ['required', 'string', 'min:2', 'max:100'],
+        ]);
+
+        try {
+            return response()->json(['data' => $service->searchTargeting($account, $data['category'], $data['q'])]);
+        } catch (SocialConnectionException $e) {
+            return $e->render();
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /** GET /api/social/ads/pixels — the ad account's Meta pixels, for a Sales ad. */
+    public function pixels(Request $request, MetaAdsService $service): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+
+        try {
+            return response()->json(['data' => $service->pixels($account)]);
         } catch (SocialConnectionException $e) {
             return $e->render();
         } catch (RuntimeException $e) {

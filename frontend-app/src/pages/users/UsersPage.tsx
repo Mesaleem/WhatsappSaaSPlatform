@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Eye, EyeOff, KeyRound, Loader2, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, UserPlus, XCircle } from 'lucide-react';
 import { roleLabel } from '../../theme/signalIndigo';
 import teamService from '../../services/teamService';
@@ -117,8 +117,13 @@ function RoleCheckboxList({
   selected: string[];
   onChange: (next: string[]) => void;
 }) {
+  // 2026-12-02 - a client's own role is a person's whole access: picking it clears the others, and picking a
+  // built-in role clears it (the server refuses the mix too).
+  const custom = new Set(roles.filter((r) => r.is_custom).map((r) => r.name));
   const toggle = (name: string) => {
-    onChange(selected.includes(name) ? selected.filter((r) => r !== name) : [...selected, name]);
+    if (selected.includes(name)) return onChange(selected.filter((r) => r !== name));
+    if (custom.has(name)) return onChange([name]);
+    onChange([...selected.filter((r) => !custom.has(r)), name]);
   };
 
   return (
@@ -136,7 +141,10 @@ function RoleCheckboxList({
             onChange={() => toggle(role.name)}
             className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-500"
           />
-          {roleLabel(role.name)}
+          <span className="min-w-0">
+            {role.label ?? roleLabel(role.name)}
+            {role.is_custom && <span className="ml-1 rounded bg-emerald-50 px-1 text-[10px] font-semibold uppercase text-emerald-700">custom</span>}
+          </span>
         </label>
       ))}
     </div>
@@ -546,8 +554,7 @@ function ResetPasswordModal({
  * Permissions, which the spec scopes to "Client Admin" specifically.
  */
 export default function UsersPage() {
-  const { user: currentUser, isSuperAdmin, isReadOnly, hasRole } = useAuth();
-  const navigate = useNavigate();
+  const { user: currentUser, isSuperAdmin, isReadOnly, hasPermission } = useAuth();
   // Super Admin Multi-Tenant Scoping: not read directly (the axios
   // interceptor attaches it), but load() must depend on it so switching
   // the Header's client selector re-fetches this page for the newly
@@ -580,6 +587,10 @@ export default function UsersPage() {
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(15);
+  // 2026-12-02: filtering and paging happen on the server; these come back with each page.
+  const [total, setTotal] = useState(0);
+  const [lastPage, setLastPage] = useState(1);
+  const [accountTotal, setAccountTotal] = useState<number | null>(null);
 
   // Universal Clear Filters Button — see DataTableControls.tsx's
   // docblock. Resets every filter this table exposes, including the
@@ -595,24 +606,49 @@ export default function UsersPage() {
     setTo('');
   };
 
+  // Only the newest request may fill the table (a filter change also resets the page, so two loads can overlap).
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setIsLoading(true);
     setError(null);
     try {
-      const [usersRes, roleList] = await Promise.all([teamService.listUsers(), teamService.listAssignableRoles()]);
+      const usersRes = await teamService.listUsersPage({
+        page,
+        per_page: perPage,
+        search: search.trim(),
+        role: roleFilter,
+        status: statusFilter,
+        client_id: clientFilter,
+        from,
+        to,
+      });
+      if (seq !== loadSeq.current) return;
       setUsers(usersRes.data);
       setScope(usersRes.scope);
-      setRoles(roleList);
+      setTotal(usersRes.total);
+      setLastPage(Math.max(1, usersRes.last_page));
+      setAccountTotal(usersRes.account_total ?? null);
     } catch (err) {
-      setError(extractMessage(err, 'Failed to load team members.'));
+      if (seq === loadSeq.current) setError(extractMessage(err, 'Failed to load team members.'));
     } finally {
-      setIsLoading(false);
+      if (seq === loadSeq.current) setIsLoading(false);
     }
-  }, []);
+  }, [page, perPage, search, roleFilter, statusFilter, clientFilter, from, to]);
 
   useEffect(() => {
     void load();
   }, [load, selectedAccountId]);
+
+  // Roles (for the filter and the Invite modal) load once per selected client, not with every page.
+  useEffect(() => {
+    teamService
+      .listAssignableRoles()
+      .then(setRoles)
+      .catch(() => {
+        // Non-fatal — the role filter and Invite modal render without options.
+      });
+  }, [selectedAccountId]);
 
   // User-to-Client Mapping — a caller who can pick an account (Super
   // Admin: every tenant; Agent: its own Sub-Clients only, via the Agent
@@ -666,7 +702,7 @@ export default function UsersPage() {
   };
 
   const roleFilterOptions = useMemo(
-    () => roles.map((r) => ({ value: r.name, label: roleLabel(r.name) })),
+    () => roles.map((r) => ({ value: r.name, label: r.label ?? roleLabel(r.name) })),
     [roles],
   );
 
@@ -674,25 +710,6 @@ export default function UsersPage() {
     () => accounts.map((a) => ({ value: String(a.id), label: a.company_name })),
     [accounts],
   );
-
-  const filteredUsers = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    // Joined-date range is compared on the calendar day only (not time),
-    // matching the plain <input type="date"> value the picker produces.
-    const fromDay = from || null;
-    const toDay = to || null;
-    return users.filter((u) => {
-      if (term && !u.name.toLowerCase().includes(term) && !u.email.toLowerCase().includes(term)) return false;
-      if (roleFilter && !u.roles.some((r) => r.name === roleFilter)) return false;
-      if (statusFilter === 'active' && !u.is_active) return false;
-      if (statusFilter === 'inactive' && u.is_active) return false;
-      if (clientFilter && String(u.account_id) !== clientFilter) return false;
-      const joinedDay = u.created_at.slice(0, 10);
-      if (fromDay && joinedDay < fromDay) return false;
-      if (toDay && joinedDay > toDay) return false;
-      return true;
-    });
-  }, [users, search, roleFilter, statusFilter, clientFilter, from, to]);
 
   useEffect(() => {
     setPage(1);
@@ -706,13 +723,11 @@ export default function UsersPage() {
   const ownAccount = currentUser?.account ?? null;
   // Plan restructure (2026-10-15): user_limit = the account override, else the plan's team-user limit.
   const userLimit = ownAccount?.user_limit ?? ownAccount?.max_users_limit ?? null;
-  const reachedUserLimit = scope === 'account' && userLimit != null && users.length >= userLimit;
+  const reachedUserLimit = scope === 'account' && userLimit != null && (accountTotal ?? users.length) >= userLimit;
   const userLimitMessage = `User limit reached: your plan allows ${userLimit ?? 0} users. Upgrade your plan or contact us for more users.`;
 
-  const total = filteredUsers.length;
-  const lastPage = Math.max(1, Math.ceil(total / perPage));
-  const currentPage = Math.min(page, lastPage);
-  const pagedUsers = filteredUsers.slice((currentPage - 1) * perPage, currentPage * perPage);
+  const currentPage = page;
+  const pagedUsers = users;
 
   return (
     <div className="p-6">
@@ -736,6 +751,13 @@ export default function UsersPage() {
               clause covered Super Admin unconditionally) — i.e. it never
               actually hid this button for anyone; `!superAdmin` is the
               first real gate this button has had. */}
+          {/* 2026-12-02 - access is by role only: make roles on Team → Roles, give them here. */}
+          <div className="flex flex-wrap items-center gap-2">
+          {hasPermission('manage-team') && (
+            <Link to="/team/roles" className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              <ShieldCheck className="h-4 w-4" /> Roles & permissions
+            </Link>
+          )}
           {!superAdmin && (
             <button
               onClick={() => setShowInvite(true)}
@@ -755,6 +777,7 @@ export default function UsersPage() {
               Invite Member
             </button>
           )}
+          </div>
         </div>
 
         {error && (
@@ -830,7 +853,7 @@ export default function UsersPage() {
                         )}
                         <td className="px-6 py-3 text-slate-600">{u.email}</td>
                         <td className="px-6 py-3 text-slate-600">{u.phone_number ?? '—'}</td>
-                        <td className="px-6 py-3 text-slate-600">{u.roles.map((r) => roleLabel(r.name)).join(', ') || '—'}</td>
+                        <td className="px-6 py-3 text-slate-600">{u.roles.map((r) => r.label || roleLabel(r.name)).join(', ') || '—'}</td>
                         <td className="px-6 py-3">
                           <span
                             className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${
@@ -872,16 +895,6 @@ export default function UsersPage() {
                                 non-Admin, non-self team member). Backend
                                 mirrors all of this in
                                 TeamController::permissions()/updatePermissions(). */}
-                            {hasRole('admin') && !isSelf && !u.roles.some((r) => r.name === 'admin') && (
-                              <button
-                                onClick={() => navigate(`/team/permissions?user=${u.id}`)}
-                                disabled={busyId === u.id}
-                                className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:text-emerald-800 disabled:opacity-60"
-                              >
-                                <ShieldCheck className="h-3 w-3" />
-                                Permissions
-                              </button>
-                            )}
                             {isSuperAdmin() && (
                               <button
                                 onClick={() => setResetPasswordUser(u)}
@@ -934,7 +947,7 @@ export default function UsersPage() {
                 ) : (
                   <tr>
                     <td colSpan={scope === 'global' ? 8 : 7} className="px-6 py-6 text-center text-slate-400">
-                      {users.length === 0 ? 'No team members yet.' : 'No team members match the current filters.'}
+                      {!hasActiveFilters ? 'No team members yet.' : 'No team members match the current filters.'}
                     </td>
                   </tr>
                 )}
@@ -948,7 +961,10 @@ export default function UsersPage() {
             total={total}
             perPage={perPage}
             onPageChange={setPage}
-            onPerPageChange={setPerPage}
+            onPerPageChange={(n) => {
+              setPerPage(n);
+              setPage(1);
+            }}
           />
         </div>
       </div>

@@ -6,6 +6,7 @@ import {
   Clock,
   Contact,
   Copy,
+  Download,
   Loader2,
   Lock,
   Plus,
@@ -29,6 +30,7 @@ import ModuleAddonCard from '../../components/common/ModuleAddonCard';
 import PlanLockedAction from '../../components/common/PlanLockedAction';
 import KeepGroupsModal from '../../components/groups/KeepGroupsModal';
 import DismissibleAlert from '../../components/common/DismissibleAlert';
+import { ImportModal, downloadFromApi } from '../../components/common/ImportExport';
 
 /** Same pattern as MessageLogsPage.tsx's extractMessage() — surfaces the backend's real error (e.g. GROUP_MODULE_DISABLED's exact copy) instead of a fixed generic string. */
 function extractMessage(err: unknown, fallback: string): string {
@@ -321,6 +323,15 @@ export default function ContactGroupsPage() {
                           className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 hover:text-emerald-700"
                         >
                           <Users className="h-4 w-4" />
+                        </button>
+                        {/* 2026-12-02 - the members as a CSV file. */}
+                        <button
+                          onClick={() => void downloadFromApi(`/groups/${group.id}/contacts/export`, {}, 'group-contacts.csv').catch((err: Error) => window.alert(err.message))}
+                          title="Export members (CSV)"
+                          aria-label={`Export members of ${group.name}`}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 hover:text-emerald-700"
+                        >
+                          <Download className="h-4 w-4" />
                         </button>
                         <button
                           onClick={() => handleDelete(group)}
@@ -915,6 +926,25 @@ function ImportContactsModal({
   const [raw, setRaw] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 2026-12-02 - or upload an Excel / CSV file (the shared import modal, sample file included).
+  const [fileMode, setFileMode] = useState(false);
+
+  if (fileMode && groupId) {
+    const name = groups.find((g) => g.id === groupId)?.name ?? 'the group';
+    return (
+      <ImportModal
+        title={`Import contacts into ${name}`}
+        intro="Download the sample, put one contact per row, and upload it. A number already in the group keeps its place; its name is updated."
+        columns={[['phone_number', 'WhatsApp number — 10 digits, or with the country code', true], ['name', 'Contact name (optional)']]}
+        templatePath="/groups/contacts/import-template"
+        templateName="group-contacts-import-sample"
+        importPath={`/groups/${groupId}/contacts/import`}
+        maxRowsLabel="5,000"
+        onDone={() => onImported()}
+        onCancel={() => setFileMode(false)}
+      />
+    );
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -983,6 +1013,14 @@ function ImportContactsModal({
               className={`${inputClass} font-mono`}
             />
           </div>
+
+          <button
+            type="button"
+            onClick={() => (groupId ? setFileMode(true) : setError('Select a group first.'))}
+            className="flex items-center gap-2 text-sm font-medium text-emerald-700 hover:underline"
+          >
+            <Upload className="h-4 w-4" /> Or upload an Excel / CSV file
+          </button>
 
           {error && <p className="text-sm text-red-600">{error}</p>}
 
@@ -1113,7 +1151,7 @@ function ManageMembersModal({
         {!isNative && (
           <div className="mt-4">
             <label className="text-sm font-medium text-slate-700">
-              Add members <span className="text-xs font-normal text-slate-400">(one per line: phone number, optional name)</span>
+              Add members <span className="text-red-500">*</span> <span className="text-xs font-normal text-slate-400">(one per line: phone number, optional name)</span>
             </label>
             <textarea
               value={rawContacts}

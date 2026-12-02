@@ -470,6 +470,9 @@ function PlanFormModal({
             </p>
           )}
 
+          <p className="mb-3 text-[11px] text-slate-500">
+            <span className="text-red-500">*</span> required
+          </p>
           <div className="grid gap-4 sm:grid-cols-2">
             {/* ---- Billing dimensions ---- */}
             <div className="sm:col-span-2">
@@ -754,6 +757,7 @@ function PlanFormModal({
               */}
               <label className="mt-3 block text-xs font-medium text-slate-700">
                 API installations limit
+                {form.capabilities.includes('external_api') && <span className="text-red-500" aria-hidden="true"> *</span>}
                 <input
                   type="number"
                   min={0}
@@ -821,6 +825,12 @@ export default function PlanManagementPage() {
   // "Build a custom plan" from a Contact sales request (/admin/plans?custom_for=<client id>) opens the form at once.
   const [editing, setEditing] = useState<ManagedPlan | 'new' | null>(() => (customFor ? 'new' : null));
   const [pendingToggle, setPendingToggle] = useState<ManagedPlan | null>(null);
+  // 2026-12-02 (owner): the plans on offer are Starter, Education, Ads + CRM, Custom and the Free Trial. The
+  // retired built-in plans (switched off, not a client's custom plan) are hidden unless asked for.
+  const [showRetired, setShowRetired] = useState(false);
+  const isRetired = (p: ManagedPlan) => !p.is_active && !p.account;
+  const retiredCount = plans.filter(isRetired).length;
+  const shownPlans = showRetired ? plans : plans.filter((p) => !isRetired(p));
   const [busySlug, setBusySlug] = useState<string | null>(null);
   const [prices, setPrices] = useState<CustomPlanPriceList | null>(null);
   const [editingRates, setEditingRates] = useState(false);
@@ -928,6 +938,13 @@ export default function PlanManagementPage() {
         </p>
       )}
 
+      {retiredCount > 0 && (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => setShowRetired((v) => !v)} className="text-xs font-medium text-slate-500 hover:text-slate-700 hover:underline" data-testid="toggle-retired-plans">
+            {showRetired ? 'Hide retired plans' : `Show retired plans (${retiredCount})`}
+          </button>
+        </div>
+      )}
       <TableCard>
         {isLoading ? (
           <p className="flex items-center gap-2 p-4 text-sm text-slate-500">
@@ -952,7 +969,7 @@ export default function PlanManagementPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {plans.map((plan) => (
+              {shownPlans.map((plan) => (
                 <tr key={plan.slug} data-testid={`plan-row-${plan.slug}`}>
                   <td className="px-4 py-2.5">
                     <span className="font-medium text-slate-800">{plan.label}</span>

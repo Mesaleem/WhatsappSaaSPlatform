@@ -1232,7 +1232,9 @@ export function TemplateMessageTab({ disabled, readOnly, initialBulk = false }: 
         {noTemplate && (
           <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4">
             <div className="flex items-center justify-between">
-              <label htmlFor="direct-message" className="text-sm font-medium text-slate-700">Your message</label>
+              <label htmlFor="direct-message" className="text-sm font-medium text-slate-700">
+                Your message{!mediaUrl.trim() && <> <span className="text-red-500">*</span></>}
+              </label>
               <span className="text-xs text-slate-400">{directMessage.length} / 4096</span>
             </div>
             {user?.account?.current_subscription?.engine_type === 'meta' && (

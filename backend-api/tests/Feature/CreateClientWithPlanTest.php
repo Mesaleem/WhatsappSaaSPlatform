@@ -55,7 +55,7 @@ class CreateClientWithPlanTest extends TestCase
             'company_name' => 'Acme Traders',
             'admin_name' => 'Asha',
             'admin_email' => 'asha@acme.test',
-            'admin_password' => 'secret-pass',
+            'admin_password' => 'secret-pass', 'primary_phone' => '9800000000', 'admin_phone' => '9800000001',
             'module_assignment' => 'both',
         ];
     }

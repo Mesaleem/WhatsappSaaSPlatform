@@ -28,6 +28,8 @@ export default function CrmSalesSettingsPage() {
   const canRouteLeads = hasPermission('view-all-crm');
   // The CRM-only plan has no WhatsApp sending: reminders and documents go by email there.
   const hasWhatsApp = crmCanUseWhatsApp(user, isSuperAdmin());
+  // The new-lead WhatsApp alert goes out over the QR number only (2026-12-02).
+  const onQr = isSuperAdmin() || user?.account?.current_subscription?.engine_type === 'qr';
 
   return (
     <div className="p-6">
@@ -40,7 +42,7 @@ export default function CrmSalesSettingsPage() {
           <NoClientSelected what="sales settings" />
         ) : (
           <>
-            {canRouteLeads && <LeadRoutingCard readOnly={readOnly} hasWhatsApp={hasWhatsApp} onMessage={show} />}
+            {canRouteLeads && <LeadRoutingCard readOnly={readOnly} hasWhatsApp={hasWhatsApp} onQr={onQr} onMessage={show} />}
             <ProfileCard readOnly={readOnly} onMessage={show} />
             {canPay && <GatewayCard readOnly={readOnly} onMessage={show} />}
             {canPay && <RemindersCard readOnly={readOnly} hasWhatsApp={hasWhatsApp} onMessage={show} />}
@@ -61,7 +63,7 @@ function SaveButton({ saving, disabled, onClick }: { saving: boolean; disabled?:
 }
 
 /** QA fixes (2026-10-14) — who a new lead goes to, and who is told. */
-function LeadRoutingCard({ readOnly, hasWhatsApp, onMessage }: { readOnly: boolean; hasWhatsApp: boolean; onMessage: (m: string) => void }) {
+function LeadRoutingCard({ readOnly, hasWhatsApp, onQr, onMessage }: { readOnly: boolean; hasWhatsApp: boolean; onQr: boolean; onMessage: (m: string) => void }) {
   const [s, setS] = useState<CrmLeadSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -90,7 +92,7 @@ function LeadRoutingCard({ readOnly, hasWhatsApp, onMessage }: { readOnly: boole
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-sm font-medium text-slate-700">
-          Assign new leads to
+          Assign new leads to <span className="text-red-500">*</span>
           <select value={s.assign_mode} onChange={(e) => setS({ ...s, assign_mode: e.target.value as CrmLeadSettings['assign_mode'] })} disabled={readOnly} className={fieldClass} aria-label="Assign new leads to">
             <option value="none">Nobody (assign by hand)</option>
             <option value="owner">The account owner</option>
@@ -106,6 +108,31 @@ function LeadRoutingCard({ readOnly, hasWhatsApp, onMessage }: { readOnly: boole
             <input type="checkbox" checked={s.whatsapp_inbound_leads} onChange={(e) => setS({ ...s, whatsapp_inbound_leads: e.target.checked })} disabled={readOnly} className="h-4 w-4 rounded border-slate-300 text-emerald-600" />
             Create a lead when a new number messages us on WhatsApp
           </label>
+        )}
+        {onQr && (
+          <>
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-700 sm:col-span-2">
+              <input type="checkbox" checked={s.whatsapp_alert} onChange={(e) => setS({ ...s, whatsapp_alert: e.target.checked })} disabled={readOnly} className="h-4 w-4 rounded border-slate-300 text-emerald-600" />
+              Send a WhatsApp alert with the lead's details (from your QR number)
+            </label>
+            {s.whatsapp_alert && (
+              <label className="text-sm font-medium text-slate-700 sm:col-span-2">
+                Alert number
+                <input
+                  type="tel"
+                  value={s.whatsapp_alert_number ?? ''}
+                  onChange={(e) => setS({ ...s, whatsapp_alert_number: e.target.value })}
+                  disabled={readOnly}
+                  placeholder="Blank = your account's main phone"
+                  className={fieldClass}
+                  aria-label="Alert number"
+                />
+                <span className="mt-1 block text-xs font-normal text-slate-500">
+                  The alert goes to the person the lead is assigned to (the phone on their profile). With nobody assigned, it goes to this number.
+                </span>
+              </label>
+            )}
+          </>
         )}
       </div>
       <div className="flex justify-end">
@@ -227,14 +254,14 @@ function GatewayCard({ readOnly, onMessage }: { readOnly: boolean; onMessage: (m
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-sm font-medium text-slate-700">
-          Gateway
+          Gateway <span className="text-red-500">*</span>
           <select value={g.gateway} onChange={(e) => setG({ ...g, gateway: e.target.value as CrmGatewaySettings['gateway'] })} disabled={readOnly} className={fieldClass}>
             <option value="razorpay">Razorpay</option>
             <option value="stripe">Stripe</option>
           </select>
         </label>
         <label className="text-sm font-medium text-slate-700">
-          Mode
+          Mode <span className="text-red-500">*</span>
           <select value={g.mode} onChange={(e) => setG({ ...g, mode: e.target.value as CrmGatewaySettings['mode'] })} disabled={readOnly} className={fieldClass}>
             <option value="test">Test</option>
             <option value="live">Live</option>
@@ -328,7 +355,7 @@ function RemindersCard({ readOnly, hasWhatsApp, onMessage }: { readOnly: boolean
           On the due date
         </label>
         <label className="text-sm font-medium text-slate-700">
-          Channel
+          Channel <span className="text-red-500">*</span>
           {/* QA fixes (2026-10-14): without WhatsApp in the plan (CRM plan) only email can work. */}
           <select value={hasWhatsApp ? s.channel : 'email'} onChange={(e) => setS({ ...s, channel: e.target.value as CrmReminderSettings['channel'] })} disabled={readOnly || !hasWhatsApp} className={fieldClass}>
             {hasWhatsApp && <option value="whatsapp">WhatsApp</option>}

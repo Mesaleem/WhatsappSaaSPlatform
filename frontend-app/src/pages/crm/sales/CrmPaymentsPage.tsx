@@ -9,6 +9,7 @@ import { TableSkeletonRows } from '../../../components/common/Skeleton';
 import { EmptyState, ErrorBanner, NoClientSelected, READ_ONLY_TITLE, Toast } from '../../../components/crm/CrmUi';
 import { formatDate } from '../../../components/crm/crmFilters';
 import { useCrmContext, useCrmQuery, useCrmToast } from '../../../components/crm/crmHooks';
+import { ExportMenu } from '../../../components/common/ImportExport';
 import RecordPaymentModal from '../../../components/crm/sales/RecordPaymentModal';
 import { CustomerPicker, DocStatusBadge } from '../../../components/crm/sales/SalesUi';
 import { describeApiError } from '../../../utils/apiError';
@@ -60,15 +61,19 @@ export default function CrmPaymentsPage() {
             <p className="mt-1 text-sm text-slate-500">Cash, UPI, bank and online payments from your customers, and the invoices they paid.</p>
           </div>
           {!needsClient && (
-            <button
-              type="button"
-              onClick={() => setChoosing(true)}
-              disabled={readOnly}
-              title={readOnly ? READ_ONLY_TITLE : undefined}
-              className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
-            >
-              <Plus className="h-4 w-4" /> Record payment
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* 2026-12-02 — export what the list shows (its search). */}
+              <ExportMenu path="/crm/payments/export" params={{ search: search.trim() }} />
+              <button
+                type="button"
+                onClick={() => setChoosing(true)}
+                disabled={readOnly}
+                title={readOnly ? READ_ONLY_TITLE : undefined}
+                className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" /> Record payment
+              </button>
+            </div>
           )}
         </div>
 

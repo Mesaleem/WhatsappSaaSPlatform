@@ -81,6 +81,7 @@ export default function StageManagerModal({ onClose }: { onClose: (changed: bool
 
         <div className="mt-4 flex gap-2">
           <input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={100} placeholder="New stage name" aria-label="New stage name" className={`${cell} flex-1`} />
+          <span className="self-center text-red-500" title="Required">*</span>
           <button
             type="button"
             disabled={busy || !newName.trim()}

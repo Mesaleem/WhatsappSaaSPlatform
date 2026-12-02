@@ -478,6 +478,111 @@ class ContactGroupController extends Controller
         ]);
     }
 
+    // ------------------------------------------------------------------ file import / export (2026-12-02)
+
+    private const IMPORT_HEADERS = ['phone_number', 'name'];
+
+    /** GET /api/groups/contacts/import-template — the sample file (Excel, or ?format=csv). */
+    public function contactsImportTemplate(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        return \App\Support\TabularExport::template($request, 'group-contacts-import-sample', self::IMPORT_HEADERS, [
+            ['919876543210', 'Asha Verma'],
+            ['9876500002', 'Rahul Mehta'],
+            ['+91 98765 00003', ''],
+        ], 'Contacts');
+    }
+
+    /**
+     * POST /api/groups/{id}/contacts/import — file (.xlsx / .csv, ≤ 2 MB, ≤ 5,000 rows). Columns: phone_number
+     * (or phone / mobile), name. A phone already in the group keeps its row (the name is updated). A row whose
+     * number is not 10–15 digits is reported with its line number; the others still import.
+     */
+    public function importContactsFile(Request $request, int $id): JsonResponse
+    {
+        $account = $this->requireAccount($request);
+        $group = ContactGroup::where('account_id', $account->id)->find($id);
+        abort_if(! $group, 404, 'Contact group not found.');
+        if ($group->isNative()) {
+            return response()->json(self::NATIVE_MEMBERSHIP_DENIAL, 422);
+        }
+        abort_if($group->locked_at !== null, 422, 'This group is locked for this term.');
+
+        $request->validate(['file' => ['required', 'file', 'max:2048', 'mimes:xlsx,csv,txt']], ['file.mimes' => 'Upload the Excel (.xlsx) or .csv file — download the sample to see the columns.']);
+        $file = $request->file('file');
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'csv') === 'xlsx' ? 'xlsx' : 'csv';
+        try {
+            $rows = app(\App\Services\Batches\RecipientFileParser::class)->rows($file->getRealPath(), $ext);
+        } catch (\Throwable) {
+            return response()->json(['message' => 'The file could not be read. Save it as .xlsx or .csv and try again.', 'created' => 0, 'failed' => 0, 'errors' => []], 422);
+        }
+
+        $header = array_map(fn ($h) => strtolower(trim((string) $h)), $rows[0] ?? []);
+        $phoneCol = null;
+        foreach (['phone_number', 'phone', 'mobile', 'mobile_number', 'number', 'whatsapp'] as $name) {
+            if (($i = array_search($name, $header, true)) !== false) {
+                $phoneCol = $i;
+                break;
+            }
+        }
+        if ($phoneCol === null) {
+            return response()->json(['message' => 'The file needs a phone_number column — download the sample to see the columns.', 'created' => 0, 'failed' => 0, 'errors' => []], 422);
+        }
+        $nameCol = array_search('name', $header, true);
+        $dataRows = array_slice($rows, 1);
+        if (count($dataRows) > \App\Services\Batches\RecipientFileParser::MAX_ROWS) {
+            return response()->json(['message' => 'Up to 5,000 rows per file. Split the file and upload each part.', 'created' => 0, 'failed' => 0, 'errors' => []], 422);
+        }
+
+        $contacts = [];
+        $errors = [];
+        foreach ($dataRows as $i => $row) {
+            $line = $i + 2;
+            $raw = trim((string) ($row[$phoneCol] ?? ''));
+            $name = $nameCol === false ? '' : trim((string) ($row[$nameCol] ?? ''));
+            if ($raw === '' && $name === '') {
+                continue; // blank line
+            }
+            $phone = PhoneNumberNormalizer::normalize($raw);
+            if (strlen($phone) < 10 || strlen($phone) > 15) {
+                $errors[] = ['line' => $line, 'message' => $raw === '' ? 'The phone number is missing.' : "\"{$raw}\" is not a valid phone number."];
+                continue;
+            }
+            $contacts[$phone] = ['phone_number' => $phone, 'name' => $name !== '' ? mb_substr($name, 0, 255) : null];
+        }
+
+        $existing = $contacts === [] ? 0 : $group->members()->whereIn('phone_number', array_keys($contacts))->count();
+        foreach (array_chunk(array_values($contacts), 500) as $chunk) {
+            $this->insertMembers($group, $chunk);
+        }
+        $created = count($contacts) - $existing;
+        $message = sprintf('%d added, %d already in the group (name updated)%s.', $created, $existing, $errors ? ', '.count($errors).' skipped' : '');
+
+        return response()->json([
+            'message' => $message,
+            'created' => $created,
+            'updated' => $existing,
+            'failed' => count($errors),
+            'errors' => array_slice($errors, 0, 200),
+            'members_count' => $group->members()->count(),
+        ], $contacts === [] && $errors !== [] ? 422 : 200);
+    }
+
+    /** GET /api/groups/{id}/contacts/export — every member (CSV, or ?format=xlsx). */
+    public function exportContacts(Request $request, int $id): \Symfony\Component\HttpFoundation\Response
+    {
+        $account = $this->requireAccount($request);
+        $group = ContactGroup::where('account_id', $account->id)->find($id);
+        abort_if(! $group, 404, 'Contact group not found.');
+
+        $rows = (function () use ($group) {
+            foreach ($group->members()->select(['id', 'phone_number', 'name', 'created_at'])->lazyById(1000) as $m) {
+                yield [$m->phone_number, $m->name, $m->created_at];
+            }
+        })();
+
+        return \App\Support\TabularExport::download($request, 'group-'.$group->name, ['phone_number', 'name', 'added_on'], $rows, 'Contacts');
+    }
+
     /**
      * GET /api/groups/{id}/contacts — the group's members, newest first, paginated (50/page). Used
      * by the "Manage Members" view so a member can be picked for removal; a native group's real

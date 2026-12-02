@@ -38,16 +38,53 @@ class CrmPaymentController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $page = CrmPayment::query()->forAccount($account->id)->with(['contact', 'company', 'recordedBy', 'allocations.document'])
-            ->when($f['contact_id'] ?? null, fn ($q, $v) => $q->where('contact_id', $v))
-            ->when($f['crm_company_id'] ?? null, fn ($q, $v) => $q->where('crm_company_id', $v))
-            ->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v))
-            ->when($f['search'] ?? null, fn ($q, $s) => $q->where(fn ($w) => $w->where('number', 'like', "%{$s}%")->orWhere('reference', 'like', "%{$s}%")))
-            ->orderByDesc('paid_on')->orderByDesc('id')
+        $page = $this->filtered($account->id, $f)
             ->paginate(min((int) ($f['per_page'] ?? 20), 100));
         $page->getCollection()->transform(fn (CrmPayment $p) => $this->presentPayment($p));
 
         return response()->json($page);
+    }
+
+    /**
+     * GET /api/crm/payments/export?search=&contact_id=&crm_company_id=&status=&format=csv|xlsx —
+     * 2026-12-02 (owner request). The list's rows, every page. "Allocated to" lists the documents of
+     * the active (not reversed) allocations, read from the eager-loaded relation (no per-row query).
+     */
+    public function export(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $account = $this->requireAccount($request);
+        $f = $request->validate([
+            'search' => ['nullable', 'string', 'max:120'],
+            'contact_id' => ['nullable', 'integer'],
+            'crm_company_id' => ['nullable', 'integer'],
+            'status' => ['nullable', Rule::in([CrmPayment::STATUS_SUCCESSFUL, CrmPayment::STATUS_REVERSED])],
+            'format' => ['nullable', 'in:csv,xlsx'],
+        ]);
+
+        $rows = $this->filtered($account->id, $f)->lazyInOrder(500)->map(fn (CrmPayment $p) => [
+            $p->id, $p->number, $p->paid_on?->toDateString(), (string) $p->amount, $p->currency, $p->method, $p->reference, $p->status,
+            $p->contact?->name, $p->contact?->phone_number, $p->company?->name,
+            $p->allocations->whereNull('reversed_at')->map(fn ($a) => ($a->document?->number ?? '#'.$a->crm_document_id).' ('.$a->amount.')')->implode(', '),
+            // Money received but not yet set against an invoice (an advance / credit).
+            $p->status === CrmPayment::STATUS_REVERSED ? '0.00' : number_format(max(0, (float) $p->amount - (float) $p->allocations->whereNull('reversed_at')->sum('amount')), 2, '.', ''),
+            $p->source, $p->gateway, $p->recordedBy?->name, $p->notes, $p->reversed_at, $p->reversal_reason, $p->created_at,
+        ]);
+
+        return \App\Support\TabularExport::download($request, 'crm-payments', [
+            'ID', 'Receipt number', 'Paid on', 'Amount', 'Currency', 'Method', 'Reference', 'Status',
+            'Contact', 'Contact phone', 'Company', 'Allocated to', 'Unallocated', 'Source', 'Gateway', 'Recorded by', 'Notes', 'Reversed at', 'Reversal reason', 'Created at',
+        ], $rows, 'Payments');
+    }
+
+    /** The list's query (account, filters, order) — shared by index and export. */
+    private function filtered(int $accountId, array $f): \Illuminate\Database\Eloquent\Builder
+    {
+        return CrmPayment::query()->forAccount($accountId)->with(['contact', 'company', 'recordedBy', 'allocations.document'])
+            ->when($f['contact_id'] ?? null, fn ($q, $v) => $q->where('contact_id', $v))
+            ->when($f['crm_company_id'] ?? null, fn ($q, $v) => $q->where('crm_company_id', $v))
+            ->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v))
+            ->when($f['search'] ?? null, fn ($q, $s) => $q->where(fn ($w) => $w->where('number', 'like', "%{$s}%")->orWhere('reference', 'like', "%{$s}%")))
+            ->orderByDesc('paid_on')->orderByDesc('id');
     }
 
     public function store(Request $request): JsonResponse

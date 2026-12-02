@@ -398,7 +398,9 @@ function MergeContactModal({
         {phoneDiffers && target && (
           <label className="mt-3 flex items-start gap-2 text-sm text-slate-700">
             <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
-            I understand {source.phone_number} will be discarded; the merged contact keeps {target.phone_number}.
+            <span>
+              I understand {source.phone_number} will be discarded; the merged contact keeps {target.phone_number}. <span className="text-red-500">*</span>
+            </span>
           </label>
         )}
         {(error ?? candidates.error) && (

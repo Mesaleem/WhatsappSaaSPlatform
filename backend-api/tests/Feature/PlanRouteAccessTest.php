@@ -42,6 +42,10 @@ class PlanRouteAccessTest extends TestCase
         'comment_rules' => '/api/social/comment-rules',
         'social_reports' => '/api/social/reports/summary',
         'meta_ads' => '/api/social/ads',
+        // 2026-12-02 — the Education plan's areas.
+        'education' => '/api/industry/education/students',
+        'education_fees' => '/api/industry/education/fee-items',
+        'education_alerts' => '/api/industry/education/alerts/settings',
     ];
 
     /** The areas each plan's card promises (every other area must be refused). */
@@ -55,6 +59,10 @@ class PlanRouteAccessTest extends TestCase
         // + CRM, Meta Ads and social; 5 users.
         'meta_pro' => ['billing', 'analytics', 'team', 'whatsapp_setup', 'send_inbox', 'message_logs', 'templates', 'contact_groups', 'chatbot_rules', 'journeys', 'developer_api',
             'crm', 'social_accounts', 'social_inbox', 'comment_rules', 'social_reports', 'meta_ads'],
+        // 2026-12-02 line-up — Ads + CRM on QR: lead ads, the CRM, social; 3 users; no bulk sending, no API.
+        'meta_ads_crm' => ['billing', 'analytics', 'team', 'whatsapp_setup', 'crm', 'social_accounts', 'social_inbox', 'comment_rules', 'social_reports', 'meta_ads'],
+        // Education on QR: students, fees, alerts to parents, native WhatsApp groups; 2 users.
+        'education' => ['billing', 'analytics', 'team', 'whatsapp_setup', 'contact_groups', 'education', 'education_fees', 'education_alerts'],
         // The website trial mirrors Starter.
         'trial' => ['billing', 'analytics', 'whatsapp_setup', 'send_inbox', 'message_logs', 'templates', 'contact_groups', 'developer_api'],
     ];
@@ -149,7 +157,7 @@ class PlanRouteAccessTest extends TestCase
         $this->actingAs($superAdmin)->postJson('/api/admin/accounts', [
             'company_name' => 'Plan Client', 'status' => 'active', 'account_type' => 'client',
             'module_assignment' => 'social_media', 'max_users_limit' => 9,
-            'admin_name' => 'Owner', 'admin_email' => 'owner-'.uniqid().'@example.com', 'admin_password' => 'Secret123!',
+            'admin_name' => 'Owner', 'admin_email' => 'owner-'.uniqid().'@example.com', 'admin_password' => 'Secret123!', 'primary_phone' => '9800000000', 'admin_phone' => '9800000001',
             'plan_key' => 'starter', 'payment_method' => 'cash',
         ])->assertCreated();
 

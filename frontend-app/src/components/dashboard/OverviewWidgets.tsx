@@ -5,8 +5,11 @@ import {
   ArrowRight,
   Bot,
   Building2,
+  CalendarCheck,
   CalendarClock,
+  ClipboardList,
   FileClock,
+  GraduationCap,
   IndianRupee,
   Inbox,
   Layers,
@@ -198,10 +201,22 @@ export function AgentBusinessOverview({ agent }: { agent: AgentOverview }) {
 // ---- Client (plan-aware) ----------------------------------------------------------
 
 /** Only the widgets this client's plan includes. Renders nothing for a plan with none of them. */
-export function PlanFeatureWidgets({ tenant }: { tenant: TenantOverview }) {
+/** `hideAds`: the page already shows the Meta Ads section, so no second ad-spend tile. */
+export function PlanFeatureWidgets({ tenant, hideAds = false }: { tenant: TenantOverview; hideAds?: boolean }) {
   const tiles: ReactNode[] = [];
+  // 2026-12-02 - the Education plan: the school's day at a glance.
+  const edu = tenant.education;
+  if (edu) {
+    const att = edu.attendance_today;
+    tiles.push(<Tile key="students" label="Students" value={fmt(edu.students_active)} sub={`Active · ${fmt(edu.batches)} ${edu.batches === 1 ? 'batch' : 'batches'}`} icon={GraduationCap} tint={NAV_TINTS.team} to="/education" />);
+    tiles.push(<Tile key="attendance" label="Attendance today" value={att.rate === null ? 'Not marked' : `${att.rate}%`} sub={att.marked > 0 ? `${fmt(att.present)} present · ${fmt(att.absent)} absent` : "Mark today's attendance"} icon={CalendarCheck} tint={NAV_TINTS.analytics} to="/education?tab=attendance" emphasize={att.rate !== null && att.rate < 75} />);
+    if (edu.fees) {
+      tiles.push(<Tile key="fees" label="Fees due" value={inr(edu.fees.outstanding)} sub={edu.fees.overdue_count > 0 ? `${inr(edu.fees.overdue)} overdue · ${fmt(edu.fees.overdue_count)} ${edu.fees.overdue_count === 1 ? 'fee' : 'fees'}` : `${inr(edu.fees.collected_month)} collected this month`} icon={IndianRupee} tint={edu.fees.overdue_count > 0 ? DANGER : NAV_TINTS.billing} to="/education?tab=fees" emphasize={edu.fees.overdue_count > 0} />);
+    }
+    tiles.push(<Tile key="enquiries" label="New enquiries" value={fmt(edu.enquiries_new)} sub={`${fmt(edu.enquiries_30d)} in the last 30 days`} icon={ClipboardList} tint={edu.enquiries_new > 0 ? WARN : NAV_TINTS.send} to="/education?tab=enquiries" />);
+  }
   if (tenant.crm) {
-    tiles.push(<Tile key="crm" label="CRM leads" value={fmt(tenant.crm.total)} sub={`${fmt(tenant.crm.new)} new · ${fmt(tenant.crm.converted)} converted`} icon={UserSearch} tint={NAV_TINTS.social} to="/crm/leads" />);
+    tiles.push(<Tile key="crm" label="CRM leads" value={fmt(tenant.crm.total)} sub={`${fmt(tenant.crm.new)} new · ${fmt(tenant.crm.contacted)} contacted · ${fmt(tenant.crm.converted)} won`} icon={UserSearch} tint={NAV_TINTS.social} to="/crm/leads" />);
   }
   if (tenant.journeys) {
     tiles.push(<Tile key="journeys" label="Journeys" value={`${fmt(tenant.journeys.active)} live`} sub={`${fmt(tenant.journeys.running)} chats running · ${fmt(tenant.journeys.completed_30d)} done (30d)`} icon={Workflow} tint={NAV_TINTS.chatbot} to="/chatbot/journeys" />);
@@ -209,7 +224,7 @@ export function PlanFeatureWidgets({ tenant }: { tenant: TenantOverview }) {
   if (tenant.ai) {
     tiles.push(<Tile key="ai" label="AI credits" value={fmt(tenant.ai.available)} sub="Available to use" icon={tenant.ai.available > 0 ? Sparkles : Bot} tint={NAV_TINTS.analytics} emphasize={tenant.ai.available === 0} />);
   }
-  if (tenant.ads) {
+  if (tenant.ads && !hideAds) {
     tiles.push(<Tile key="ads" label="Ad spend (30d)" value={inr(tenant.ads.spend_30d)} sub={`${fmt(tenant.ads.leads_30d)} leads${tenant.ads.cpl_30d !== null ? ` · ${inr(tenant.ads.cpl_30d)} per lead` : ''}`} icon={Megaphone} tint={NAV_TINTS.send} to="/social/ads/dashboard" />);
   }
   if (tiles.length === 0) return null;
@@ -225,13 +240,15 @@ export function PlanFeatureWidgets({ tenant }: { tenant: TenantOverview }) {
   );
 }
 
-/** A nudge for plans without CRM/Journeys/AI: what upgrading unlocks. */
+/**
+ * A nudge towards the plan that adds what this client lacks. 2026-12-02: only features a public plan
+ * sells (Ads + CRM), and never on the Education plan (a different product, not a smaller one).
+ */
 export function UpgradeHint({ tenant }: { tenant: TenantOverview }) {
+  if (tenant.capabilities.industry_education) return null;
   const missing = [
     !tenant.capabilities.crm && 'CRM',
-    !tenant.capabilities.journey_automation && 'Journey Builder',
-    !tenant.capabilities.ai && 'AI replies',
-    !tenant.capabilities.ads && 'Meta Ads',
+    !tenant.capabilities.ads && 'Meta Ads lead forms',
   ].filter(Boolean) as string[];
   if (missing.length === 0) return null;
   return (
@@ -242,7 +259,7 @@ export function UpgradeHint({ tenant }: { tenant: TenantOverview }) {
     >
       <span className="flex items-center gap-2 text-emerald-900">
         <Sparkles className="h-4 w-4 text-emerald-600" />
-        Unlock {missing.join(', ')} with a bigger plan.
+        Unlock {missing.join(' and ')} with the Ads + CRM plan.
       </span>
       <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
         See plans <ArrowRight className="h-4 w-4" />

@@ -640,7 +640,7 @@ function TestTriggerModal({ flow, onClose }: { flow: WhatsAppFlow; onClose: () =
           This sends REAL WhatsApp messages to the number below and consumes your message quota — it is not a simulation.
         </div>
         <label className="mt-4 block text-sm font-medium text-slate-700">
-          Phone Number
+          Phone Number <span className="text-red-500">*</span>
           <input
             type="text"
             className={inputClass}
@@ -1860,7 +1860,7 @@ function StartNodeFields({
         slot can't actually carry a journey yet.
       */}
       <label className="block text-xs font-medium text-slate-700">
-        Channels (up to {MAX_JOURNEY_CHANNELS})*
+        Channels (up to {MAX_JOURNEY_CHANNELS}) <span className="text-red-500">*</span>
         {availableChannels.length === 0 ? (
           <p className="mt-1 text-[11px] text-amber-700">
             No linked WhatsApp number yet. Connect one in WhatsApp Setup before this journey can be saved.
@@ -1971,7 +1971,7 @@ function StartNodeFields({
 function MessageFields({ node, onChange }: { node: JourneyNode; onChange: (patch: Record<string, unknown>) => void }) {
   return (
     <label className="block text-xs font-medium text-slate-700">
-      Message
+      Message <span className="text-red-500">*</span>
       <textarea className={inlineInputClass} rows={4} value={node.data.text ?? ''} onChange={(e) => onChange({ text: e.target.value })} />
     </label>
   );
@@ -2000,11 +2000,11 @@ function QuestionFields({
   return (
     <div className="space-y-2">
       <label className="block text-xs font-medium text-slate-700">
-        Prompt
+        Prompt <span className="text-red-500">*</span>
         <textarea className={inlineInputClass} rows={3} value={node.data.prompt_text ?? ''} onChange={(e) => onChange({ prompt_text: e.target.value })} />
       </label>
       <label className="block text-xs font-medium text-slate-700">
-        Save Answer As
+        Save Answer As <span className="text-red-500">*</span>
         <input
           type="text"
           className={inlineInputClass}
@@ -2030,7 +2030,9 @@ function QuestionFields({
               <input type="text" className={inlineInputClass} value={node.data.button_text ?? ''} onChange={(e) => onChange({ button_text: e.target.value })} placeholder="Menu" />
             </label>
           )}
-          <p className="mb-1 text-xs font-medium text-slate-700">Options</p>
+          <p className="mb-1 text-xs font-medium text-slate-700">
+            Options <span className="text-red-500">*</span>
+          </p>
           <div className="space-y-1.5">
             {options.map((opt, i) => (
               <div key={opt.id} className="flex items-center gap-1.5">
@@ -2107,7 +2109,7 @@ function ConditionFields({
   return (
     <div className="space-y-2">
       <label className="block text-xs font-medium text-slate-700">
-        Check Variable
+        Check Variable <span className="text-red-500">*</span>
         <select className={inlineInputClass} value={node.data.variable ?? ''} onChange={(e) => onChange({ variable: e.target.value })}>
           <option value="">— select —</option>
           {knownVariables.map((v) => (

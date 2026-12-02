@@ -373,6 +373,11 @@ function TemplateModal({
       setError('Select an account -- as an Agent you can only create templates for your own account or one of your Sub-Clients, never a global template.');
       return;
     }
+    const unlabelled = variablesSchema.find((f) => !f.label.trim());
+    if (unlabelled) {
+      setError(`Give the {{${unlabelled.key}}} variable a Field Label.`);
+      return;
+    }
     const incompleteSelect = variablesSchema.find(
       (f) => f.type === 'select' && (!f.options || f.options.filter((o) => o.trim()).length === 0),
     );
@@ -556,7 +561,7 @@ function TemplateModal({
             </p>
             <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-3">
               <div>
-                <label htmlFor="tpl-language" className="text-sm font-medium text-slate-700">Language<span className="text-red-500" aria-hidden="true"> *</span></label>
+                <label htmlFor="tpl-language" className="text-sm font-medium text-slate-700">Language{isMetaTemplate && <span className="text-red-500" aria-hidden="true"> *</span>}</label>
                 <input
                   id="tpl-language"
                   value={language}
@@ -566,7 +571,7 @@ function TemplateModal({
                 />
               </div>
               <div>
-                <label htmlFor="tpl-category" className="text-sm font-medium text-slate-700">Category<span className="text-red-500" aria-hidden="true"> *</span></label>
+                <label htmlFor="tpl-category" className="text-sm font-medium text-slate-700">Category</label>
                 <select
                   id="tpl-category"
                   value={category}
@@ -580,7 +585,7 @@ function TemplateModal({
                 </select>
               </div>
               <div>
-                <label htmlFor="tpl-meta-name" className="text-sm font-medium text-slate-700">Meta template name<span className="text-red-500" aria-hidden="true"> *</span></label>
+                <label htmlFor="tpl-meta-name" className="text-sm font-medium text-slate-700">Meta template name</label>
                 <input
                   id="tpl-meta-name"
                   value={metaTemplateName}
@@ -800,7 +805,7 @@ function TemplateModal({
                     </div>
                     <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto]">
                       <div>
-                        <label className="text-xs font-medium text-slate-500">Field Label</label>
+                        <label className="text-xs font-medium text-slate-500">Field Label <span className="text-red-500">*</span></label>
                         <input
                           value={field.label}
                           onChange={(e) => updateVariableField(field.key, { label: e.target.value })}
@@ -921,7 +926,7 @@ function TemplateModal({
                     {field.type === 'select' && (
                       <div className="mt-2">
                         <label className="text-xs font-medium text-slate-500">
-                          Dropdown options (comma-separated)
+                          Dropdown options (comma-separated) <span className="text-red-500">*</span>
                         </label>
                         <input
                           value={(field.options ?? []).join(', ')}

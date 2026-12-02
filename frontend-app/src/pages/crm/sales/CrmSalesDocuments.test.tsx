@@ -7,6 +7,7 @@ import CrmDocumentDetailPage from './CrmDocumentDetailPage';
 import CrmSalesSettingsPage from './CrmSalesSettingsPage';
 import PublicDocumentPage from '../../public/PublicDocumentPage';
 import crmDocumentsService from '../../../services/crmDocumentsService';
+import crmLeadSettingsService from '../../../services/crmLeadSettingsService';
 import type { CrmDocDetail } from '../../../types/crmSales';
 import { loadRazorpayScript } from '../../../utils/loadRazorpayScript';
 import { paginated } from '../../../test/crmFixtures';
@@ -45,6 +46,8 @@ vi.mock('../../../services/crmDocumentsService', () => ({
     downloadAttachment: vi.fn(),
   },
 }));
+vi.mock('../../../services/crmLeadSettingsService', () => ({ default: { get: vi.fn(), save: vi.fn() } }));
+const leadSvc = crmLeadSettingsService as unknown as Record<string, Mock>;
 const perms = { payments: true };
 vi.mock('../../../core/context/AuthContext', () => ({
   useAuth: () => ({ isSuperAdmin: () => false, isReadOnly: () => false, user: { id: 1, account: { current_subscription: { engine_type: 'qr' } } }, hasPermission: (p: string) => p !== 'manage-crm-payments' || perms.payments }),
@@ -87,6 +90,8 @@ beforeEach(() => {
   svc.listReminders.mockResolvedValue(paginated([]));
   svc.publicPdfUrl.mockReturnValue('http://api/pdf');
   svc.documentReminders.mockResolvedValue([]);
+  // Lead routing card: not loaded unless a test says so (keeps the other cards' Save buttons in place).
+  leadSvc.get.mockRejectedValue(new Error('not loaded'));
 });
 
 describe('document page', () => {
@@ -173,6 +178,33 @@ describe('sales settings', () => {
     const saves = screen.getAllByRole('button', { name: 'Save' });
     await user.click(saves[1]);
     await waitFor(() => expect(svc.saveGateway).toHaveBeenCalledWith({ gateway: 'razorpay', mode: 'test', key_id: 'rzp_test_1', key_secret: null, webhook_secret: null, is_enabled: true }));
+  });
+});
+
+describe('new-lead WhatsApp alert', () => {
+  it('saves the alert switch and the alert number', async () => {
+    svc.getProfile.mockRejectedValue(new Error('x'));
+    svc.getGateway.mockRejectedValue(new Error('x'));
+    svc.getReminderSettings.mockRejectedValue(new Error('x'));
+    perms.payments = false;
+    const settings = { assign_mode: 'none' as const, notify_assignee: true, whatsapp_inbound_leads: false, whatsapp_alert: true, whatsapp_alert_number: null };
+    leadSvc.get.mockResolvedValue(settings);
+    leadSvc.save.mockImplementation((p: unknown) => Promise.resolve({ message: 'Lead settings saved.', data: p }));
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <CrmSalesSettingsPage />
+      </MemoryRouter>,
+    );
+
+    const card = (await screen.findByText('New leads')).closest('div')!.parentElement as HTMLElement;
+    expect(within(card).getByLabelText(/send a whatsapp alert/i)).toBeChecked();
+    await user.type(within(card).getByLabelText('Alert number'), '+91 98333 44444');
+    await user.click(within(card).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(leadSvc.save).toHaveBeenCalledWith({ ...settings, whatsapp_alert_number: '+91 98333 44444' }));
+
+    await user.click(within(card).getByLabelText(/send a whatsapp alert/i));
+    expect(within(card).queryByLabelText('Alert number')).not.toBeInTheDocument();
   });
 });
 

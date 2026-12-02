@@ -214,7 +214,7 @@ describe('Launch form', () => {
   it('click-to-WhatsApp always uses the WhatsApp button', async () => {
     const user = userEvent.setup();
     await openWizard(user);
-    await user.selectOptions(screen.getByRole('combobox', { name: /Objective/ }), 'CLICK_TO_WHATSAPP');
+    await user.click(screen.getByRole('radio', { name: /Click to WhatsApp/ }));
     await stepOne(user);
     await user.click(screen.getByRole('button', { name: 'Next' }));
 
@@ -226,7 +226,7 @@ describe('Launch form', () => {
   it('click-to-WhatsApp sends the welcome greeting and the pre-filled message, shown in the WhatsApp preview (2026-10-19)', async () => {
     const user = userEvent.setup();
     await openWizard(user);
-    await user.selectOptions(screen.getByRole('combobox', { name: /Objective/ }), 'CLICK_TO_WHATSAPP');
+    await user.click(screen.getByRole('radio', { name: /Click to WhatsApp/ }));
     await stepOne(user);
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await stepThree(user);

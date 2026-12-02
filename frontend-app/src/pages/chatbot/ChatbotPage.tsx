@@ -437,6 +437,10 @@ function RuleFormModal({
                     <label className="text-sm font-medium text-slate-700">List button label</label>
                     <input value={form.button_text} onChange={(e) => update('button_text', e.target.value)} className={inputClass} />
                   </div>
+                  <p className="text-sm font-medium text-slate-700">
+                    Sections &amp; rows <span className="text-red-500">*</span>{' '}
+                    <span className="text-xs font-normal text-slate-400">(at least one row with a title)</span>
+                  </p>
                   {form.sections.map((section, si) => (
                     <div key={si} className="space-y-2 rounded-lg border border-slate-200 p-2.5">
                       <div className="flex items-center gap-2">

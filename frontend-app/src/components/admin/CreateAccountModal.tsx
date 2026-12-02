@@ -64,10 +64,16 @@ function toDateInputValue(iso: string | null | undefined): string {
  * character class so it always clears AccountController::store()'s
  * 'min:8' rule with room to spare.
  */
+/** A mobile number: digits with optional +, spaces, brackets or dashes (same rule as the API). */
+const PHONE_RE = /^\+?[0-9 ()-]{8,20}$/;
+
 /** What the plan gives in messages -- the same wording as the plan cards / Compare plans (2026-10-18). */
 function planMessagesLabel(plan: ClientPlanOption): string {
   const sends = plan.capabilities.some((c) => c.slug === 'whatsapp_send');
   if (plan.engine_type === 'none') return 'No WhatsApp';
+  // 2026-12-02 — Education sends parent alerts on its QR number; it is not "CRM documents only".
+  if (!sends && plan.capabilities.some((c) => c.slug === 'industry_education')) return 'WhatsApp alerts to parents';
+  if (!sends && plan.capabilities.some((c) => c.slug === 'ads')) return 'Ads leads (no bulk messages)';
   if (!sends) return 'CRM documents only';
   if (plan.billing_model === 'wallet') return 'Pay per message (wallet)';
   if (plan.billing_model === 'unlimited' || plan.total_allocated_messages === null) return 'Unlimited messages';
@@ -216,6 +222,10 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
   const [txnId, setTxnId] = useState('');
   const [plansError, setPlansError] = useState<string | null>(null);
   const planMode = !isEditMode && planKey !== 'custom';
+  // Edit mode (2026-12-02): a client can be moved onto a plan from here. '' = keep the current plan.
+  const canChangePlan = isEditMode && account?.account_type === 'client';
+  const editPlanChange = canChangePlan && planKey !== '';
+  const [changeStartsAt, setChangeStartsAt] = useState(() => new Date().toISOString().slice(0, 10));
   const selectedPlan = planOptions?.find((p) => p.key === planKey) ?? null;
   // Plan restructure (2026-10-15): a client on a plan gets its menu from the plan — no
   // module checklist. The checklist stays only for Custom (manual terms), agents and
@@ -245,12 +255,23 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
     const plan = options?.find((p) => p.key === key);
     if (plan) {
       setPlanTotal(String(plan.total_amount));
-      setAllowedModules([...plan.modules]);
+      // Edit mode keeps the client's module state: the plan change itself sets the menu server-side.
+      if (!isEditMode) setAllowedModules([...plan.modules]);
     }
   };
 
   useEffect(() => {
-    if (isEditMode) return;
+    if (isEditMode) {
+      if (!canChangePlan) return;
+      accountService
+        .planOptions()
+        .then((res) => setPlanOptions(res.data))
+        .catch((err) => {
+          setPlansError(extractErrorMessage(err, 'Could not load plans.'));
+          setPlanOptions([]);
+        });
+      return;
+    }
     accountService
       .planOptions()
       .then((res) => {
@@ -269,8 +290,9 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
 
   /** The plan term's end date for the summary, from the chosen start date. */
   const planEndsOn = (() => {
-    if (!selectedPlan || !startsAt) return null;
-    const d = new Date(startsAt);
+    const planStart = isEditMode ? changeStartsAt : startsAt;
+    if (!selectedPlan || !planStart) return null;
+    const d = new Date(planStart);
     d.setDate(d.getDate() + selectedPlan.duration_days);
     return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
   })();
@@ -298,6 +320,8 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
 
   const validate = (): string | null => {
     if (!companyName.trim()) return 'Company name is required.';
+    // 2026-12-02 (owner): a phone number is required — lead alerts and notices go to it.
+    if (!PHONE_RE.test(primaryPhone.trim())) return 'Enter a valid primary phone number.';
     if (isEditMode && brandAccentColor.trim() && !/^[0-9a-fA-F]{6}$/.test(brandAccentColor.trim())) {
       return 'Brand Accent Color must be a 6-digit hex code (e.g. 4F46E5), without the #.';
     }
@@ -307,12 +331,20 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
     if (!isEditMode) {
       if (!adminName.trim()) return 'Admin name is required.';
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) return 'Enter a valid admin email.';
+      if (!PHONE_RE.test(adminPhone.trim())) return 'Enter a valid phone number for the admin.';
       if (adminPassword.length < 8) return 'Admin password must be at least 8 characters.';
     }
     if (planMode) {
       if (!selectedPlan) return 'Choose a plan for this client.';
       if (planTotal === '' || Number(planTotal) < 0) return 'Enter the amount paid.';
       if (!startsAt) return 'Choose when the plan starts.';
+      return null;
+    }
+    if (editPlanChange) {
+      if (!selectedPlan) return 'Choose a plan for this client.';
+      if (superAdmin && (planTotal === '' || Number(planTotal) < 0)) return 'Enter the amount paid.';
+      if (!changeStartsAt) return 'Choose when the plan starts.';
+      // The plan decides the subscription: the manual term editor below is not saved.
       return null;
     }
     if (billingModel === 'per_message' && (!ratePerMessage || Number(ratePerMessage) <= 0)) {
@@ -381,12 +413,24 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
           starts_at: startsAt,
           expires_at: expiresAt,
         };
-        // The subscription editor is Super Admin only (QA fixes, 2026-10-14): an
-        // agent's client changes its term through Billing (renew / upgrade).
-        await Promise.all([
-          accountService.update(account.id, accountPayload),
-          ...(superAdmin ? [accountService.updateSubscription(account.id, subscriptionPayload)] : []),
-        ]);
+        if (editPlanChange && selectedPlan) {
+          // A new plan replaces the subscription terms, so the manual term editor is not sent.
+          await accountService.update(account.id, accountPayload);
+          await accountService.changePlan(account.id, {
+            plan_key: selectedPlan.key,
+            ...(superAdmin ? { plan_total: Number(planTotal) } : {}),
+            payment_method: payMethod,
+            transaction_id: txnId.trim() || undefined,
+            starts_at: changeStartsAt,
+          });
+        } else {
+          // The subscription editor is Super Admin only (QA fixes, 2026-10-14): an
+          // agent's client changes its term through Billing (renew / upgrade).
+          await Promise.all([
+            accountService.update(account.id, accountPayload),
+            ...(superAdmin ? [accountService.updateSubscription(account.id, subscriptionPayload)] : []),
+          ]);
+        }
       } else {
         const payload: CreateAccountPayload = {
           company_name: companyName.trim(),
@@ -581,7 +625,7 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
               <Building2 className="h-4 w-4 text-emerald-700" />
               Client Organization Details
             </div>
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
               <Field label="Organization Name" required>
                 <input
                   value={companyName}
@@ -590,14 +634,18 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                   placeholder="Acme Textiles Pvt. Ltd."
                 />
               </Field>
-              <Field label="Primary Phone">
+              <Field label="Primary Phone" required hint="Lead alerts and notices go to this number.">
                 <input
                   value={primaryPhone}
                   onChange={(e) => setPrimaryPhone(e.target.value)}
                   className={inputClass}
                   placeholder="+91 98765 43210"
+                  type="tel"
+                  aria-label="Primary Phone"
                 />
               </Field>
+              {/* 2026-12-02 — Status, Account Type and Parent Agent share one row (no half-empty rows). */}
+              <div className={`grid grid-cols-1 items-start gap-4 sm:col-span-2 ${superAdmin ? (accountType === 'client' ? 'sm:grid-cols-3' : 'sm:grid-cols-2') : 'sm:grid-cols-2'}`}>
               <Field label="Status">
                 <select value={status} onChange={(e) => setStatus(e.target.value as AccountStatus)} className={inputClass}>
                   <option value="active">Active</option>
@@ -617,9 +665,9 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                     hint={
                       isEditMode
                         ? accountType === 'agent'
-                          ? "Demoting back to Client is refused while this account still has its own Sub-Clients — reassign or remove them first."
-                          : "Promoting to Agent (Reseller) also grants this account's owner the Agent role and detaches it from any parent agent, so it becomes a top-level Reseller."
-                        : "Agent (Reseller) or a direct Client. Switching to Agent auto-applies the WhatsApp Plan module preset below (still fully editable) so a new Agent isn't left with only the 4 bare Core Common modules and unable to use or delegate WhatsApp features to its own Sub-Clients."
+                          ? 'Can go back to Client only once it has no sub-clients.'
+                          : 'Agent = a reseller with its own sub-clients.'
+                        : 'Agent = a reseller with its own sub-clients.'
                     }
                   >
                     <select
@@ -664,13 +712,13 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                     </select>
                   </Field>
                   {accountType === 'client' && (
-                    <Field label="Parent Agent" hint="Optional — leave unassigned for a direct platform client.">
+                    <Field label="Parent Agent" hint="Leave empty for a direct client.">
                       <select
                         value={parentAgentId}
                         onChange={(e) => setParentAgentId(e.target.value)}
                         className={inputClass}
                       >
-                        <option value="">No parent agent (direct client)</option>
+                        <option value="">None (direct client)</option>
                         {agents
                           // Existing-Account Conversion — an account being
                           // demoted from Agent to Client can't be its own
@@ -688,6 +736,7 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                   )}
                 </>
               )}
+              </div>
               {/* 2026-10-18: a client on a plan gets its Dashboard widgets and seats from the plan -- not asked. */}
               {!planDecidesModules && (
               <Field label="Module Assignment" required hint="Which widget set this client's Dashboard shows.">
@@ -726,7 +775,7 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                 <UserPlus className="h-4 w-4 text-emerald-700" />
                 Primary Client Admin Credentials
               </div>
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="mt-4 grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
                 <Field label="Full Name" required>
                   <input
                     value={adminName}
@@ -744,12 +793,14 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                     placeholder="jane@acme.com"
                   />
                 </Field>
-                <Field label="Phone Number">
+                <Field label="Phone Number" required>
                   <input
                     value={adminPhone}
                     onChange={(e) => setAdminPhone(e.target.value)}
                     className={inputClass}
                     placeholder="+91 98765 43210"
+                    type="tel"
+                    aria-label="Admin Phone Number"
                   />
                 </Field>
                 <Field label="Password" required hint="At least 8 characters">
@@ -832,15 +883,17 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
               Subscription &amp; Engine Config
             </div>
 
-            {!isEditMode && (
+            {(!isEditMode || canChangePlan) && (
               <div className="mt-4 space-y-4">
                 <Field
-                  label="Plan"
-                  required
+                  label={isEditMode ? 'Change plan' : 'Plan'}
+                  required={!isEditMode}
                   hint={
-                    superAdmin
-                      ? 'The client gets this plan exactly as if it had paid for it: invoice, features and term. Choose Custom for special terms.'
-                      : 'Your client gets this plan exactly as if it had paid for it: invoice, features and term.'
+                    isEditMode
+                      ? 'Pick a plan to switch this client now: an invoice is issued and recorded as paid, and the plan’s features, term and quota apply at once.'
+                      : superAdmin
+                        ? 'The client gets this plan exactly as if it had paid for it: invoice, features and term. Choose Custom for special terms.'
+                        : 'Your client gets this plan exactly as if it had paid for it: invoice, features and term.'
                   }
                 >
                   <select
@@ -848,21 +901,22 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                     onChange={(e) => applyPlan(e.target.value)}
                     className={inputClass}
                     disabled={planOptions === null}
-                    aria-label="Plan"
+                    aria-label={isEditMode ? 'Change plan' : 'Plan'}
                   >
                     {planOptions === null && <option value="">Loading plans…</option>}
-                    {planOptions?.length === 0 && !superAdmin && <option value="">No plans available</option>}
+                    {isEditMode && planOptions !== null && <option value="">Keep current plan</option>}
+                    {!isEditMode && planOptions?.length === 0 && !superAdmin && <option value="">No plans available</option>}
                     {planOptions?.map((p) => (
                       <option key={p.key} value={p.key}>
                         {p.label} — ₹{p.total_amount.toLocaleString('en-IN')} / {p.duration_days} days
                       </option>
                     ))}
-                    {superAdmin && <option value="custom">Custom (manual terms, no plan)</option>}
+                    {!isEditMode && superAdmin && <option value="custom">Custom (manual terms, no plan)</option>}
                   </select>
                 </Field>
                 {plansError && <p className="text-xs text-red-600">{plansError}</p>}
 
-                {planMode && selectedPlan && (
+                {(planMode || editPlanChange) && selectedPlan && (
                   <>
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4" data-testid="plan-summary">
                       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -938,7 +992,13 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
                         <input value={txnId} onChange={(e) => setTxnId(e.target.value)} className={inputClass} placeholder="UPI ref, cheque no., receipt no." aria-label="Receipt / transaction ID" />
                       </Field>
                       <Field label="Plan starts on" required hint="Up to 30 days before or after today.">
-                        <input type="date" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} className={inputClass} aria-label="Plan starts on" />
+                        <input
+                          type="date"
+                          value={isEditMode ? changeStartsAt : startsAt}
+                          onChange={(e) => (isEditMode ? setChangeStartsAt(e.target.value) : setStartsAt(e.target.value))}
+                          className={inputClass}
+                          aria-label="Plan starts on"
+                        />
                       </Field>
                     </div>
                   </>
@@ -946,13 +1006,13 @@ export default function CreateAccountModal({ account, onClose, onSaved }: Create
               </div>
             )}
 
-            {isEditMode && !superAdmin && (
+            {isEditMode && !superAdmin && !editPlanChange && (
               <p className="mt-3 text-sm text-slate-500" data-testid="subscription-readonly-note">
                 The subscription follows the client&apos;s plan. Renew, upgrade or record a payment from Billing.
               </p>
             )}
 
-            {((isEditMode && superAdmin) || planKey === 'custom') && (
+            {((isEditMode && superAdmin && !editPlanChange) || planKey === 'custom') && (
             <>
             <div className="mt-4">
               <label className="block text-sm font-medium text-slate-700">Engine</label>

@@ -79,6 +79,34 @@ class MessageDispatchLogController extends Controller
     }
 
     /**
+     * GET /api/message-logs/export -- the list as CSV / Excel (2026-12-02, owner request). Same tenant scope and
+     * the same filters as index(); the message preview (not the full body) like the list itself.
+     */
+    public function export(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $account = $this->resolveAccount($request);
+        $filters = $this->validateFilters($request);
+        $query = $this->filteredQuery($account?->id, $filters)->with('account:id,company_name');
+
+        $headers = ['Date', 'Client', 'Phone', 'Source', 'Status', 'Message', 'Error'];
+        $rows = (function () use ($query) {
+            foreach ($query->lazyByIdDesc(1000, 'id') as $log) {
+                yield [
+                    $log->sent_at ?? $log->created_at,
+                    $log->account?->company_name,
+                    $log->recipient_phone,
+                    $log->source,
+                    $log->status,
+                    $log->message_preview,
+                    $log->error_reason,
+                ];
+            }
+        })();
+
+        return \App\Support\TabularExport::download($request, 'message-logs', $headers, $rows, 'Messages');
+    }
+
+    /**
      * GET /api/message-logs/{id} -- the complete record behind one grid row for the "View" action.
      *
      * Tenant scoping is identical to index(): the account resolved by tenant.isolation (a tenant's own account, a

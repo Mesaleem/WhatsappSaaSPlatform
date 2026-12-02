@@ -1,8 +1,9 @@
 import TourHost from '../../tours/TourHost';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import AppErrorBoundary from '../common/AppErrorBoundary';
 import {
+  Lock,
   BarChart3,
   Bot,
   Building2,
@@ -550,6 +551,17 @@ function AppShell() {
     return () => window.removeEventListener('focus', autoRefreshUser);
   }, [autoRefreshUser]);
 
+  // 2026-12-02 (owner): on the Free Trial the features of the paid plans stay in the menu, locked; a click
+  // goes to Billing to upgrade. Only what the plan hides is shown locked - never what the person's role hides.
+  const onTrial = !superAdmin && Boolean(user?.account?.on_trial);
+  const navigate = useNavigate();
+  const lockedItems = useMemo(() => {
+    if (!onTrial) return [];
+    const shown = new Set(visibleItems);
+    return NAV_ITEMS.filter((item) => !shown.has(item) && !item.requiresMetaEngine
+      && isNavItemVisible(item, { isSuperAdmin: false, isAgent, hasAccount, hasPermission: () => true, hasModule: () => true, hasRole, hasCapability: () => true, hasIndustryModule: () => true, metaEngine }));
+  }, [onTrial, visibleItems, isAgent, hasAccount, hasRole, metaEngine]);
+
   const pageTitle = resolvePageTitle(location.pathname, visibleItems);
   usePageTitle(pageTitle);
 
@@ -629,6 +641,28 @@ function AppShell() {
               )}
             </NavLink>
           ))}
+          {lockedItems.length > 0 && (
+            <div className="mt-3 border-t pt-3" style={{ borderColor: indigo.border }} data-testid="trial-locked-nav">
+              {!collapsed && <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide" style={{ color: indigo.muted }}>Upgrade to unlock</p>}
+              {lockedItems.map((item) => (
+                <button
+                  key={`locked::${item.to}::${item.label}`}
+                  type="button"
+                  onClick={() => { setMobileOpen(false); navigate(`/billing?upgrade=${encodeURIComponent(item.to)}`); }}
+                  className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-sm font-medium opacity-70 transition hover:bg-slate-50 hover:opacity-100"
+                  style={{ color: indigo.muted }}
+                  title={collapsed ? `${item.label} — upgrade to unlock` : 'Not in the free trial — upgrade to unlock'}
+                  aria-label={`${item.label} (locked — upgrade)`}
+                >
+                  <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-slate-100">
+                    <item.icon className="h-4 w-4" />
+                  </span>
+                  {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+                  {!collapsed && <Lock className="h-3.5 w-3.5" />}
+                </button>
+              ))}
+            </div>
+          )}
         </nav>
 
         <div className="hidden p-2 lg:block" style={{ borderTop: `1px solid ${indigo.border}` }}>

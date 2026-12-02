@@ -179,6 +179,14 @@ Schedule::command('queue:work '.ReconcilePlanAccountsJob::resolveConnection().' 
     ->withoutOverlapping()
     ->when(fn (): bool => config('queue.default') !== 'sync');
 
+// 2026-12-02 — Education alerts to parents (SendEducationAlertsJob, up to 300 s) run on their own
+// `education` queue on the long-retry connection, so a long send is never handed to a second worker.
+Schedule::command('queue:work '.\App\Jobs\SendEducationAlertsJob::resolveConnection().' --queue='.\App\Jobs\SendEducationAlertsJob::QUEUE.' --stop-when-empty --max-time=55')
+    ->everyMinute()
+    ->runInBackground()
+    ->withoutOverlapping()
+    ->when(fn (): bool => config('queue.default') !== 'sync');
+
 // Phase 12 Task 2 (H2) — removes expired personal access tokens (older than SANCTUM_TOKEN_EXPIRATION_MINUTES plus a
 // 24 h grace). An expired token is refused at authentication whether or not it has been pruned; this only keeps the
 // table small. With the default (no expiration configured) nothing is pruned and no token is ever touched.
@@ -295,5 +303,18 @@ Schedule::command('education:fee-reminders')
 // 2026-10-19 — Education: weekly / monthly / quarterly attendance + test reports to parents, 9 AM IST.
 Schedule::command('education:attendance-reports')
     ->dailyAt('03:30')
+    ->onOneServer()
+    ->withoutOverlapping(60);
+
+// 2026-12-02 — Education: the next monthly / quarterly / yearly fee, a week before it is due (7:30 AM IST),
+// before the fee reminders run.
+Schedule::command('education:recurring-fees')
+    ->dailyAt('02:00')
+    ->onOneServer()
+    ->withoutOverlapping(60);
+
+// 2026-12-02 — Education: "test coming up" WhatsApp to parents, 9:30 AM IST.
+Schedule::command('education:exam-reminders')
+    ->dailyAt('04:00')
     ->onOneServer()
     ->withoutOverlapping(60);

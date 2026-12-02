@@ -46,8 +46,43 @@ class LeadController extends Controller
         $account = $this->requireTargetAccount($request);
         $perPage = min((int) $request->integer('per_page', 20), self::PER_PAGE_MAX);
 
-        $leads = Lead::query()
-            ->forAccount($account->id)
+        $leads = $this->filtered($account->id, $request)->paginate($perPage);
+
+        $leads->getCollection()->transform(fn (Lead $lead) => $this->present($lead));
+
+        return response()->json($leads);
+    }
+
+    /**
+     * GET /api/social/leads/export?search=&format=csv|xlsx — 2026-12-02 (owner request). The list's
+     * rows (same target account, same search, newest first), every page. Identifiers and contact
+     * details only — never raw_field_data (the provider's verbatim payload).
+     */
+    public function export(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $account = $this->requireTargetAccount($request);
+        $request->validate(['search' => ['nullable', 'string', 'max:255'], 'format' => ['nullable', 'in:csv,xlsx']]);
+
+        $rows = $this->filtered($account->id, $request)->lazyInOrder(500)->map(function (Lead $lead) {
+            $p = $this->present($lead);
+
+            return [
+                $p['id'], $p['lead_name'], $p['lead_phone'], $p['lead_email'], $p['platform'], $p['form_id'], $p['ad_id'],
+                $lead->tenant_notified_at, $p['tenant_notify_error'], $lead->lead_welcomed_at, $p['lead_welcome_error'], $lead->created_at,
+            ];
+        });
+
+        return \App\Support\TabularExport::download($request, 'social-leads', [
+            'ID', 'Name', 'Phone', 'Email', 'Platform', 'Form ID', 'Ad ID',
+            'Owner notified at', 'Owner notify error', 'Welcomed at', 'Welcome error', 'Received at',
+        ], $rows, 'Leads');
+    }
+
+    /** The list's query (account, ?search=, newest first) — shared by index and export. */
+    private function filtered(int $accountId, Request $request): \Illuminate\Database\Eloquent\Builder
+    {
+        return Lead::query()
+            ->forAccount($accountId)
             ->with('socialAccount:id,asset_type,provider_id')
             ->when($request->filled('search'), function ($query) use ($request) {
                 $search = $request->string('search')->toString();
@@ -58,11 +93,7 @@ class LeadController extends Controller
                 });
             })
             ->latest()
-            ->paginate($perPage);
-
-        $leads->getCollection()->transform(fn (Lead $lead) => $this->present($lead));
-
-        return response()->json($leads);
+            ->orderByDesc('id');
     }
 
     /** GET /api/social/leads/{id} — adds the full raw_field_data payload. */

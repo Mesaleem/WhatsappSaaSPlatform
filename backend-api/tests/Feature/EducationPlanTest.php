@@ -55,10 +55,10 @@ class EducationPlanTest extends TestCase
     {
         $plan = Plan::with('capabilities')->where('slug', 'education')->firstOrFail();
 
-        $this->assertFalse($plan->is_public); // hidden: the Super Admin gives it on request
+        $this->assertTrue($plan->is_public); // on sale since 2026-12-02 (one of the three public plans)
         $this->assertSame('qr', $plan->engine_type);
         $this->assertSame('unlimited', $plan->billing_model);
-        $this->assertLessThan((float) Plan::where('slug', 'crm')->value('price'), (float) $plan->price);
+        $this->assertSame(1499.0, (float) $plan->price); // owner's line-up 2026-12-02: Starter 599, Education 1499, Ads + CRM 1499
         $this->assertEqualsCanonicalizing(['industry_education', 'billing_collections', 'whatsapp_groups'], $plan->capabilities->pluck('slug')->all());
     }
 

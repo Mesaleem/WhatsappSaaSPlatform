@@ -27,7 +27,7 @@ describe('Forgot / reset password', () => {
     const user = userEvent.setup();
     renderAt('/forgot-password');
 
-    await user.type(screen.getByLabelText('Email address'), 'asha@acme.test');
+    await user.type(screen.getByLabelText(/^Email address/), 'asha@acme.test');
     await user.click(screen.getByRole('button', { name: 'Send reset link' }));
 
     expect(publicSiteService.forgotPassword).toHaveBeenCalledWith('asha@acme.test');
@@ -40,8 +40,8 @@ describe('Forgot / reset password', () => {
     const user = userEvent.setup();
     renderAt('/reset-password?token=tok-1&email=asha%40acme.test');
 
-    await user.type(screen.getByLabelText('New password'), 'brand-new-pass');
-    await user.type(screen.getByLabelText('Confirm new password'), 'brand-new-pass');
+    await user.type(screen.getByLabelText(/^New password/), 'brand-new-pass');
+    await user.type(screen.getByLabelText(/^Confirm new password/), 'brand-new-pass');
     await user.click(screen.getByRole('button', { name: 'Change password' }));
 
     expect(publicSiteService.resetPassword).toHaveBeenCalledWith({ token: 'tok-1', email: 'asha@acme.test', password: 'brand-new-pass', password_confirmation: 'brand-new-pass' });
@@ -53,8 +53,8 @@ describe('Forgot / reset password', () => {
     const user = userEvent.setup();
     renderAt('/reset-password?token=old&email=asha%40acme.test');
 
-    await user.type(screen.getByLabelText('New password'), 'brand-new-pass');
-    await user.type(screen.getByLabelText('Confirm new password'), 'brand-new-pass');
+    await user.type(screen.getByLabelText(/^New password/), 'brand-new-pass');
+    await user.type(screen.getByLabelText(/^Confirm new password/), 'brand-new-pass');
     await user.click(screen.getByRole('button', { name: 'Change password' }));
 
     expect(await screen.findByText(/has expired/)).toBeTruthy();

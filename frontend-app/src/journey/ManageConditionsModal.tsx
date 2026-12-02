@@ -147,7 +147,7 @@ export default function ManageConditionsModal({
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <label className="block text-xs font-medium text-slate-700">
-                  Variable
+                  Variable <span className="text-red-500">*</span>
                   <input
                     type="text"
                     className={`${inputClass} !mt-1`}

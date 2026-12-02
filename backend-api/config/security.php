@@ -38,6 +38,9 @@ return [
         'login_alerts' => filter_var(env('AUTH_LOGIN_ALERTS', true), FILTER_VALIDATE_BOOLEAN),
     ],
 
+    // Requests per minute per user on the platform admin API (/api/admin, throttle:admin-api).
+    'admin_api_per_minute' => max(1, (int) env('ADMIN_API_RATE_LIMIT_PER_MINUTE', 120)),
+
     'signup' => [
         'check_mx' => filter_var(env('SIGNUP_CHECK_MX', true), FILTER_VALIDATE_BOOLEAN),
         'code_minutes' => max(1, (int) env('SIGNUP_CODE_MINUTES', 10)),

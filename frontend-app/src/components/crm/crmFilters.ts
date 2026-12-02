@@ -88,6 +88,21 @@ export function buildCrmUrl(state: CrmUrlState): URLSearchParams {
   return params;
 }
 
+/**
+ * The lead filters as API query params — only the non-empty ones, so the request mirrors what the
+ * user chose. Shared by the list read (crmService.listLeads) and the export (2026-12-02), so the
+ * exported file always matches the screen.
+ */
+export function crmLeadQueryParams(filters: CrmLeadFilters, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const params: Record<string, unknown> = { ...extra };
+  if (filters.search?.trim()) params.search = filters.search.trim();
+  if (filters.status) params.status = filters.status;
+  if (filters.source) params.source = filters.source;
+  if (filters.assigned_user_id) params.assigned_user_id = filters.assigned_user_id;
+  if (filters.tag_ids && filters.tag_ids.length > 0) params.tag_ids = filters.tag_ids;
+  return params;
+}
+
 export function hasActiveFilters(filters: CrmLeadFilters): boolean {
   return Boolean(
     (filters.search && filters.search.trim() !== '') ||

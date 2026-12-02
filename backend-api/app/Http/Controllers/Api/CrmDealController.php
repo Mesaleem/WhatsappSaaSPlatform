@@ -46,6 +46,30 @@ class CrmDealController extends Controller
     }
 
     /**
+     * GET /api/crm/deals/export — 2026-12-02 (owner request). Same account, own-deals-only
+     * visibility and filters as the list; CSV (default) or Excel (?format=xlsx).
+     */
+    public function export(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $account = $this->requireAccount($request);
+        $filters = $request->validate($this->filterRules() + ['format' => ['nullable', 'in:csv,xlsx']]);
+
+        $rows = $this->filtered($account->id, $filters)
+            ->orderByDesc('created_at')->orderByDesc('id')
+            ->lazyInOrder(500)
+            ->map(fn (CrmDeal $d) => [
+                $d->id, $d->number, $d->name, (string) $d->value, $d->currency, $d->stage?->name, $d->status,
+                $d->expected_close_date?->toDateString(), $d->contact?->name, $d->contact?->phone_number, $d->company?->name,
+                $d->owner?->name, $d->source, $d->won_at, $d->lost_at, $d->lost_reason, $d->created_at,
+            ]);
+
+        return \App\Support\TabularExport::download($request, 'crm-deals', [
+            'ID', 'Number', 'Name', 'Value', 'Currency', 'Stage', 'Status', 'Expected close', 'Contact', 'Contact phone', 'Company',
+            'Owner', 'Source', 'Won at', 'Lost at', 'Lost reason', 'Created at',
+        ], $rows, 'Deals');
+    }
+
+    /**
      * GET /api/crm/deals/board — the Kanban: every stage with its deals (up to 100 per
      * stage, newest first) and the stage's total value.
      */

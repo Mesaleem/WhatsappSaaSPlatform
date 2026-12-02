@@ -37,6 +37,27 @@ class CrmProductController extends Controller
         return response()->json($page);
     }
 
+    /** GET /api/crm/products/export?search=&active=&format=csv|xlsx — 2026-12-02 (owner request). */
+    public function export(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $account = $this->requireAccount($request);
+        $f = $request->validate(['search' => ['nullable', 'string', 'max:191'], 'active' => ['nullable', 'boolean'], 'format' => ['nullable', 'in:csv,xlsx']]);
+
+        $rows = CrmProduct::query()->forAccount($account->id)
+            ->when($f['search'] ?? null, fn ($q, $s) => $q->where(fn ($w) => $w->where('name', 'like', "%{$s}%")->orWhere('code', 'like', "%{$s}%")))
+            ->when(array_key_exists('active', $f) && $f['active'] !== null, fn ($q) => $q->where('is_active', (bool) $f['active']))
+            ->orderBy('name')->orderBy('id')
+            ->lazyInOrder(500)
+            ->map(fn (CrmProduct $p) => [
+                $p->id, $p->code, $p->name, $p->description, $p->unit, (string) $p->unit_price, (string) $p->tax_rate,
+                $p->hsn_sac, $p->billing_frequency, (bool) $p->is_active,
+            ]);
+
+        return \App\Support\TabularExport::download($request, 'crm-products', [
+            'ID', 'Code', 'Name', 'Description', 'Unit', 'Unit price', 'Tax rate %', 'HSN/SAC', 'Billing frequency', 'Active',
+        ], $rows, 'Products');
+    }
+
     public function store(Request $request): JsonResponse
     {
         $account = $this->requireAccount($request);

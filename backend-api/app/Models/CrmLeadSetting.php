@@ -9,13 +9,14 @@ class CrmLeadSetting extends Model
 {
     public const ASSIGN_MODES = ['none', 'owner', 'round_robin'];
 
-    protected $fillable = ['account_id', 'assign_mode', 'notify_assignee', 'whatsapp_inbound_leads', 'last_assigned_user_id'];
+    protected $fillable = ['account_id', 'assign_mode', 'notify_assignee', 'whatsapp_inbound_leads', 'whatsapp_alert', 'whatsapp_alert_number', 'last_assigned_user_id'];
 
     protected function casts(): array
     {
         return [
             'notify_assignee' => 'boolean',
             'whatsapp_inbound_leads' => 'boolean',
+            'whatsapp_alert' => 'boolean',
             'last_assigned_user_id' => 'integer',
         ];
     }
@@ -26,6 +27,8 @@ class CrmLeadSetting extends Model
             'assign_mode' => 'none',
             'notify_assignee' => true,
             'whatsapp_inbound_leads' => false,
+            'whatsapp_alert' => true,
+            'whatsapp_alert_number' => null,
         ]);
     }
 }

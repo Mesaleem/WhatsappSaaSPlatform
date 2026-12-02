@@ -443,6 +443,18 @@ class BillingCollectionService
      */
     public function paymentHistory(Account $account, string $scope, array $filters = [], int $perPage = 20): LengthAwarePaginator
     {
+        return $this->paymentHistoryQuery($account, $scope, $filters)->paginate($perPage);
+    }
+
+    /**
+     * The query behind paymentHistory(), for an export that walks it with ->lazy() (same filters, same order).
+     *
+     * @param array<string, mixed> $filters
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<CollectionPayment>
+     */
+    public function paymentHistoryQuery(Account $account, string $scope, array $filters = [])
+    {
         $assignmentIds = CollectionChargeAssignment::query()->forAccount($account->id)
             ->whereIn('charge_item_id', $this->scopeItemIds($account, $scope))
             ->when($filters['contact_id'] ?? null, fn ($q, $v) => $q->where('contact_id', $v))
@@ -455,8 +467,7 @@ class BillingCollectionService
             ->when($filters['payment_method'] ?? null, fn ($q, $v) => $q->where('payment_method', $v))
             ->when($filters['from'] ?? null, fn ($q, $v) => $q->where('payment_date', '>=', $v))
             ->when($filters['to'] ?? null, fn ($q, $v) => $q->where('payment_date', '<=', $v))
-            ->orderByDesc('payment_date')->orderByDesc('id')
-            ->paginate($perPage);
+            ->orderByDesc('payment_date')->orderByDesc('id');
     }
 
     /** @return array<string, mixed> */
@@ -483,6 +494,19 @@ class BillingCollectionService
     public function present(Account $account, CollectionChargeAssignment $assignment): array
     {
         return $this->clean($this->presentMany($account, collect([$assignment]))[0]);
+    }
+
+    /**
+     * Many assignments at once (one payments query for the whole batch, no N+1), each exactly as present()
+     * shows it: derived paid / outstanding / status. For exports, which walk the assignments in chunks.
+     *
+     * @param iterable<CollectionChargeAssignment> $assignments
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function presentBatch(Account $account, iterable $assignments): array
+    {
+        return array_map(fn ($r) => $this->clean($r), $this->presentMany($account, $assignments));
     }
 
     // ------------------------------------------------------------------ internals

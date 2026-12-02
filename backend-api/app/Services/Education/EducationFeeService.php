@@ -115,6 +115,33 @@ class EducationFeeService
         return $this->core->paymentHistory($account, self::SCOPE, $filters, $perPage);
     }
 
+    /**
+     * 2026-12-02 — for the payments export: the same query as payments(), walked with ->lazy().
+     *
+     * @param array<string, mixed> $filters
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<\App\Models\Collections\CollectionPayment>
+     */
+    public function paymentsQuery(Account $account, array $filters = [])
+    {
+        return $this->core->paymentHistoryQuery($account, self::SCOPE, $filters);
+    }
+
+    /**
+     * 2026-12-02 — for the "fees due" export: every NOT-cancelled Education charge of the account, oldest due
+     * first (no due date last). Balances come from core()->presentBatch(), exactly as the student's ledger.
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<CollectionChargeAssignment>
+     */
+    public function activeAssignmentsQuery(Account $account)
+    {
+        return CollectionChargeAssignment::query()->forAccount($account->id)
+            ->whereIn('charge_item_id', $this->core->items($account, self::SCOPE)->select('id'))
+            ->whereNull('cancelled_at')
+            ->with('item')
+            ->orderByRaw('due_date is null')->orderBy('due_date')->orderBy('id');
+    }
+
     /** The one Education-specific step: student → CRM contact, only inside the account. */
     private function contactId(Account $account, EducationStudent $student): int
     {

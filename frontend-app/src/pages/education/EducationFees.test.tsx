@@ -16,6 +16,7 @@ vi.mock('../../services/educationService', () => ({
   default: {
     listStudents: vi.fn(), createStudent: vi.fn(), updateStudent: vi.fn(),
     listGroups: vi.fn(), createGroup: vi.fn(), updateGroup: vi.fn(),
+    settings: vi.fn(() => Promise.resolve({ institution_type: "tuition", upi_id: null, upi_name: null, receipt_note: null })), saveSettings: vi.fn(),
     attendanceSheet: vi.fn(), saveAttendance: vi.fn(), studentAttendance: vi.fn(),
     listFeeItems: vi.fn(), createFeeItem: vi.fn(), updateFeeItem: vi.fn(),
     studentFees: vi.fn(), assignFee: vi.fn(), recordFeePayment: vi.fn(), studentFeePayments: vi.fn(),
@@ -76,6 +77,7 @@ beforeEach(() => {
   auth.keys = [...BASE_KEYS, 'education.fees'];
   tenant.selectedAccountId = null;
   Object.values(edu).forEach((m) => m.mockReset());
+  edu.settings.mockResolvedValue({ institution_type: "tuition", upi_id: null, upi_name: null, receipt_note: null });
   industry.context.mockReset();
   edu.listStudents.mockResolvedValue(paginated([asha, bala]));
   edu.listGroups.mockResolvedValue(paginated([makeGroup({ id: 5 })]));

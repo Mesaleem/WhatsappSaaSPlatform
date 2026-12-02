@@ -17,7 +17,7 @@ use Illuminate\Validation\Rule;
  * Education → Announcements (2026-10-19): holiday, timing change, notes (PDF / image) or any notice
  * to classes / batches — parents, students or both — and optionally a WhatsApp group.
  *
- *   GET  /industry/education/announcements          the recent ones with their sent / failed counts
+ *   GET  /industry/education/announcements          the recent ones with their sent / failed counts (?kind=homework)
  *   POST /industry/education/announcements          multipart: kind, audience, group_ids[], message, file?, contact_group_id?
  *   GET  /industry/education/announcements/groups   the school's WhatsApp / contact groups to post in
  */
@@ -31,7 +31,11 @@ class EducationAnnouncementController extends Controller
     {
         $account = $this->requireTargetAccount($request);
 
-        return response()->json(['data' => EducationAnnouncement::query()->forAccount($account->id)->latest('id')->limit(50)->get()]);
+        $kind = $request->validate(['kind' => ['nullable', Rule::in(EducationAnnouncement::KINDS)]])['kind'] ?? null;
+
+        return response()->json(['data' => EducationAnnouncement::query()->forAccount($account->id)
+            ->when($kind, fn ($q, $k) => $q->where('kind', $k))
+            ->latest('id')->limit(50)->get()]);
     }
 
     public function groups(Request $request): JsonResponse
@@ -45,7 +49,10 @@ class EducationAnnouncementController extends Controller
     {
         $account = $this->requireTargetAccount($request);
         $data = $request->validate([
-            'kind' => ['required', Rule::in(EducationAnnouncement::KINDS)],
+            'kind' => ['required', Rule::in(EducationAnnouncement::FORM_KINDS)],
+            // Homework (2026-12-02): a subject, an optional due date, and at least one class / batch.
+            'subject' => ['nullable', 'required_if:kind,homework', 'string', 'max:120'],
+            'due_date' => ['nullable', 'date'],
             'audience' => ['required', Rule::in(EducationAnnouncement::AUDIENCES)],
             'group_ids' => ['nullable', 'array', 'max:100'],
             'group_ids.*' => ['integer'],
@@ -55,6 +62,7 @@ class EducationAnnouncementController extends Controller
         ], ['file.max' => 'The file can be at most 5 MB.']);
 
         $groupIds = array_values(array_unique(array_map('intval', $data['group_ids'] ?? [])));
+        abort_if($data['kind'] === 'homework' && $groupIds === [], 422, 'Choose the class / batch this homework is for.');
         if ($groupIds !== [] && EducationGroup::query()->forAccount($account->id)->whereIn('id', $groupIds)->count() !== count($groupIds)) {
             abort(422, 'Choose your own classes / batches.');
         }
@@ -79,6 +87,8 @@ class EducationAnnouncementController extends Controller
             'audience' => $data['audience'],
             'group_ids' => $groupIds ?: null,
             'message' => $data['message'],
+            'subject' => $data['kind'] === 'homework' ? trim((string) $data['subject']) : null,
+            'due_date' => $data['kind'] === 'homework' ? ($data['due_date'] ?? null) : null,
             'media_url' => $url, 'media_type' => $type, 'media_name' => $name,
             'contact_group_id' => $data['contact_group_id'] ?? null,
             'status' => 'queued',

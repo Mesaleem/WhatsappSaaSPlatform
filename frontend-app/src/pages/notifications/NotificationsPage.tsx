@@ -214,7 +214,7 @@ function ComposeTab({
           </div>
 
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Target audience</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Target audience{superAdmin && <> <span className="text-red-500">*</span></>}</label>
             {!superAdmin ? (
               <p className="mt-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
                 Broadcasting to every user of your own account.
@@ -246,7 +246,9 @@ function ComposeTab({
         )}
 
         {superAdmin && effectiveTargetType === 'specific_clients' && (
-          <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
+          <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Clients <span className="text-red-500">*</span></p>
+          <div className="mt-1.5 max-h-40 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
             {accounts.map((a) => (
               <label key={a.id} className="flex items-center gap-2 rounded px-1.5 py-1 text-sm hover:bg-slate-50">
                 <input
@@ -260,11 +262,12 @@ function ComposeTab({
               </label>
             ))}
           </div>
+          </div>
         )}
 
         {superAdmin && effectiveTargetType === 'role' && (
           <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Role</label>
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Role <span className="text-red-500">*</span></label>
             <select value={roleName} onChange={(e) => setRoleName(e.target.value)} className={inputClass} aria-label="Role">
               <option value="">Choose a role…</option>
               {roles.map((r) => (
@@ -284,17 +287,21 @@ function ComposeTab({
         )}
 
         {superAdmin && effectiveTargetType === 'custom_emails' && (
+          <div>
+          <label htmlFor="broadcast-custom-emails" className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email addresses <span className="text-red-500">*</span></label>
           <textarea
+            id="broadcast-custom-emails"
             value={emailsText}
             onChange={(e) => setEmailsText(e.target.value)}
             placeholder="one@example.com, two@example.com"
             rows={3}
             className={inputClass}
           />
+          </div>
         )}
 
         <div>
-          <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Channels</label>
+          <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Channels <span className="text-red-500">*</span></label>
           <div className="mt-1.5 flex gap-4">
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={channels.includes('email')} onChange={() => toggleChannel('email')} />
@@ -781,7 +788,7 @@ function TemplateModal({
 
             <div>
               <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                {isSystem ? 'HTML body (full email, inline CSS only)' : 'Body'}
+                {isSystem ? 'HTML body (full email, inline CSS only)' : 'Body'} <span className="text-red-500">*</span>
               </label>
               <div className="mt-1.5">
                 <RichTextEditor mode={type} value={body} onChange={setBody} onModeChange={setType} lockMode={isSystem} rows={isSystem ? 16 : 8} />

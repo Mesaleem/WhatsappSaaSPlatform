@@ -59,9 +59,65 @@ class CrmContactController extends Controller
 
         $perPage = min((int) $request->integer('per_page', 20), self::PER_PAGE_MAX);
 
-        $contacts = Contact::query()
-            ->forAccount($account->id)
+        $contacts = $this->filtered($account->id, $filters)
             ->withCount('crmLeads')
+            ->latest()
+            ->paginate($perPage);
+
+        $contacts->getCollection()->transform(fn (Contact $contact) => $this->present($contact));
+
+        return response()->json($contacts);
+    }
+
+    /**
+     * GET /api/crm/contacts/export — 2026-12-02 (owner request). The list's rows (same account, same
+     * filters, same order), every page, as CSV (default) or Excel (?format=xlsx).
+     */
+    public function export(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $account = $this->requireAccount($request);
+
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'phone_number' => ['nullable', 'string', 'max:32'],
+            'name' => ['nullable', 'string', 'max:255'],
+            'format' => ['nullable', 'in:csv,xlsx'],
+        ]);
+
+        $rows = $this->filtered($account->id, $filters)
+            ->with('company')
+            ->withCount('crmLeads')
+            ->latest()
+            ->orderByDesc('id')
+            ->lazyInOrder(500)
+            ->map(fn (Contact $c) => [
+                $c->id,
+                $c->name,
+                $c->phone_number,
+                $c->email,
+                $c->designation,
+                $c->company?->name,
+                $c->preferred_channel,
+                $c->marketing_opt_in === null ? null : ($c->marketing_opt_in ? 'Yes' : 'No'),
+                $c->opted_out_at,
+                $c->crm_leads_count,
+                $c->created_at,
+            ]);
+
+        return \App\Support\TabularExport::download($request, 'crm-contacts', [
+            'ID', 'Name', 'Phone', 'Email', 'Designation', 'Company', 'Preferred channel', 'Marketing opt-in', 'Opted out at', 'Leads', 'Created at',
+        ], $rows, 'Contacts');
+    }
+
+    /**
+     * The index filters, on top of forAccount() — shared by the list and the export.
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    private function filtered(int $accountId, array $filters): \Illuminate\Database\Eloquent\Builder
+    {
+        return Contact::query()
+            ->forAccount($accountId)
             ->when(isset($filters['phone_number']), function ($q) use ($filters) {
                 // Normalized, so "+91 98765 43210" finds "919876543210".
                 $q->where('phone_number', PhoneNumberNormalizer::normalize($filters['phone_number']));
@@ -101,13 +157,7 @@ class CrmContactController extends Controller
                         $inner->orWhere('phone_number', 'like', "%{$search}%");
                     }
                 });
-            })
-            ->latest()
-            ->paginate($perPage);
-
-        $contacts->getCollection()->transform(fn (Contact $contact) => $this->present($contact));
-
-        return response()->json($contacts);
+            });
     }
 
     /**

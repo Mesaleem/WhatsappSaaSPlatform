@@ -396,7 +396,7 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
               ) : (
                 <form onSubmit={handlePhoneSubmit} className="flex w-full flex-col gap-3 text-left">
                   <label htmlFor="wa-phone" className="text-xs font-medium text-slate-700">
-                    WhatsApp number
+                    WhatsApp number <span className="text-red-500">*</span>
                   </label>
                   <input
                     id="wa-phone"

@@ -157,7 +157,7 @@ class AdCampaignLifecycleTest extends TestCase
         return [
             'campaign_name' => 'Monsoon', 'objective' => $objective, 'daily_budget' => 25, 'cpl_threshold' => 5,
             'targeting_specs' => ['countries' => ['IN'], 'age_min' => 18, 'age_max' => 45],
-            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy now'],
+            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy now', 'link_url' => 'https://shop.example.test/monsoon'],
         ];
     }
 
@@ -710,12 +710,13 @@ class AdCampaignLifecycleTest extends TestCase
         $this->actingAs($user)->getJson('/api/auth/me')->assertJsonPath('user.capabilities.ads', true);
     }
 
-    public function test_ads_cannot_be_granted_to_a_qr_engine_account(): void
+    /** 2026-12-02 — owner decision: lead-form ads run on a QR account (the Ads + CRM plan). */
+    public function test_ads_can_be_granted_to_a_qr_engine_account(): void
     {
         $account = Account::factory()->create();
         Subscription::factory()->create(['account_id' => $account->id]); // QR engine
 
-        $this->actingAs($this->superAdmin())->postJson("/api/admin/accounts/{$account->id}/entitlements", ['capability' => 'ads'])->assertStatus(422);
-        $this->assertFalse(AccountEntitlement::where('account_id', $account->id)->exists());
+        $this->actingAs($this->superAdmin())->postJson("/api/admin/accounts/{$account->id}/entitlements", ['capability' => 'ads'])->assertSuccessful();
+        $this->assertTrue(AccountEntitlement::where('account_id', $account->id)->exists());
     }
 }

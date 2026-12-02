@@ -367,7 +367,7 @@ export default function WhatsAppNumbersCard({ accountId, onConnected, reloadKey 
               <div key={row.id} className="flex flex-wrap items-center gap-3 py-3">
                 <div className="min-w-0 flex-1">
                   <label className="block text-xs font-medium text-slate-700" htmlFor={`edit-number-${row.id}`}>
-                    New WhatsApp number
+                    New WhatsApp number <span className="text-red-500">*</span>
                   </label>
                   <input
                     id={`edit-number-${row.id}`}

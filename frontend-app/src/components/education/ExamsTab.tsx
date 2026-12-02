@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Loader2, Plus, Send, Trash2 } from 'lucide-react';
 import educationService from '../../services/educationService';
 import { inputClass, TableCard } from '../common/Card';
+import { ExportMenu } from '../common/ImportExport';
 import { TableSkeletonRows } from '../common/Skeleton';
 import { EmptyState, ErrorBanner, READ_ONLY_TITLE } from '../crm/CrmUi';
 import { useCrmQuery } from '../crm/crmHooks';
@@ -175,7 +176,7 @@ function ExamFormModal({
         <h3 className="text-base font-semibold text-slate-900">New test</h3>
         <div className="mt-4 space-y-3">
           <label className="block text-xs font-medium text-slate-600">
-            Class / batch<span className="text-red-500" aria-hidden="true"> *</span>
+            Class / batch <span className="text-red-500">*</span>
             <select className={inputClass} value={groupId} onChange={(e) => setGroupId(e.target.value === '' ? '' : Number(e.target.value))} required>
               {groups.length === 0 && <option value="">Create a class / batch first</option>}
               {groups.map((g) => (
@@ -184,7 +185,7 @@ function ExamFormModal({
             </select>
           </label>
           <label className="block text-xs font-medium text-slate-600">
-            Test name<span className="text-red-500" aria-hidden="true"> *</span>
+            Test name <span className="text-red-500">*</span>
             <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} placeholder="Unit Test 1" />
           </label>
           <label className="block text-xs font-medium text-slate-600">
@@ -193,11 +194,11 @@ function ExamFormModal({
           </label>
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-xs font-medium text-slate-600">
-              Date<span className="text-red-500" aria-hidden="true"> *</span>
+              Date <span className="text-red-500">*</span>
               <input type="date" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} required />
             </label>
             <label className="block text-xs font-medium text-slate-600">
-              Max marks<span className="text-red-500" aria-hidden="true"> *</span>
+              Max marks <span className="text-red-500">*</span>
               <input type="number" min={1} step="any" className={inputClass} value={maxMarks} onChange={(e) => setMaxMarks(e.target.value)} required />
             </label>
           </div>
@@ -288,8 +289,12 @@ function MarksSheet({
             {info.results_sent_at ? ' · results sent to parents' : ''}
           </p>
         </div>
+        {/* 2026-12-02 — this test's SAVED marks as CSV / Excel. */}
+        <div className="ml-auto">
+          <ExportMenu path={`/industry/education/exams/${exam.id}/results/export`} label="Export marks" />
+        </div>
         {canManage && (
-          <div className="ml-auto flex gap-2">
+          <div className="flex gap-2">
             <button type="button" onClick={() => void save()} disabled={disabled || saving || !dirty} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60">
               {saving ? 'Saving…' : 'Save marks'}
             </button>

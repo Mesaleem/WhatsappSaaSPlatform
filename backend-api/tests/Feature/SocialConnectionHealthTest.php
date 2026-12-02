@@ -437,7 +437,7 @@ class SocialConnectionHealthTest extends TestCase
         return [
             'campaign_name' => 'Spring', 'objective' => 'TRAFFIC', 'daily_budget' => 10,
             'targeting_specs' => ['countries' => ['IN'], 'age_min' => 18, 'age_max' => 40],
-            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy'],
+            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy', 'link_url' => 'https://shop.example.test/spring'],
         ];
     }
 

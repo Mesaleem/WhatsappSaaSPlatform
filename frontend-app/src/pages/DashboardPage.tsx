@@ -770,7 +770,6 @@ function TenantDashboard({ impersonatedAccountName }: { impersonatedAccountName?
   // column existed (zero-regression — 'both' shows everything this page
   // already showed).
   const moduleAssignment: ModuleAssignment = user?.account?.module_assignment ?? 'both';
-  const showWhatsApp = moduleAssignment !== 'social_media';
   // [Bugfix, disclosed]: module_assignment/canViewSocialAnalytics alone
   // do not reflect the tenant's actual per-module toggle — an admin can
   // disable `allowed_modules.reports` (the same slug the sidebar's
@@ -784,15 +783,23 @@ function TenantDashboard({ impersonatedAccountName }: { impersonatedAccountName?
   // own data and its own module gate exactly, the same "nav item's
   // requiresModule matches its destination route's module" convention
   // this codebase already uses everywhere else.
-  const showSocial = moduleAssignment !== 'whatsapp_messaging' && canViewSocialAnalytics && hasModule('reports');
+  const showSocialByRole = moduleAssignment !== 'whatsapp_messaging' && canViewSocialAnalytics && hasModule('reports');
   // Plan-aware (2026-10-12): Ad spend/CPL cards only when the plan includes Ads;
   // CRM/Journey shortcuts only when the plan includes them. Until the overview
   // arrives, fall back to the signed-in user's own capability map.
   const overview = useDashboardOverview();
   const tenantOverview = overview.data?.tenant;
-  const caps = tenantOverview?.capabilities ?? user?.capabilities ?? {};
+  const caps: Record<string, boolean> = tenantOverview?.capabilities ?? user?.capabilities ?? {};
   const planHas = (slug: string) => Boolean(caps[slug]);
+  // 2026-12-02 - and only when the plan has social or ads (Super Admin's hasModule() is always true, so a
+  // school viewed by the Super Admin showed "View Social Reports").
+  const showSocial = showSocialByRole && (!('social' in caps) || planHas('social') || planHas('ads'));
   const showAds = showSocial && planHas('ads');
+  // 2026-12-02 - the WhatsApp messaging cards (sent / failed / quota / recent messages) only when the plan
+  // sends WhatsApp messages. Ads + CRM and Education do not, so those cards were permanent zeros there.
+  // An unknown map (no overview yet, no capabilities on the user) keeps the old behaviour.
+  const sendsMessages = !('whatsapp_send' in caps) || planHas('whatsapp_send');
+  const showWhatsApp = moduleAssignment !== 'social_media' && sendsMessages;
 
   const subscription = user?.account?.current_subscription ?? null;
 
@@ -894,7 +901,7 @@ function TenantDashboard({ impersonatedAccountName }: { impersonatedAccountName?
         {overview.data?.agent && <AgentBusinessOverview agent={overview.data.agent} />}
         {user?.account?.account_type === 'agent' && <AgentSubClientsOverview />}
 
-        {tenantOverview && <PlanFeatureWidgets tenant={tenantOverview} />}
+        {tenantOverview && <PlanFeatureWidgets tenant={tenantOverview} hideAds={showAds} />}
         {tenantOverview && canManageBilling && !impersonatedAccountName && <UpgradeHint tenant={tenantOverview} />}
 
         {summaryError && (
@@ -1030,6 +1037,14 @@ function TenantDashboard({ impersonatedAccountName }: { impersonatedAccountName?
             {showSocial && <QuickAction to="/social/reports" label="View Social Reports" icon={Megaphone} tint={NAV_TINTS.chatbot} />}
             {planHas('crm') && hasPermission('manage-crm') && <QuickAction to="/crm/leads" label="Open CRM Leads" icon={UserSearch} tint={NAV_TINTS.social} />}
             {planHas('journey_automation') && canManageChatbot && <QuickAction to="/chatbot/journeys" label="Build a Journey" icon={Workflow} tint={NAV_TINTS.chatbot} />}
+            {planHas('ads') && hasModule('meta_ads') && <QuickAction to="/social/ads/dashboard" label="Meta Ads Leads" icon={Megaphone} tint={NAV_TINTS.send} />}
+            {planHas('industry_education') && hasModule('industry_modules') && (
+              <>
+                <QuickAction to="/education?tab=attendance" label="Mark Attendance" icon={Users} tint={NAV_TINTS.analytics} />
+                {planHas('billing_collections') && <QuickAction to="/education?tab=fees" label="Collect Fees" icon={CreditCard} tint={NAV_TINTS.billing} />}
+                <QuickAction to="/education?tab=enquiries" label="Admission Enquiries" icon={UserSearch} tint={NAV_TINTS.social} />
+              </>
+            )}
           </div>
         </div>
 

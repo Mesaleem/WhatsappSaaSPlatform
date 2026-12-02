@@ -58,12 +58,18 @@ export default function CrmDocumentEditorPage() {
   const usesItems = type !== 'proposal' || items.some((i) => i.description.trim() !== '');
 
   const save = () => {
+    const kept = items.filter((i) => i.description.trim() !== '' || i.crm_product_id !== null);
+    // The server requires a quantity on every line it receives.
+    const noQty = kept.findIndex((i) => i.quantity.trim() === '');
+    if (noQty !== -1) {
+      setError(`Enter the quantity on line ${items.indexOf(kept[noQty]) + 1}.`);
+      return;
+    }
     setSaving(true);
     setError(null);
     const payload: DocumentPayload = {
       ...form,
-      items: items
-        .filter((i) => i.description.trim() !== '' || i.crm_product_id !== null)
+      items: kept
         .map(({ crm_product_id, description, hsn_sac, quantity, unit, unit_price, discount_amount, tax_rate }) => ({ crm_product_id, description, hsn_sac, quantity, unit, unit_price, discount_amount, tax_rate })),
     };
     (editingId ? crmDocumentsService.updateDocument(editingId, payload) : crmDocumentsService.createDocument({ ...payload, type }))
@@ -94,7 +100,7 @@ export default function CrmDocumentEditorPage() {
             {error && <ErrorBanner message={error} />}
             {!editingId && (
               <label className="block max-w-xs text-sm font-medium text-slate-700">
-                Document type
+                Document type <span className="text-red-500">*</span>
                 <select value={type} onChange={(e) => setType(e.target.value as CrmDocType)} className={fieldClass}>
                   {CRM_DOC_TYPES.filter((t) => t !== 'credit_note').map((t) => (
                     <option key={t} value={t}>

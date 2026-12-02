@@ -27,7 +27,8 @@ class AdCampaign extends Model
      * Meta-side mapping, and that class's docblock for the disclosed
      * [Hypothesis] status of the exact promoted_object shape.
      */
-    public const OBJECTIVES = ['LEAD_GENERATION', 'MESSAGES', 'TRAFFIC', 'CLICK_TO_WHATSAPP'];
+    // 2026-12-02 (owner: "lead, visit, sell" like Facebook): SALES (website purchases etc. with a pixel) and AWARENESS added.
+    public const OBJECTIVES = ['LEAD_GENERATION', 'MESSAGES', 'TRAFFIC', 'CLICK_TO_WHATSAPP', 'SALES', 'AWARENESS'];
 
     public const STATUS_ACTIVE = 'ACTIVE';
     public const STATUS_PAUSED = 'PAUSED';

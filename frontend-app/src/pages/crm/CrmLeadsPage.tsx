@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FileUp, Loader2, Plus } from 'lucide-react';
-import axiosInstance from '../../core/api/axiosInstance';
-import { extractErrorMessage } from '../../utils/apiError';
+import { Plus } from 'lucide-react';
 import crmService from '../../services/crmService';
 import { TableCard } from '../../components/common/Card';
 import { ClientPickerModal, GateNoticeModal } from '../../components/common/ActionGate';
@@ -22,7 +20,8 @@ import {
   StatusControl,
   Toast,
 } from '../../components/crm/CrmUi';
-import { CRM_PER_PAGE_OPTIONS, formatDate, hasActiveFilters } from '../../components/crm/crmFilters';
+import { CRM_PER_PAGE_OPTIONS, crmLeadQueryParams, formatDate, hasActiveFilters } from '../../components/crm/crmFilters';
+import { ExportMenu, ImportButton, ImportModal } from '../../components/common/ImportExport';
 import { useCrmAssignees, useCrmContext, useCrmQuery, useCrmTagIndex, useCrmToast, useCrmUrlState } from '../../components/crm/crmHooks';
 import { CRM_BULK_MAX, crmSourceLabel, type CrmLead } from '../../types/crm';
 
@@ -49,25 +48,9 @@ export default function CrmLeadsPage() {
   const { toast, show } = useCrmToast();
 
   const [creating, setCreating] = useState(false);
-  // QA fixes (2026-10-14): leads from a CSV / Excel file (POST /crm/leads/import).
-  const fileInput = useRef<HTMLInputElement>(null);
+  // QA fixes (2026-10-14) / 2026-12-02 (owner request): leads from a CSV / Excel file, through the
+  // shared ImportModal (columns, sample file, per-row results). POST /crm/leads/import.
   const [importing, setImporting] = useState(false);
-  const importFile = (file: File) => {
-    const body = new FormData();
-    body.append('file', file);
-    setImporting(true);
-    axiosInstance
-      .post<{ message: string }>('/crm/leads/import', body, { headers: { 'Content-Type': 'multipart/form-data' } })
-      .then((res) => {
-        show(res.data.message);
-        query.reload();
-      })
-      .catch((err: unknown) => show(extractErrorMessage(err, 'The file could not be imported.')))
-      .finally(() => {
-        setImporting(false);
-        if (fileInput.current) fileInput.current.value = '';
-      });
-  };
   // Final hardening §23 — "Add lead" is clickable whenever the reason is
   // something the user can act on: no client selected (pick one, then the
   // form opens) or a target without CRM (explained, with the upgrade path).
@@ -158,6 +141,28 @@ export default function CrmLeadsPage() {
 
   return (
     <div className="p-6">
+      {importing && (
+        <ImportModal
+          title="Import leads"
+          intro="Download the sample, fill one lead per row and upload it. A number that already has a CRM lead is skipped, never duplicated."
+          columns={[
+            ['phone', 'Mobile number with the country code, e.g. 919876543210.', true],
+            ['name', 'The person’s name.'],
+            ['email', 'Email address.'],
+            ['company', 'Company or business name.'],
+            ['requirement', 'What they are looking for (up to 2,000 characters).'],
+          ]}
+          templatePath="/crm/leads/import-template"
+          templateName="crm-leads-import-sample"
+          importPath="/crm/leads/import"
+          onDone={(message) => {
+            setImporting(false);
+            show(message);
+            query.reload();
+          }}
+          onCancel={() => setImporting(false)}
+        />
+      )}
       <div className="w-full space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -176,28 +181,9 @@ export default function CrmLeadsPage() {
             Needs no Meta / social / WhatsApp connection.
           */}
           <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".csv,.xlsx"
-            className="hidden"
-            aria-label="Import leads file"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) importFile(file);
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => fileInput.current?.click()}
-            disabled={readOnly || needsClient || targetDenied || importing}
-            title="Import leads from a CSV or Excel file. The first row names the columns: name, phone, email, company, requirement."
-            data-testid="crm-import-leads"
-            className="flex items-center gap-2 rounded-lg border border-emerald-600 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
-            Import
-          </button>
+          {/* 2026-12-02 — the file matches the screen: the list's current filters go with it. */}
+          <ExportMenu path="/crm/leads/export" params={crmLeadQueryParams(filters)} disabled={needsClient || targetDenied} />
+          <ImportButton onClick={() => setImporting(true)} disabled={readOnly || needsClient || targetDenied} />
           <button
             type="button"
             onClick={() => {

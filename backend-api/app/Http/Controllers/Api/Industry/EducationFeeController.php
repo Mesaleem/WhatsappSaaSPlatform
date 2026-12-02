@@ -8,9 +8,11 @@ use App\Models\Collections\CollectionChargeItem;
 use App\Models\Collections\CollectionPayment;
 use App\Models\Education\EducationStudent;
 use App\Services\Education\EducationFeeService;
+use App\Support\TabularExport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Phase 11 Task 4 — Education fees under /api/industry/education: the Education ADAPTER's HTTP surface over
@@ -193,6 +195,109 @@ class EducationFeeController extends Controller
         unset($filters['student_id']);
 
         return $this->paymentPage($request, $this->fees->payments($account, $filters, $this->perPage($request)));
+    }
+
+    // ------------------------------------------------------------ exports (2026-12-02)
+
+    /** How the export names the core's statuses: an unpaid charge not yet due is "pending". */
+    private const DUE_STATUS = ['open' => 'pending', 'partially_paid' => 'partially_paid', 'paid' => 'paid', 'overdue' => 'overdue'];
+
+    /**
+     * GET /fee-dues/export (?status=paid|partially_paid|overdue|pending, ?group_id=, ?format=xlsx): one row per
+     * active (not cancelled) fee assignment. Paid / outstanding / status come from the collections core
+     * (presentBatch — the same derivation as the student's fee ledger), one payments query per 500 rows.
+     */
+    public function exportDues(Request $request): Response
+    {
+        $account = $this->requireTargetAccount($request);
+        $filters = $request->validate([
+            'status' => ['nullable', Rule::in(array_values(self::DUE_STATUS))],
+            'group_id' => ['nullable', 'integer'],
+            'format' => ['nullable', Rule::in(['csv', 'xlsx'])],
+        ]);
+        $query = $this->fees->activeAssignmentsQuery($account);
+        if (! empty($filters['group_id'])) {
+            $groupId = (int) $filters['group_id'];
+            abort_if(! \App\Models\Education\EducationGroup::query()->forAccount($account->id)->whereKey($groupId)->exists(), 404, 'Class/batch not found.');
+            $query->whereIn('contact_id', EducationStudent::query()->forAccount($account->id)
+                ->whereHas('groups', fn ($g) => $g->where('education_groups.id', $groupId))->select('contact_id'));
+        }
+
+        $rows = (function () use ($account, $query, $filters) {
+            foreach ($query->lazyInOrder(500)->chunk(500) as $chunk) {
+                $students = $this->studentsByContact($account->id, $chunk->pluck('contact_id')->unique()->all());
+                foreach ($this->fees->core()->presentBatch($account, $chunk->values()) as $fee) {
+                    $status = self::DUE_STATUS[$fee['status']] ?? $fee['status'];
+                    if (! empty($filters['status']) && $status !== $filters['status']) {
+                        continue;
+                    }
+                    $student = $students[$fee['contact_id']] ?? null;
+                    yield [
+                        $student?->contact?->name, $student?->admission_number, $student?->contact?->phone_number,
+                        $student?->groups->pluck('name')->implode(', '),
+                        $fee['charge_name'], $fee['due_date'], $fee['amount_due'], $fee['amount_paid'], $fee['outstanding'], $status,
+                    ];
+                }
+            }
+        })();
+
+        return TabularExport::download($request, 'fees-due', [
+            'Student', 'Admission no.', 'Phone', 'Classes / batches', 'Fee', 'Due date', 'Amount', 'Paid', 'Outstanding', 'Status',
+        ], $rows, 'Fees due');
+    }
+
+    /** GET /fee-payments/export — the /fee-payments list (same filters: student_id, method, from, to), every page. */
+    public function exportPayments(Request $request): Response
+    {
+        $account = $this->requireTargetAccount($request);
+        $filters = $request->validate([
+            'student_id' => ['nullable', 'integer'],
+            'charge_assignment_id' => ['nullable', 'integer'],
+            'payment_method' => ['nullable', Rule::in(CollectionPayment::METHODS)],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+            'format' => ['nullable', Rule::in(['csv', 'xlsx'])],
+        ]);
+        if (! empty($filters['student_id'])) {
+            $filters['contact_id'] = (int) $this->student($account->id, (int) $filters['student_id'])->contact_id;
+        }
+        unset($filters['student_id'], $filters['format']);
+        $query = $this->fees->paymentsQuery($account, $filters);
+
+        $rows = (function () use ($account, $query) {
+            foreach ($query->lazyInOrder(500)->chunk(500) as $chunk) {
+                $students = $this->studentsByContact($account->id, $chunk->map(fn (CollectionPayment $p) => $p->assignment?->contact_id)->filter()->unique()->all());
+                foreach ($chunk as $payment) {
+                    $p = $this->fees->core()->presentPayment($payment);
+                    $student = $students[$p['contact_id']] ?? null;
+                    yield [
+                        $p['payment_date'], $p['contact_name'], $student?->admission_number, $payment->assignment?->contact?->phone_number,
+                        $p['charge_name'], $p['amount'], $p['payment_method'], $p['reference'], $p['id'],
+                    ];
+                }
+            }
+        })();
+
+        return TabularExport::download($request, 'fee-payments', [
+            'Payment date', 'Student', 'Admission no.', 'Phone', 'Fee', 'Amount', 'Method', 'Reference', 'Payment no.',
+        ], $rows, 'Payments');
+    }
+
+    /**
+     * The account's students for these CRM contacts (one query per export chunk), keyed by contact id.
+     *
+     * @param list<int> $contactIds
+     *
+     * @return array<int, EducationStudent>
+     */
+    private function studentsByContact(int $accountId, array $contactIds): array
+    {
+        if ($contactIds === []) {
+            return [];
+        }
+
+        return EducationStudent::query()->forAccount($accountId)->whereIn('contact_id', $contactIds)
+            ->with(['contact:id,name,phone_number', 'groups:id,name'])->get()->keyBy('contact_id')->all();
     }
 
     // ------------------------------------------------------------ helpers

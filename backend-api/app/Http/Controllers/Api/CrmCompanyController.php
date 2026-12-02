@@ -36,20 +36,50 @@ class CrmCompanyController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $companies = CrmCompany::query()
-            ->forAccount($account->id)
+        $companies = $this->filtered($account->id, $filters)
+            ->paginate(min((int) ($filters['per_page'] ?? 20), 100));
+
+        $companies->getCollection()->transform(fn (CrmCompany $c) => $this->presentCompany($c));
+
+        return response()->json($companies);
+    }
+
+    /** GET /api/crm/companies/export?search=&type=&status=&format=csv|xlsx — 2026-12-02 (owner request). */
+    public function export(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $account = $this->requireAccount($request);
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:191'],
+            'type' => ['nullable', Rule::in(CrmCompany::TYPES)],
+            'status' => ['nullable', Rule::in(CrmCompany::STATUSES)],
+            'format' => ['nullable', 'in:csv,xlsx'],
+        ]);
+
+        $rows = $this->filtered($account->id, $filters)->lazyInOrder(500)->map(fn (CrmCompany $c) => [
+            $c->id, $c->name, $c->type, $c->status, $c->industry, $c->phone, $c->email, $c->website, $c->gstin,
+            $c->address_line1, $c->address_line2, $c->city, $c->state, $c->pincode, $c->country,
+            $c->owner?->name, $c->contacts_count, $c->deals_count, $c->created_at,
+        ]);
+
+        return \App\Support\TabularExport::download($request, 'crm-companies', [
+            'ID', 'Name', 'Type', 'Status', 'Industry', 'Phone', 'Email', 'Website', 'GSTIN',
+            'Address line 1', 'Address line 2', 'City', 'State', 'Pincode', 'Country',
+            'Owner', 'Contacts', 'Deals', 'Created at',
+        ], $rows, 'Companies');
+    }
+
+    /** The list's query (account, filters, order) — shared by index and export. */
+    private function filtered(int $accountId, array $filters): \Illuminate\Database\Eloquent\Builder
+    {
+        return CrmCompany::query()
+            ->forAccount($accountId)
             ->with('owner')
             ->withCount(['contacts', 'deals'])
             ->when($filters['search'] ?? null, fn ($q, $s) => $q->where(fn ($w) => $w->where('name', 'like', "%{$s}%")->orWhere('gstin', 'like', "%{$s}%")))
             ->when($filters['type'] ?? null, fn ($q, $t) => $q->where('type', $t))
             ->when($filters['status'] ?? null, fn ($q, $st) => $q->where('status', $st))
             ->orderBy('name')
-            ->orderBy('id')
-            ->paginate(min((int) ($filters['per_page'] ?? 20), 100));
-
-        $companies->getCollection()->transform(fn (CrmCompany $c) => $this->presentCompany($c));
-
-        return response()->json($companies);
+            ->orderBy('id');
     }
 
     public function store(Request $request): JsonResponse

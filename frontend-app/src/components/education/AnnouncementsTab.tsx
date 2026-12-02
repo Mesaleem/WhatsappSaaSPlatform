@@ -19,9 +19,11 @@ export const KIND_LABELS: Record<AnnouncementKind, string> = {
   timing: 'Timing change',
   notes: 'Notes / study material',
   general: 'General notice',
+  homework: 'Homework',
+  timetable: 'Timetable',
 };
 
-const AUDIENCE_LABELS: Record<AnnouncementAudience, string> = {
+export const AUDIENCE_LABELS: Record<AnnouncementAudience, string> = {
   parents: 'Parents',
   students: 'Students',
   both: 'Parents and students',
@@ -33,6 +35,8 @@ const STARTERS: Record<AnnouncementKind, string> = {
   timing: 'Dear {name}, from <date> the class timing changes to <time>. — {institute}',
   notes: 'Dear {name}, today’s notes are attached. Please revise before the next class. — {institute}',
   general: 'Dear {name}, ',
+  homework: 'Dear {name}, ',
+  timetable: '',
 };
 
 const btn = 'flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60';
@@ -121,7 +125,7 @@ export default function AnnouncementsTab({
 
             <div className="grid gap-4 md:grid-cols-2">
               <label className="block text-xs font-medium text-slate-600">
-                Send to
+                Send to <span className="text-red-500">*</span>
                 <select className={inputClass} value={audience} onChange={(e) => setAudience(e.target.value as AnnouncementAudience)}>
                   {ANNOUNCEMENT_AUDIENCES.map((a) => (
                     <option key={a} value={a}>{AUDIENCE_LABELS[a]}</option>
@@ -158,7 +162,7 @@ export default function AnnouncementsTab({
             </fieldset>
 
             <label className="block text-xs font-medium text-slate-600">
-              Message<span className="text-red-500" aria-hidden="true"> *</span>
+              Message <span className="text-red-500">*</span>
               <textarea className={`${inputClass} min-h-[96px]`} value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} required aria-label="Announcement message" />
               <span className="mt-1 block font-normal text-slate-500">{'{name}'} becomes the parent’s / student’s name and {'{institute}'} your institute’s name. Replace the &lt;…&gt; parts.</span>
             </label>

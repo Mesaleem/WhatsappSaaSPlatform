@@ -1,3 +1,4 @@
+import axios from 'axios';
 import axiosInstance from '../core/api/axiosInstance';
 import type {
   AttendanceHistory,
@@ -23,12 +24,25 @@ import type {
   AlertSettings,
   AlertSettingsResponse,
   AnnouncementPayload,
+  AnnouncementAudience,
+  AnnouncementKind,
+  GroupStudentRow,
+  GroupTimetable,
+  PromotePayload,
+  TimetableSlot,
   EducationAlertRow,
   EducationAnnouncement,
   EducationExam,
   ExamPayload,
   ExamSheet,
   StudentImportResult,
+  EducationSettings,
+  PublicFee,
+  EducationEnquiry,
+  EnquiryPayload,
+  EnquiryStatus,
+  AdmitPayload,
+  PublicEnquiryForm,
 } from '../types/education';
 
 /**
@@ -39,6 +53,9 @@ import type {
  * axiosInstance's interceptor (TenantContext → setSelectedAccountId), like every other page.
  */
 const BASE = '/industry/education';
+
+// The parents' fee page has no login: a plain client without the app's auth / tenant interceptors.
+const publicApi = axios.create({ baseURL: axiosInstance.defaults.baseURL, headers: { Accept: 'application/json' } });
 
 const educationService = {
   listStudents(filters: StudentFilters, page = 1, perPage = 20) {
@@ -66,6 +83,23 @@ const educationService = {
   },
   updateGroup(id: number, payload: GroupPayload) {
     return axiosInstance.patch<EducationEnvelope<EducationGroup>>(`${BASE}/groups/${id}`, payload).then((res) => res.data);
+  },
+
+  /** The class's students (GET /groups/{id}), for choosing who is held back when promoting. */
+  groupStudents(id: number) {
+    return axiosInstance.get<{ data: { students: GroupStudentRow[] } }>(`${BASE}/groups/${id}`).then((res) => res.data.data.students);
+  },
+  promoteGroup(id: number, payload: PromotePayload) {
+    return axiosInstance.post<{ message: string; data: { moved: number; graduated: number; archived: boolean } }>(`${BASE}/groups/${id}/promote`, payload).then((res) => res.data);
+  },
+  timetable(groupId: number) {
+    return axiosInstance.get<{ data: GroupTimetable }>(`${BASE}/groups/${groupId}/timetable`).then((res) => res.data.data);
+  },
+  saveTimetable(groupId: number, slots: TimetableSlot[]) {
+    return axiosInstance.put<{ message: string; data: GroupTimetable }>(`${BASE}/groups/${groupId}/timetable`, { slots }).then((res) => res.data);
+  },
+  sendTimetable(groupId: number, audience: AnnouncementAudience) {
+    return axiosInstance.post<{ message: string }>(`${BASE}/groups/${groupId}/timetable/send`, { audience }).then((res) => res.data);
   },
 
   // ---------------------------------------------------------------- attendance (Phase 11 Task 3)
@@ -144,6 +178,37 @@ const educationService = {
   },
 
   // ---------------------------------------------------------------- parent alerts (2026-10-19)
+  // 2026-12-02 — institute type and UPI details.
+  settings() {
+    return axiosInstance.get<{ data: EducationSettings }>(`${BASE}/settings`).then((res) => res.data.data);
+  },
+  saveSettings(payload: EducationSettings) {
+    return axiosInstance.put<{ message: string; data: EducationSettings }>(`${BASE}/settings`, payload).then((res) => res.data);
+  },
+  // 2026-12-02 — admission enquiries.
+  listEnquiries(status: EnquiryStatus | '' = '', page = 1, perPage = 20) {
+    const params: Record<string, unknown> = { page, per_page: perPage };
+    if (status) params.status = status;
+    return axiosInstance.get<EducationPaginated<EducationEnquiry>>(`${BASE}/enquiries`, { params }).then((res) => res.data);
+  },
+  createEnquiry(payload: EnquiryPayload) {
+    return axiosInstance.post<{ message: string; data: EducationEnquiry }>(`${BASE}/enquiries`, payload).then((res) => res.data);
+  },
+  admitEnquiry(id: number, payload: AdmitPayload) {
+    return axiosInstance.post<{ message: string; data: { student_id: number; enquiry: EducationEnquiry } }>(`${BASE}/enquiries/${id}/admit`, payload).then((res) => res.data);
+  },
+  setEnquiryStatus(id: number, status: Exclude<EnquiryStatus, 'converted'>, reason?: string) {
+    return axiosInstance.post<{ message: string; data: EducationEnquiry }>(`${BASE}/enquiries/${id}/status`, { status, reason }).then((res) => res.data);
+  },
+  publicEnquiryForm(token: string) {
+    return publicApi.get<{ data: PublicEnquiryForm }>(`/public/enquiry/${encodeURIComponent(token)}`).then((res) => res.data.data);
+  },
+  submitPublicEnquiry(token: string, payload: EnquiryPayload & { website?: string }) {
+    return publicApi.post<{ message: string }>(`/public/enquiry/${encodeURIComponent(token)}`, payload).then((res) => res.data);
+  },
+  publicFee(token: string) {
+    return publicApi.get<{ data: PublicFee }>(`/public/fees/${encodeURIComponent(token)}`).then((res) => res.data.data);
+  },
   alertSettings() {
     return axiosInstance.get<AlertSettingsResponse>(`${BASE}/alerts/settings`).then((res) => res.data);
   },
@@ -161,8 +226,8 @@ const educationService = {
   },
 
   // ---------------------------------------------------------------- announcements (2026-10-19)
-  listAnnouncements() {
-    return axiosInstance.get<{ data: EducationAnnouncement[] }>(`${BASE}/announcements`).then((res) => res.data.data);
+  listAnnouncements(kind?: AnnouncementKind) {
+    return axiosInstance.get<{ data: EducationAnnouncement[] }>(`${BASE}/announcements`, { params: kind ? { kind } : {} }).then((res) => res.data.data);
   },
   announcementGroups() {
     return axiosInstance.get<{ data: Array<{ id: number; name: string; group_type: string | null }> }>(`${BASE}/announcements/groups`).then((res) => res.data.data);
@@ -175,6 +240,8 @@ const educationService = {
     payload.group_ids.forEach((id) => body.append('group_ids[]', String(id)));
     if (payload.file) body.append('file', payload.file);
     if (payload.contact_group_id) body.append('contact_group_id', String(payload.contact_group_id));
+    if (payload.subject) body.append('subject', payload.subject);
+    if (payload.due_date) body.append('due_date', payload.due_date);
     return axiosInstance.post<{ message: string; data: EducationAnnouncement }>(`${BASE}/announcements`, body).then((res) => res.data);
   },
 };

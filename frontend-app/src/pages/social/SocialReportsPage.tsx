@@ -144,7 +144,7 @@ export default function SocialReportsPage() {
           // saw only empty spend / CPL figures. Post performance lives in Social Analytics.
           <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600" data-testid="reports-no-ads">
             This monthly report covers Meta ad spend, leads and cost per lead, and your plan does not include Meta Ads.
-            See how your posts perform in Social Analytics, or upgrade to Meta Pro for ads.
+            See how your posts perform in Social Analytics, or contact us for Meta Ads.
           </div>
         ) : (
           <>

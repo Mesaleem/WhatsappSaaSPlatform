@@ -71,7 +71,7 @@ export default function PromptModal({
         {message && <p className="mt-3 text-sm text-slate-600">{message}</p>}
 
         <form onSubmit={handleSubmit}>
-          {label && <label className="mt-4 block text-xs font-medium text-slate-500">{label}</label>}
+          {label && <label className="mt-4 block text-xs font-medium text-slate-500">{label}{required && <> <span className="text-red-500">*</span></>}</label>}
           <input
             type="text"
             autoFocus

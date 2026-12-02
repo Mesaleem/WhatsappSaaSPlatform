@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -97,6 +97,9 @@ beforeEach(() => {
 async function open() {
   render(<MemoryRouter><PlanManagementPage /></MemoryRouter>);
   await screen.findByTestId('plan-row-starter');
+  // 2026-12-02: retired (switched-off built-in) plans are hidden until asked for; these tests manage them too.
+  const toggle = screen.queryByTestId('toggle-retired-plans');
+  if (toggle) fireEvent.click(toggle);
 }
 
 /** Opens the edit modal for a plan. */
@@ -110,6 +113,14 @@ async function openEdit(user: ReturnType<typeof userEvent.setup>, slug: string) 
 // 1. Listing
 // ====================================================================
 describe('listing', () => {
+  it('hides retired plans until "Show retired plans" is clicked (2026-12-02)', async () => {
+    render(<MemoryRouter><PlanManagementPage /></MemoryRouter>);
+    await screen.findByTestId('plan-row-starter');
+    expect(screen.queryByTestId('plan-row-business')).toBeNull();
+    fireEvent.click(screen.getByTestId('toggle-retired-plans'));
+    expect(screen.getByTestId('plan-row-business')).toBeTruthy();
+  });
+
   it('renders every plan from the API response', async () => {
     await open();
 

@@ -56,7 +56,7 @@ export default function ForgotPasswordPage() {
 
             <form onSubmit={submit} noValidate className="mt-8 space-y-5">
               <div>
-                <label htmlFor="email" className="block text-sm font-medium text-slate-700">Email address</label>
+                <label htmlFor="email" className="block text-sm font-medium text-slate-700">Email address <span className="text-red-500">*</span></label>
                 <div className="relative mt-1.5">
                   <Mail className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input

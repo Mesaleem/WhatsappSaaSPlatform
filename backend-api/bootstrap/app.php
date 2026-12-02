@@ -120,6 +120,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // Global (outermost) so a 401/403/404/429 raised before the route's own middleware still carries them; the
         // middleware itself only acts on /api/* requests.
         $middleware->append(\App\Http\Middleware\ApiSecurityHeaders::class);
+        // 2026-12-02 - a client role's View / Create / Edit / Delete ticks (see the class).
+        // 2026-12-02 red-team: ?search[]=x and friends get a 422, not a 500.
+        $middleware->appendToGroup('api', \App\Http\Middleware\RejectArrayQueryScalars::class);
+        $middleware->appendToGroup('api', \App\Http\Middleware\EnforceRoleActions::class);
 
         // Phase 12 Task 3 — correlation id for every /api/* request (see its docblock). Prepended so it is the
         // outermost middleware: every log line written during the request, and every response, carries the id.

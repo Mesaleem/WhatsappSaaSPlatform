@@ -75,6 +75,11 @@ class CriticalRouteAuthorizationSweepTest extends TestCase
         // QA fixes (2026-10-14): the customer accepts a sent quotation from its link.
         'POST api/public/crm-documents/{token}/accept' => 'throttle 10/min + unguessable link token; sent quotations / proposals only',
         'POST api/webhooks/crm-payments/{webhookToken}' => 'throttle 120/min + per-tenant webhook token + gateway signature',
+        // Education (2026-12-02): the parents' fee page + receipt PDF, and the admission enquiry form.
+        'GET api/public/fees/{token}' => 'throttle 60/min + 40-char random link token; education fees only; suspended account 404',
+        'GET api/public/fees/{token}/receipts/{paymentId}' => 'throttle 60/min + link token; the payment must belong to that fee',
+        'GET api/public/enquiry/{token}' => 'throttle 60/min + 40-char random form token; active account only',
+        'POST api/public/enquiry/{token}' => 'throttle 5 per 10 min + form token + honeypot; active account only',
     ];
 
     protected function setUp(): void
@@ -99,7 +104,12 @@ class CriticalRouteAuthorizationSweepTest extends TestCase
             $out[] = [
                 'route' => $r,
                 'method' => strtolower(array_values(array_diff($r->methods(), ['HEAD']))[0]),
-                'uri' => '/'.preg_replace('/\{[^}]+\}/', '1', $r->uri()),
+                // A parameter constrained to letters (->where('name', '[a-z_]+')) gets 'a', so the route still matches.
+                'uri' => '/'.preg_replace_callback('/\{([^}?]+)\??\}/', function ($m) use ($r) {
+                    $pattern = $r->wheres[$m[1]] ?? null;
+
+                    return $pattern !== null && ! preg_match('/^(?:'.$pattern.')$/', '1') ? 'a' : '1';
+                }, $r->uri()),
                 'names' => array_map(fn ($m) => is_string($m) ? $m : 'closure', $r->gatherMiddleware()),
             ];
         }

@@ -459,6 +459,8 @@ class MetaConfigController extends Controller
             'config_id' => ['nullable', 'string', 'max:40', 'regex:/^[0-9]*$/'],
             'mode' => ['sometimes', 'in:login,embedded'],
         ], ['config_id.regex' => 'The configuration ID is a number from Meta (WhatsApp > Embedded Signup > Configurations).']);
+        // Embedded mode may be chosen before the configuration ID is saved: the answer says ready = false, and
+        // platformApp() stays null (clients are not offered the Meta signup) until the ID is there.
         if ($request->has('config_id')) {
             \App\Models\PlatformSetting::put(self::PLATFORM_CONFIG_KEY, (string) ($data['config_id'] ?? ''));
         }

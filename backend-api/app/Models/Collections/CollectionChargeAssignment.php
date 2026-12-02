@@ -26,6 +26,9 @@ class CollectionChargeAssignment extends Model
 
     protected $fillable = ['account_id', 'contact_id', 'charge_item_id', 'amount_due', 'due_date', 'assigned_by_user_id', 'cancelled_at', 'cancelled_by_user_id', 'cancellation_reason'];
 
+    /** The parents' fee-page link token (2026-12-02); never sent to the app's own API responses. */
+    protected $hidden = ['public_token'];
+
     protected function casts(): array
     {
         return ['account_id' => 'integer', 'contact_id' => 'integer', 'charge_item_id' => 'integer', 'due_date' => 'date:Y-m-d', 'cancelled_at' => 'datetime'];

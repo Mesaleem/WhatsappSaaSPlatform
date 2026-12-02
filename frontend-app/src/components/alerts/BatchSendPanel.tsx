@@ -362,7 +362,7 @@ export default function BatchSendPanel({ senders, disabled = false }: BatchSendP
 
         {noTemplate && (
           <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
-            Your message
+            <span>Your message{!mediaUrl.trim() && <> <span className="text-red-600">*</span></>}</span>
             <textarea
               rows={4}
               maxLength={4096}

@@ -142,7 +142,7 @@ export function LineItemsEditor({ items, onChange, disabled }: { items: CrmDocIt
           <thead>
             <tr className="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
               <th className="py-2 pr-2">Product / description</th>
-              <th className="w-20 py-2 pr-2">Qty</th>
+              <th className="w-20 py-2 pr-2">Qty <span className="text-red-500">*</span></th>
               <th className="w-28 py-2 pr-2">Rate (₹)</th>
               <th className="w-24 py-2 pr-2">Discount (₹)</th>
               <th className="w-20 py-2 pr-2">GST %</th>

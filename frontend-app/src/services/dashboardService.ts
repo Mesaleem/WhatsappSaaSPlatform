@@ -32,6 +32,16 @@ export interface TenantOverview {
   journeys?: { active: number; total: number; running: number; completed_30d: number };
   ai?: { available: number; balance: number };
   ads?: { spend_30d: number; leads_30d: number; cpl_30d: number | null };
+  /** 2026-12-02 - Education plan only. `fees` only when the plan includes fee collection. */
+  education?: {
+    students_active: number;
+    students_total: number;
+    batches: number;
+    attendance_today: { marked: number; present: number; absent: number; rate: number | null };
+    enquiries_new: number;
+    enquiries_30d: number;
+    fees?: { outstanding: number; overdue: number; overdue_count: number; collected_month: number };
+  };
 }
 
 export interface DashboardOverview {

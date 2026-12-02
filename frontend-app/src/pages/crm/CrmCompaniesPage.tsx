@@ -9,6 +9,7 @@ import CompanyFormModal from '../../components/crm/CompanyFormModal';
 import { EmptyState, ErrorBanner, NoClientSelected, READ_ONLY_TITLE, Toast } from '../../components/crm/CrmUi';
 import { CRM_DEFAULT_PER_PAGE, CRM_PER_PAGE_OPTIONS } from '../../components/crm/crmFilters';
 import { useCrmContext, useCrmQuery, useCrmToast } from '../../components/crm/crmHooks';
+import { ExportMenu } from '../../components/common/ImportExport';
 import { crmLabel, type CrmCompany } from '../../types/crm';
 
 /**
@@ -52,16 +53,20 @@ export default function CrmCompaniesPage() {
             <p className="mt-1 text-sm text-slate-500">The businesses you sell to, with their people and deals.</p>
           </div>
           {!needsClient && (
-            <button
-              type="button"
-              onClick={() => setCreating(true)}
-              disabled={readOnly}
-              title={readOnly ? READ_ONLY_TITLE : undefined}
-              className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <Plus className="h-4 w-4" />
-              New company
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* 2026-12-02 — export what the list shows (its search). */}
+              <ExportMenu path="/crm/companies/export" params={{ search: search.trim() }} />
+              <button
+                type="button"
+                onClick={() => setCreating(true)}
+                disabled={readOnly}
+                title={readOnly ? READ_ONLY_TITLE : undefined}
+                className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" />
+                New company
+              </button>
+            </div>
           )}
         </div>
 

@@ -28,7 +28,8 @@ return [
          * `Spatie\Permission\Contracts\Role` contract.
          */
 
-        'role' => Role::class,
+        // 2026-12-02 - client roles (roles.account_id / label); a subclass of Spatie's Role.
+        'role' => App\Models\Role::class,
 
     ],
 

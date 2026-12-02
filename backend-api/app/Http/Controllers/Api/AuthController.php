@@ -90,7 +90,7 @@ class AuthController extends Controller
             // alone — independent of subscription state — so a deactivated
             // client's users are blocked with the correct message
             // regardless of what their subscription looks like.
-            if (! $account->isAdministrativelyActive()) {
+            if (! $account->isAdministrativelyActive() || $account->isSuspendedThroughAgent()) {
                 $this->logAttempt($request, $user, 'failed');
 
                 return response()->json([
@@ -524,7 +524,7 @@ class AuthController extends Controller
 
         return response()->json([
             'user' => $this->formatUser($user),
-            'permissions' => $user->getAllPermissions()->pluck('name'),
+            'permissions' => \App\Support\RoleOverrides::permissionNames($user),
             'subscription_status' => $user->isSuperAdmin()
                 ? null
                 : $user->account?->currentSubscription?->status,
@@ -635,6 +635,10 @@ class AuthController extends Controller
         if ($user->account !== null) {
             $user->account->setAttribute('api_access', app(\App\Services\Access\AccessControlService::class)->hasApiKeyAccess($user->account));
             $user->account->setAttribute('subscription_active', $user->account->hasActiveSubscription());
+            // 2026-12-02 (owner): on the 14-day Free Trial the app shows the other features locked and sends a
+            // click on one to Billing to upgrade. The trial = the latest paid invoice is the trial plan's.
+            $user->account->setAttribute('on_trial', \App\Models\Invoice::query()->where('account_id', $user->account->id)
+                ->where('status', 'paid')->whereNotNull('plan_key')->orderByDesc('id')->value('plan_key') === \App\Models\Plan::TRIAL_SLUG);
             // Account override, else the plan's team-user limit (null = unlimited).
             $user->account->setAttribute('user_limit', $user->account->userLimit());
             // The plan's WhatsApp engine (qr / meta / none): Meta-only areas such as WhatsApp Flows (2026-10-18).
@@ -661,8 +665,8 @@ class AuthController extends Controller
             'platform_crm_account' => $user->isSuperAdmin()
                 ? app(\App\Services\Crm\PlatformCrmAccount::class)->find()?->only(['id', 'company_name'])
                 : null,
-            'roles' => $user->roles,
-            'permissions' => $user->getAllPermissions()->pluck('name'),
+            'roles' => $user->roles->whereNull('base_role')->values(),
+            'permissions' => \App\Support\RoleOverrides::permissionNames($user),
             // Phase 1 Foundation, Task 9 — { capability_slug => bool },
             // driven by AccessControlService::capabilityMap() (Super
             // Admin bypass + AccountEntitlement, single query), additive

@@ -66,12 +66,12 @@ export default function FeeItemFormModal({
         </div>
         <div className="mt-4 space-y-3">
           <label className="block text-xs font-medium text-slate-600">
-            Name *
-            <span className="text-red-500" aria-hidden="true"> *</span><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} />
+            Name <span className="text-red-500">*</span>
+            <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} />
             {field('name')}
           </label>
           <label className="block text-xs font-medium text-slate-600">
-            Amount *
+            Amount <span className="text-red-500">*</span>
             <input className={inputClass} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" />
             {field('amount')}
           </label>
@@ -82,7 +82,11 @@ export default function FeeItemFormModal({
                 <option key={f} value={f}>{FREQUENCY_LABELS[f]}</option>
               ))}
             </select>
-            <span className="mt-1 block text-[11px] font-normal text-slate-400">A label only — nothing is billed automatically.</span>
+            <span className="mt-1 block text-[11px] font-normal text-slate-400">
+              {frequency === 'one_time'
+                ? 'Charged once, when you assign it.'
+                : 'Repeats: assign the first one to a student; the next one is created automatically a week before it is due. Cancel a student’s latest one to stop it.'}
+            </span>
           </label>
           <label className="block text-xs font-medium text-slate-600">
             Description

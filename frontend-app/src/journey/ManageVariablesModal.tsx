@@ -244,7 +244,7 @@ export default function ManageVariablesModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label className="block text-xs font-medium text-slate-700">
-              Variable Name
+              Variable Name <span className="text-red-500">*</span>
               <input
                 type="text"
                 className={`${inputClass} !mt-1`}

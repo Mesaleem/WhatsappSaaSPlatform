@@ -207,19 +207,19 @@ export default function SignupPage() {
 
         {step === 'details' ? (
         <form onSubmit={submit} noValidate className="mt-6 grid gap-4 sm:grid-cols-2">
-          <Field label="Business name" error={errors.company_name} icon={<Building2 />} wide>
+          <Field label="Business name" required error={errors.company_name} icon={<Building2 />} wide>
             <input className={`${inputClass} ${border('company_name')}`} value={form.company_name} onChange={set('company_name')} autoComplete="organization" disabled={submitting} aria-label="Business name" placeholder="Acme Traders" />
           </Field>
-          <Field label="Your name" error={errors.name} icon={<User />}>
+          <Field label="Your name" required error={errors.name} icon={<User />}>
             <input className={`${inputClass} ${border('name')}`} value={form.name} onChange={set('name')} autoComplete="name" disabled={submitting} aria-label="Your name" placeholder="Full name" />
           </Field>
           <Field label="Phone (optional)" error={errors.phone} icon={<Phone />}>
             <input className={`${inputClass} ${border('phone')}`} type="tel" value={form.phone} onChange={set('phone')} autoComplete="tel" disabled={submitting} aria-label="Phone" placeholder="+91 98xxx xxxxx" />
           </Field>
-          <Field label="Work email" error={errors.email} icon={<Mail />} wide>
+          <Field label="Work email" required error={errors.email} icon={<Mail />} wide>
             <input className={`${inputClass} ${border('email')}`} type="email" value={form.email} onChange={set('email')} autoComplete="email" disabled={submitting} aria-label="Work email" placeholder="you@company.com" />
           </Field>
-          <Field label="Password" error={errors.password} icon={<Lock />}>
+          <Field label="Password" required error={errors.password} icon={<Lock />}>
             <input
               className={`${inputClass} !pr-10 ${border('password')}`}
               type={showPassword ? 'text' : 'password'}
@@ -240,7 +240,7 @@ export default function SignupPage() {
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </Field>
-          <Field label="Confirm password" error={errors.password_confirmation} icon={<Lock />}>
+          <Field label="Confirm password" required error={errors.password_confirmation} icon={<Lock />}>
             <input
               className={`${inputClass} ${border('password_confirmation')}`}
               type={showPassword ? 'text' : 'password'}
@@ -279,7 +279,7 @@ export default function SignupPage() {
               <span>
                 I agree to the{' '}
                 <Link to="/terms" target="_blank" className="font-semibold text-emerald-700 hover:underline">Terms of Service</Link> and{' '}
-                <Link to="/privacy" target="_blank" className="font-semibold text-emerald-700 hover:underline">Privacy Policy</Link>.
+                <Link to="/privacy" target="_blank" className="font-semibold text-emerald-700 hover:underline">Privacy Policy</Link>. <span className="text-red-500">*</span>
               </span>
             </label>
             {errors.accept_terms && <p className="mt-1 text-xs text-red-600">{errors.accept_terms}</p>}
@@ -316,9 +316,10 @@ export default function SignupPage() {
               </div>
             </div>
 
-            <label htmlFor="email-code" className="mt-6 block text-sm font-medium text-slate-700">Verification code</label>
+            <label htmlFor="email-code" className="mt-6 block text-sm font-medium text-slate-700">Verification code <span className="text-red-500">*</span></label>
             <input
               id="email-code"
+              aria-label="Verification code"
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
@@ -362,10 +363,11 @@ export default function SignupPage() {
   );
 }
 
-function Field({ label, error, wide, icon, children }: { label: string; error?: string; wide?: boolean; icon: ReactNode; children: ReactNode }) {
+function Field({ label, error, wide, required, icon, children }: { label: string; error?: string; wide?: boolean; required?: boolean; icon: ReactNode; children: ReactNode }) {
   return (
     <label className={`block text-sm font-medium text-slate-700 ${wide ? 'sm:col-span-2' : ''}`}>
       {label}
+      {required && <> <span className="text-red-500">*</span></>}
       <span className="relative mt-1.5 block">
         <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 [&>svg]:h-4 [&>svg]:w-4">{icon}</span>
         {children}

@@ -133,7 +133,14 @@ class Phase1FoundationSeeder extends Seeder
          * the entitlement from `php artisan entitlements:backfill-plan`.
          */
         ['qr', 'journey_automation', true, 'Journey automation is engine-agnostic: journeys send through the unified WhatsApp driver contract, and the confirmed plan matrix bundles it into the QR-engine Growth plan.'],
-        ['qr', 'ads', false, 'Business/product-tier restriction: QR does not get Ads; CTWA ad-lead capture is also Meta-webhook-specific.'],
+        /*
+         * Owner decision (2026-12-02): the Ads + CRM plan runs on QR. Lead-form ads use the
+         * connected Facebook Page / ad account (Marketing API + leadgen webhook), not the
+         * WhatsApp engine. Only click-to-WhatsApp ads need a Meta number; MetaAdsService
+         * refuses that objective with a clear error on QR. Existing installs: migration
+         * 2026_12_02_120000_three_plan_lineup.
+         */
+        ['qr', 'ads', true, 'Lead-form ads need a connected Facebook Page / ad account, not a WhatsApp engine. Click-to-WhatsApp ads still need a Meta number.'],
         ['meta', 'whatsapp_send', true, 'MetaCloudApiDriver — existing.'],
         ['meta', 'whatsapp_groups', false, 'Technical limitation: Meta Cloud API cannot do WhatsApp Groups.'],
         ['meta', 'crm', true, 'Meta-tier customers may be entitled to CRM.'],
@@ -227,6 +234,8 @@ class Phase1FoundationSeeder extends Seeder
         'meta_growth' => ['whatsapp_send', 'journey_automation', 'external_api'],
         // QA fixes (2026-10-14, owner): AI is part of Meta Pro.
         'meta_pro' => ['whatsapp_send', 'journey_automation', 'crm', 'ads', 'social', 'external_api', 'ai'],
+        // Meta Ads plan (owner request 2026-12-02): Meta ads + the CRM to work the ad leads. No WhatsApp sending.
+        'meta_ads_crm' => ['ads', 'crm', 'social'],
         // The hidden website-signup trial: Starter's features (see migration 2026_10_16_100200).
         'trial' => ['whatsapp_send', 'external_api'], // = Starter (no social since 2026-10-17, native groups an add-on since 2026-10-18)
     ];
@@ -272,17 +281,22 @@ class Phase1FoundationSeeder extends Seeder
             // QA fixes (2026-10-14): Starter's 2-user limit on a fresh install too (only the
             // 2026-10-15 migration set it, on installations that already had the plan).
             'limits' => ['max_users' => 1]],
-        'growth' => ['label' => 'Growth', 'price' => 1999.00, 'duration_days' => 30, 'description' => '2,500 messages/month over the QR (Baileys) engine.', 'capability' => 'whatsapp_send', 'usage_limit' => 2500, 'engine_type' => 'qr', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 2500, 'included_credits' => 0],
-        'business' => ['label' => 'Business', 'price' => 7999.00, 'duration_days' => 30, 'description' => '10,000 messages/month over the official Meta Cloud API.', 'capability' => 'whatsapp_send', 'usage_limit' => 10000, 'engine_type' => 'meta', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 10000, 'included_credits' => 0],
+        'growth' => ['label' => 'Growth', 'price' => 1999.00, 'duration_days' => 30, 'description' => '2,500 messages/month over the QR (Baileys) engine.', 'capability' => 'whatsapp_send', 'usage_limit' => 2500, 'engine_type' => 'qr', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 2500, 'included_credits' => 0, 'is_public' => false],
+        'business' => ['label' => 'Business', 'price' => 7999.00, 'duration_days' => 30, 'description' => '10,000 messages/month over the official Meta Cloud API.', 'capability' => 'whatsapp_send', 'usage_limit' => 10000, 'engine_type' => 'meta', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 10000, 'included_credits' => 0, 'is_public' => false],
         'crm' => ['label' => 'CRM', 'price' => 999.00, 'duration_days' => 30, 'description' => 'CRM with WhatsApp: leads, contacts, pipeline, deals, companies and tasks; send quotations, invoices and receipts on WhatsApp (QR).', 'capability' => 'crm', 'usage_limit' => null, 'engine_type' => 'qr', 'billing_model' => 'unlimited', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
-            'limits' => ['max_users' => 3, 'max_meta_templates' => 0, 'max_flows' => 0, 'max_broadcasts_per_month' => 0, 'marketing_message_limit' => 0]],
-        'education' => ['label' => 'Education', 'price' => 699.00, 'duration_days' => 30, 'description' => 'For tuition classes, coaching and colleges: students, attendance, fees, tests and parent alerts on WhatsApp (QR).', 'capability' => 'industry_education', 'usage_limit' => null, 'engine_type' => 'qr', 'billing_model' => 'unlimited', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
-            // Hidden (owner, 2026-10-19): the Super Admin gives it to an institute that asks.
-            'limits' => ['max_users' => 2, 'max_meta_templates' => 0, 'max_flows' => 0, 'max_broadcasts_per_month' => 0, 'marketing_message_limit' => 0], 'is_public' => false],
+            // Hidden (owner, 2026-12-02): Ads + CRM replaces it on sale; current clients keep it.
+            'limits' => ['max_users' => 3, 'max_meta_templates' => 0, 'max_flows' => 0, 'max_broadcasts_per_month' => 0, 'marketing_message_limit' => 0], 'is_public' => false],
+        'education' => ['label' => 'Education', 'price' => 1499.00, 'duration_days' => 30, 'description' => 'For tuition classes, coaching and colleges: students, attendance, fees, tests and parent alerts on WhatsApp (QR).', 'capability' => 'industry_education', 'usage_limit' => null, 'engine_type' => 'qr', 'billing_model' => 'unlimited', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
+            // Public again (owner, 2026-12-02): one of the three plans on sale.
+            'limits' => ['max_users' => 2, 'max_meta_templates' => 0, 'max_flows' => 0, 'max_broadcasts_per_month' => 0, 'marketing_message_limit' => 0]],
         'meta_growth' => ['label' => 'Meta Growth', 'price' => 1999.00, 'duration_days' => 30, 'description' => 'Official Meta WhatsApp API. Pay per message from your wallet (first 1,000 service messages a month free), journey builder, WhatsApp Flows and Meta templates.', 'capability' => 'whatsapp_send', 'usage_limit' => null, 'engine_type' => 'meta', 'billing_model' => 'wallet', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
-            'limits' => ['max_users' => 3, 'max_meta_templates' => null, 'max_flows' => 3, 'max_broadcasts_per_month' => 10, 'marketing_message_limit' => null]],
+            // Hidden (owner, 2026-12-02): no business verification with Meta yet (no GST), so the Meta
+            // plans are not offered on the website. The Super Admin can still give one to a client.
+            'limits' => ['max_users' => 3, 'max_meta_templates' => null, 'max_flows' => 3, 'max_broadcasts_per_month' => 10, 'marketing_message_limit' => null], 'is_public' => false],
         'meta_pro' => ['label' => 'Meta Pro', 'price' => 2999.00, 'duration_days' => 30, 'description' => 'Official Meta WhatsApp API with CRM, Meta Ads and social. Pay per message from your wallet (first 1,000 service messages a month free).', 'capability' => 'whatsapp_send', 'usage_limit' => null, 'engine_type' => 'meta', 'billing_model' => 'wallet', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
-            'limits' => ['max_users' => 5, 'max_meta_templates' => null, 'max_flows' => 10, 'max_broadcasts_per_month' => 20, 'marketing_message_limit' => null]],
+            'limits' => ['max_users' => 5, 'max_meta_templates' => null, 'max_flows' => 10, 'max_broadcasts_per_month' => 20, 'marketing_message_limit' => null], 'is_public' => false],
+        'meta_ads_crm' => ['label' => 'Ads + CRM', 'price' => 1499.00, 'duration_days' => 30, 'description' => 'Run Facebook and Instagram lead ads, work every lead in the CRM, get a WhatsApp alert for each new lead, and send quotations and invoices on WhatsApp (QR).', 'capability' => 'ads', 'usage_limit' => null, 'engine_type' => 'qr', 'billing_model' => 'unlimited', 'rate_per_message' => null, 'total_allocated_messages' => null, 'included_credits' => 0,
+            'limits' => ['max_users' => 3, 'max_meta_templates' => 0, 'max_flows' => 0, 'max_broadcasts_per_month' => 0, 'marketing_message_limit' => 0]],
         'trial' => ['label' => 'Free Trial', 'price' => 0.00, 'duration_days' => 14, 'description' => 'Website signup trial: Starter features, 50 messages, 14 days.', 'capability' => 'whatsapp_send', 'usage_limit' => 50, 'engine_type' => 'qr', 'billing_model' => 'flat_quota', 'rate_per_message' => null, 'total_allocated_messages' => 50, 'included_credits' => 0,
             'limits' => ['max_users' => 1], 'is_public' => false],
     ];

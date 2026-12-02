@@ -5,7 +5,7 @@
  */
 
 /** Social/Ads Launcher Overhaul — Step 4 (Click-to-WhatsApp Ads). See backend AdCampaign::OBJECTIVES. */
-export type AdObjective = 'LEAD_GENERATION' | 'MESSAGES' | 'TRAFFIC' | 'CLICK_TO_WHATSAPP';
+export type AdObjective = 'LEAD_GENERATION' | 'MESSAGES' | 'TRAFFIC' | 'CLICK_TO_WHATSAPP' | 'SALES' | 'AWARENESS';
 
 /**
  * Phase 10 Task 2 — lifecycle states (backend AdCampaign::STATUSES). Only ACTIVE
@@ -18,15 +18,77 @@ export type AdCampaignStatus = 'LAUNCHING' | 'ACTIVE' | 'PAUSED' | 'FAILED' | 'U
 export const AD_OBJECTIVE_LABELS: Record<AdObjective, string> = {
   LEAD_GENERATION: 'Lead Generation',
   MESSAGES: 'Messages',
-  TRAFFIC: 'Traffic',
+  TRAFFIC: 'Traffic (website visits)',
   CLICK_TO_WHATSAPP: 'Click to WhatsApp',
+  SALES: 'Sales (website purchases)',
+  AWARENESS: 'Awareness (reach)',
 };
+
+/** 2026-12-02 — what each objective is for, shown on the objective cards (like Facebook's "Choose a campaign objective"). */
+export const AD_OBJECTIVE_HELP: Record<AdObjective, string> = {
+  LEAD_GENERATION: 'Collect names and phone numbers in an instant form on Facebook / Instagram.',
+  CLICK_TO_WHATSAPP: 'People tap the ad and start a WhatsApp chat with you.',
+  MESSAGES: 'People tap the ad and message your Page on Messenger.',
+  TRAFFIC: 'Send people to your website or landing page (site visits).',
+  SALES: 'Get purchases or sign-ups on your website, counted by your Meta pixel.',
+  AWARENESS: 'Show the ad to as many people as possible in your area.',
+};
+
+/** What a website ad needs: Traffic and Sales send people to the advertiser's site (creative.link_url). */
+export const WEBSITE_OBJECTIVES: AdObjective[] = ['TRAFFIC', 'SALES'];
+
+/** 2026-12-02 — the pixel events a Sales ad can optimise for (backend MetaAdsService::CONVERSION_EVENTS). */
+export type AdConversionEvent =
+  | 'PURCHASE' | 'ADD_TO_CART' | 'INITIATE_CHECKOUT' | 'ADD_PAYMENT_INFO' | 'LEAD' | 'COMPLETE_REGISTRATION'
+  | 'CONTENT_VIEW' | 'CONTACT' | 'SUBSCRIBE' | 'SEARCH';
+
+export const AD_CONVERSION_EVENT_LABELS: Record<AdConversionEvent, string> = {
+  PURCHASE: 'Purchase',
+  ADD_TO_CART: 'Add to cart',
+  INITIATE_CHECKOUT: 'Start checkout',
+  ADD_PAYMENT_INFO: 'Add payment info',
+  LEAD: 'Lead (form on your website)',
+  COMPLETE_REGISTRATION: 'Complete registration',
+  CONTENT_VIEW: 'View content',
+  CONTACT: 'Contact',
+  SUBSCRIBE: 'Subscribe',
+  SEARCH: 'Search',
+};
+
+/** GET /social/ads/pixels — a Meta pixel (dataset) of the ad account. */
+export interface AdPixel {
+  id: string;
+  name: string;
+  last_fired_time: string | null;
+  is_unavailable: boolean;
+}
+
+/** Detailed targeting categories (backend MetaAdsService::TARGETING_SEARCH_TYPES). */
+export type AdTargetingCategory = 'interests' | 'work_positions' | 'work_employers';
+
+export const AD_TARGETING_CATEGORY_LABELS: Record<AdTargetingCategory, string> = {
+  interests: 'Interests',
+  work_positions: 'Job titles',
+  work_employers: 'Employers',
+};
+
+/** A row of GET /social/ads/targeting-search. */
+export interface AdTargetingOption {
+  id: string;
+  name: string;
+  audience_lower?: number | null;
+  audience_upper?: number | null;
+  path?: string | null;
+}
+
+export type AdDetailedTargeting = Partial<Record<AdTargetingCategory, { id: string; name: string }[]>>;
 
 /** A Meta targeting location from GET /social/ads/locations (backend MetaAdsService::searchLocations()). */
 export interface AdLocation {
   key: string;
   name: string;
-  type: 'country' | 'region' | 'city';
+  /** 2026-12-02: zip = pincode, neighborhood = locality / area, subcity = part of a city. */
+  type: 'country' | 'region' | 'city' | 'zip' | 'neighborhood' | 'subcity';
   country_code?: string | null;
   country_name?: string | null;
   region?: string | null;
@@ -36,11 +98,17 @@ export interface AdLocation {
 
 /** A pinned point (e.g. the user's current location) with a radius — Meta custom_locations, 1-80 km. */
 export interface AdCustomLocation {
-  latitude: number;
-  longitude: number;
+  /** A pin (e.g. the user's current location)… */
+  latitude?: number;
+  longitude?: number;
+  /** …or (2026-12-02) a typed area / address Meta finds itself, e.g. "Vikhroli, Mumbai". */
+  address?: string;
   radius_km: number;
   name?: string | null;
 }
+
+/** 2026-12-02 — km choices around a locality / pincode / city area (Meta: 1-80 km around an address). */
+export const AREA_RADIUS_OPTIONS = [1, 2, 3, 5, 8, 10, 15, 20, 25, 40, 80] as const;
 
 export type AdGender = 'all' | 'male' | 'female';
 
@@ -49,10 +117,20 @@ export const AD_GENDER_LABELS: Record<AdGender, string> = { all: 'All', male: 'M
 export const CITY_RADIUS_KM = { min: 17, max: 80 } as const;
 export const PIN_RADIUS_KM = { min: 1, max: 80 } as const;
 
-/** POST /social/ads/reach-estimate — Meta's estimated audience range. */
+/** POST /social/ads/reach-estimate — Meta's estimated audience range, and (with objective + daily budget) the daily estimate. */
 export interface AdReachEstimate {
-  users_lower_bound: number;
-  users_upper_bound: number;
+  users_lower_bound: number | null;
+  users_upper_bound: number | null;
+  daily?: AdDailyEstimate | null;
+}
+
+/** 2026-12-02 — estimated people reached and results per day for the daily budget (Meta delivery estimate). */
+export interface AdDailyEstimate {
+  daily_reach: number;
+  daily_results: number;
+  /** e.g. "leads", "website visits (link clicks)". */
+  result_label: string;
+  daily_budget: number;
 }
 
 /** Manual placements (backend MetaAdsService::PLACEMENTS). None selected = automatic placements. */
@@ -64,7 +142,17 @@ export type AdPlacement =
   | 'instagram_stories'
   | 'instagram_reels'
   // 2026-10-15 — Click-to-WhatsApp only; Meta always runs it with Instagram Stories.
-  | 'whatsapp_status';
+  | 'whatsapp_status'
+  // 2026-12-02 — the rest of Meta's manual placements.
+  | 'facebook_marketplace'
+  | 'facebook_video_feeds'
+  | 'facebook_right_column'
+  | 'facebook_search'
+  | 'facebook_instream_video'
+  | 'instagram_explore'
+  | 'instagram_profile_feed'
+  | 'messenger_stories'
+  | 'audience_network';
 
 export const AD_PLACEMENT_LABELS: Record<AdPlacement, string> = {
   facebook_feed: 'Facebook Feed',
@@ -74,12 +162,50 @@ export const AD_PLACEMENT_LABELS: Record<AdPlacement, string> = {
   instagram_stories: 'Instagram Stories',
   instagram_reels: 'Instagram Reels',
   whatsapp_status: 'WhatsApp Status',
+  facebook_marketplace: 'Facebook Marketplace',
+  facebook_video_feeds: 'Facebook Video feeds',
+  facebook_right_column: 'Facebook Right column (desktop)',
+  facebook_search: 'Facebook Search results',
+  facebook_instream_video: 'Facebook In-stream videos (video only)',
+  instagram_explore: 'Instagram Explore',
+  instagram_profile_feed: 'Instagram Profile feed',
+  messenger_stories: 'Messenger Stories',
+  audience_network: 'Audience Network (other apps & sites)',
 };
+
+/** Placement groups, as Facebook lists them. */
+export const AD_PLACEMENT_GROUPS: { label: string; placements: AdPlacement[] }[] = [
+  { label: 'Feeds', placements: ['facebook_feed', 'instagram_feed', 'facebook_marketplace', 'facebook_video_feeds', 'facebook_right_column', 'instagram_explore', 'instagram_profile_feed'] },
+  { label: 'Stories & Status', placements: ['facebook_stories', 'instagram_stories', 'messenger_stories', 'whatsapp_status'] },
+  { label: 'Reels', placements: ['facebook_reels', 'instagram_reels'] },
+  { label: 'In-stream videos', placements: ['facebook_instream_video'] },
+  { label: 'Search results', placements: ['facebook_search'] },
+  { label: 'Apps and sites', placements: ['audience_network'] },
+];
+
+/**
+ * 2026-12-02 (owner: "what size should the image or video be") — Meta's recommended creative specs per
+ * placement group. Ratios are width:height.
+ */
+export const AD_CREATIVE_SPECS: { group: string; ratio: string; image: string; video: string; placements: AdPlacement[] }[] = [
+  { group: 'Feeds (Facebook, Instagram, Marketplace, Explore)', ratio: '1:1 square or 4:5 vertical', image: '1080 × 1080 px (1:1) or 1080 × 1350 px (4:5)', video: '1:1 or 4:5, 1 s – 241 min', placements: ['facebook_feed', 'instagram_feed', 'facebook_marketplace', 'facebook_video_feeds', 'instagram_explore', 'instagram_profile_feed'] },
+  { group: 'Stories, Status and Reels', ratio: '9:16 vertical', image: '1080 × 1920 px', video: '9:16, up to 60 s (Stories) / 90 s (Reels); keep the top and bottom 14% free of text', placements: ['facebook_stories', 'instagram_stories', 'messenger_stories', 'whatsapp_status', 'facebook_reels', 'instagram_reels'] },
+  { group: 'Right column and Search', ratio: '1:1', image: '1080 × 1080 px (shown small)', video: 'Not shown', placements: ['facebook_right_column', 'facebook_search'] },
+  { group: 'In-stream videos', ratio: '16:9 or 1:1', image: 'Not shown (video only)', video: '16:9 or 1:1, 5 s – 10 min', placements: ['facebook_instream_video'] },
+  { group: 'Audience Network', ratio: '1:1 or 9:16', image: '1080 × 1080 px', video: '1:1 or 9:16', placements: ['audience_network'] },
+];
+
+/** General Meta file limits shown with the specs. */
+export const AD_FILE_LIMITS = {
+  image: 'JPG or PNG, at least 600 × 600 px, up to 30 MB. Little or no text on the image works best.',
+  video: 'MP4 or MOV (H.264, AAC audio), at least 720 px wide, up to 4 GB. Add captions — most people watch without sound.',
+  text: 'Primary text: up to 125 characters show before "See more". Headline: up to 40 characters.',
+} as const;
 
 /** The ad's button (Meta call_to_action.type). */
 export type AdCallToAction =
   | 'SIGN_UP' | 'LEARN_MORE' | 'APPLY_NOW' | 'GET_QUOTE' | 'SUBSCRIBE' | 'DOWNLOAD' | 'GET_OFFER' | 'BOOK_TRAVEL'
-  | 'CONTACT_US' | 'SHOP_NOW' | 'MESSAGE_PAGE' | 'WHATSAPP_MESSAGE';
+  | 'CONTACT_US' | 'SHOP_NOW' | 'MESSAGE_PAGE' | 'WHATSAPP_MESSAGE' | 'BUY_NOW' | 'ORDER_NOW';
 
 export const AD_CTA_LABELS: Record<AdCallToAction, string> = {
   SIGN_UP: 'Sign Up',
@@ -94,6 +220,8 @@ export const AD_CTA_LABELS: Record<AdCallToAction, string> = {
   SHOP_NOW: 'Shop Now',
   MESSAGE_PAGE: 'Send Message',
   WHATSAPP_MESSAGE: 'Send WhatsApp Message',
+  BUY_NOW: 'Buy Now',
+  ORDER_NOW: 'Order Now',
 };
 
 /** Buttons available per objective — mirrors backend MetaAdsService::CALL_TO_ACTIONS (first = default). */
@@ -102,6 +230,8 @@ export const AD_CTAS_BY_OBJECTIVE: Record<AdObjective, AdCallToAction[]> = {
   TRAFFIC: ['LEARN_MORE', 'SHOP_NOW', 'SIGN_UP', 'APPLY_NOW', 'GET_QUOTE', 'BOOK_TRAVEL', 'CONTACT_US', 'DOWNLOAD', 'GET_OFFER', 'SUBSCRIBE'],
   MESSAGES: ['LEARN_MORE', 'MESSAGE_PAGE', 'SHOP_NOW'],
   CLICK_TO_WHATSAPP: ['WHATSAPP_MESSAGE'],
+  SALES: ['SHOP_NOW', 'BUY_NOW', 'ORDER_NOW', 'GET_OFFER', 'LEARN_MORE', 'SIGN_UP', 'BOOK_TRAVEL', 'SUBSCRIBE'],
+  AWARENESS: ['LEARN_MORE', 'CONTACT_US', 'SHOP_NOW', 'SIGN_UP', 'BOOK_TRAVEL'],
 };
 
 /** GET /social/ads/account — the connected Meta ad account, amounts in major units of its currency. */
@@ -138,10 +268,17 @@ export interface TargetingSpecs {
   age_min: number;
   age_max: number;
   interests?: string[];
+  /** 2026-12-02 — interests / job titles / employers picked from Meta's search (exact ids). */
+  detailed?: AdDetailedTargeting;
 }
 
 export interface AdCreative {
+  /** An image ad's image, or a video ad's cover (thumbnail). */
   image_url: string | null;
+  /** 2026-12-02 — a video ad's video (uploaded file URL). */
+  video_url?: string | null;
+  /** 2026-12-02 — where a Traffic / Sales (optionally Awareness) ad sends people. */
+  link_url?: string | null;
   headline: string;
   primary_text: string;
   call_to_action?: AdCallToAction;
@@ -171,6 +308,8 @@ export interface AdLaunchSpec {
   placements?: AdPlacement[];
   creative: AdCreative;
   cpl_threshold?: number | null;
+  pixel_id?: string | null;
+  conversion_event?: AdConversionEvent | null;
 }
 
 export interface LaunchCampaignPayload {
@@ -188,6 +327,9 @@ export interface LaunchCampaignPayload {
   creative: AdCreative;
   /** Empty / omitted = automatic placements. */
   placements?: AdPlacement[];
+  /** 2026-12-02 — a Sales ad's pixel and the event it optimises for. */
+  pixel_id?: string | null;
+  conversion_event?: AdConversionEvent | null;
 }
 
 export interface AdCampaign {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import educationService from '../../services/educationService';
 import { TableCard, inputClass } from '../common/Card';
+import { ExportMenu } from '../common/ImportExport';
 import { TableSkeletonRows } from '../common/Skeleton';
 import { EmptyState, ErrorBanner, READ_ONLY_TITLE } from '../crm/CrmUi';
 import { useCrmQuery } from '../crm/crmHooks';
@@ -125,8 +126,8 @@ export default function AttendancePanel({
           </select>
         </label>
         <label className="text-xs font-medium text-slate-600">
-          Date
-          <input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          Date <span className="text-red-500">*</span>
+          <input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
         </label>
         {canManage && sheet && !archived && (
           <button type="button" onClick={markAllPresent} disabled={readOnly || saving} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
@@ -134,6 +135,8 @@ export default function AttendancePanel({
           </button>
         )}
       </div>
+
+      {groupId !== null && <RegisterExport key={`${accountKey ?? 'own'}:${groupId}`} groupId={groupId} />}
 
       {groupId === null ? (
         <TableCard>
@@ -236,6 +239,44 @@ export default function AttendancePanel({
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** The server refuses longer ranges too (EducationAttendanceController::EXPORT_MAX_DAYS). */
+const REGISTER_MAX_DAYS = 366;
+
+/**
+ * 2026-12-02 — download the class's attendance register for a date range: one row per student, one column per
+ * day attendance was taken (P / A / L), with totals and attendance %.
+ */
+function RegisterExport({ groupId }: { groupId: number }) {
+  const today = todayLocal();
+  const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
+  const [to, setTo] = useState(today);
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  const days = iso.test(from) && iso.test(to) ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 : NaN;
+  const problem = Number.isNaN(days)
+    ? 'Choose both dates.'
+    : days < 1
+      ? 'The “to” date must be on or after the “from” date.'
+      : days > REGISTER_MAX_DAYS
+        ? `Choose at most ${REGISTER_MAX_DAYS} days.`
+        : null;
+
+  return (
+    <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" data-testid="attendance-register-export">
+      <p className="w-full text-xs font-medium text-slate-700 sm:w-auto sm:self-center">Attendance register</p>
+      <label className="text-xs font-medium text-slate-600">
+        From <span className="text-red-500">*</span>
+        <input className={inputClass} type="date" required value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Register from" />
+      </label>
+      <label className="text-xs font-medium text-slate-600">
+        To <span className="text-red-500">*</span>
+        <input className={inputClass} type="date" required value={to} onChange={(e) => setTo(e.target.value)} aria-label="Register to" />
+      </label>
+      <ExportMenu path={`/industry/education/groups/${groupId}/attendance/export`} params={{ from, to }} label="Export register" disabled={problem !== null} />
+      {problem && <p className="w-full text-xs text-red-600" role="alert">{problem}</p>}
     </div>
   );
 }

@@ -38,6 +38,10 @@ class SchedulerTopologyTest extends TestCase
         'messages:dispatch-scheduled',
         'security:refresh-disposable-domains',
         'crm:send-task-reminders',
+        'education:attendance-reports',
+        'education:exam-reminders',
+        'education:fee-reminders',
+        'education:recurring-fees',
         'leads:retry-pending',
         'templates:sync-meta',
     ];
