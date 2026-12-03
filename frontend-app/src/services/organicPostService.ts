@@ -12,13 +12,13 @@ const BASE = '/social/organic-posts';
 const organicPostService = {
   list(status?: OrganicPostStatus) {
     return axiosInstance
-      .get<{ data: OrganicPost[] }>(`${BASE}/`, { params: status ? { status } : undefined })
+      .get<{ data: OrganicPost[] }>(BASE, { params: status ? { status } : undefined })
       .then((res) => res.data.data);
   },
 
   /** Publish now, or schedule when `scheduled_at` is set (same endpoint). */
   publish(payload: PublishOrganicPostPayload) {
-    return axiosInstance.post<{ data: OrganicPost }>(`${BASE}/`, payload).then((res) => res.data.data);
+    return axiosInstance.post<{ data: OrganicPost }>(BASE, payload).then((res) => res.data.data);
   },
 
   cancel(id: number) {

@@ -9,7 +9,7 @@ const BASE = '/whatsapp/flows';
  */
 const journeyService = {
   list() {
-    return axiosInstance.get<{ data: WhatsAppFlow[] }>(`${BASE}/`).then((res) => res.data.data);
+    return axiosInstance.get<{ data: WhatsAppFlow[] }>(BASE).then((res) => res.data.data);
   },
 
   get(id: number) {
@@ -17,7 +17,7 @@ const journeyService = {
   },
 
   create(payload: SaveFlowPayload) {
-    return axiosInstance.post<{ message: string; data: WhatsAppFlow }>(`${BASE}/`, payload).then((res) => res.data.data);
+    return axiosInstance.post<{ message: string; data: WhatsAppFlow }>(BASE, payload).then((res) => res.data.data);
   },
 
   update(id: number, payload: SaveFlowPayload) {

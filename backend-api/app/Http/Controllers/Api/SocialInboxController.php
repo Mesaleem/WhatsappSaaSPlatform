@@ -105,6 +105,13 @@ class SocialInboxController extends Controller
 
                 if ($e instanceof ProviderRequestFailed && MetaOAuthProvider::isPermissionFailure($e->errorBody)) {
                     $label = $platform === 'facebook' ? 'Facebook Page' : 'Instagram account';
+                    // Meta's "disabled access to Instagram Direct Messaging Outside of Instagram App" is a
+                    // setting in the owner's Instagram app, not a missing permission: App Review or a
+                    // reconnect cannot fix it, so say what does.
+                    $igMessagesOff = $platform === 'instagram' && stripos($e->getMessage(), 'Outside of Instagram') !== false;
+                    $fix = $igMessagesOff
+                        ? ' Fix: in the Instagram app open Settings and activity > Messages and story replies > Message controls (or Connected tools) and turn on "Allow access to messages", then refresh this page.'
+                        : ' The Meta app needs this permission approved (App Review), or reconnect and tick every permission.';
                     $connectionIssues[] = [
                         'social_account_id' => (int) $socialAccount->id,
                         'asset_type' => (string) $socialAccount->asset_type,
@@ -112,7 +119,7 @@ class SocialInboxController extends Controller
                         'connection_status' => 'permission_missing',
                         'message' => "Meta did not allow reading the messages of {$label}".($socialAccount->name ? " \"{$socialAccount->name}\"" : '').': '
                             .mb_substr($e->getMessage(), 0, 200)
-                            .' The Meta app needs this permission approved (App Review), or reconnect and tick every permission.',
+                            .$fix,
                         'reconnect_path' => SocialConnectionException::RECONNECT_PATH,
                     ];
 

@@ -9,12 +9,12 @@ const BASE = '/social/comment-rules';
  */
 const commentRulesService = {
   list() {
-    return axiosInstance.get<{ data: CommentAutomationRule[] }>(`${BASE}/`).then((res) => res.data.data);
+    return axiosInstance.get<{ data: CommentAutomationRule[] }>(BASE).then((res) => res.data.data);
   },
 
   create(payload: CommentAutomationRulePayload) {
     return axiosInstance
-      .post<{ message: string; data: CommentAutomationRule }>(`${BASE}/`, payload)
+      .post<{ message: string; data: CommentAutomationRule }>(BASE, payload)
       .then((res) => res.data);
   },
 

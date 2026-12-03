@@ -9,7 +9,7 @@ const BASE = '/social/ads';
  */
 const adsService = {
   list() {
-    return axiosInstance.get<{ data: AdCampaign[] }>(`${BASE}/`).then((res) => res.data.data);
+    return axiosInstance.get<{ data: AdCampaign[] }>(BASE).then((res) => res.data.data);
   },
 
   /**

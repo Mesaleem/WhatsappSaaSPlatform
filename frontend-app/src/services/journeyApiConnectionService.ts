@@ -13,11 +13,11 @@ const BASE = '/whatsapp/api-connections';
  */
 const journeyApiConnectionService = {
   list() {
-    return axiosInstance.get<{ data: JourneyApiConnection[] }>(`${BASE}/`).then((res) => res.data.data);
+    return axiosInstance.get<{ data: JourneyApiConnection[] }>(BASE).then((res) => res.data.data);
   },
 
   create(payload: SaveJourneyApiConnectionPayload) {
-    return axiosInstance.post<{ message: string; data: JourneyApiConnection }>(`${BASE}/`, payload).then((res) => res.data.data);
+    return axiosInstance.post<{ message: string; data: JourneyApiConnection }>(BASE, payload).then((res) => res.data.data);
   },
 
   update(id: number, payload: SaveJourneyApiConnectionPayload) {

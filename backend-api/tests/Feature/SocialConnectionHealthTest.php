@@ -254,6 +254,18 @@ class SocialConnectionHealthTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_instagram_messages_switched_off_in_the_app_says_how_to_turn_them_on(): void
+    {
+        $account = $this->tenant();
+        $this->connection($account, ['asset_type' => 'instagram', 'provider_id' => 'ig-1', 'name' => 'acme_ig']);
+        $this->graph = [400, ['error' => ['message' => '(#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App', 'type' => 'OAuthException', 'code' => 200]]];
+
+        $issue = collect($this->actingAs($this->user($account))->getJson('/api/social/inbox/threads')->assertOk()->json('connection_issues'))->sole();
+
+        $this->assertStringContainsString('Allow access to messages', $issue['message']);
+        $this->assertStringNotContainsString('App Review', $issue['message']);
+    }
+
     public function test_a_network_failure_never_marks_the_connection_revoked_and_is_not_retried_aggressively(): void
     {
         Queue::fake();
