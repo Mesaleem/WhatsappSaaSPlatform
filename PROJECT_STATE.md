@@ -1886,6 +1886,23 @@ A red-team run of 134 attacks against `/api/admin/accounts*` (anonymous, client 
 - Tests: backend `ClientPlanChangeAndMetaAdsPlanTest` 7; frontend `CreateAccountModal.plan.test.tsx` +3 (7). Verified in the UI on `wa_throwaway_redteam` (second frontend on :5174 → backend :8001): dropdown lists the plans, the switch issues a paid ₹1,499 invoice and the client's menu becomes Ads + CRM.
 - **Owner deploy:** run migration `2026_12_02_110000` (with `2026_12_02_100000`).
 
+### Facebook Login for Business configuration ID (2026-12-03, owner report: "Feature unavailable" for every client)
+
+The platform Meta app uses **Facebook Login for Business**, but both Meta logins sent a plain `scope=` list. Meta accepts
+that only from people with a role on the app; every other client got "Feature unavailable … updating additional details".
+- **Social connect** (`MetaOAuthProvider::buildAuthorizationUrl`): new nullable `social_provider_configs.login_config_id`
+  (migration `2026_12_03_100000`, not encrypted — the ID is public in the login URL). When set, the dialog gets
+  `config_id` + `override_default_response_type=true` and **no `scope`** (permissions, including the optional scope groups,
+  come from the configuration in Meta). Empty = old `scope=` request. Saved from Social Gateway Settings → Meta card
+  (`login_config_id`, digits only, refused for non-Meta providers).
+- **WhatsApp "Connect with Facebook", login mode**: new platform setting `meta_whatsapp_login_config_id`
+  (`PUT /api/admin/meta-whatsapp-signup {login_config_id}`); `oauth/start` returns it as `meta_config_id` in login mode
+  only with the platform app (a client's own app keeps `scope`), and `MetaEmbeddedSignupCard` then calls
+  `FB.login({config_id, return_scopes})`.
+- Still needed on Meta's side for clients without a role: Advanced Access for each permission (App Review) and Business
+  Verification. Graph API version is still `v18.0` (retired; Meta upgrades calls) — not changed here.
+- Tests: `SocialAccountFoundationTest` +2, `MetaLoginConnectTest` +1, `AdminSocialSettingsPage.test.tsx` +1.
+
 ## 6. Test Suite
 
 **98 feature test files** + 2 unit files (+ `tests/Probes/`: 7 MariaDB/MySQL-only probe scripts, not PHPUnit — P5-9 added `inbound_gate_nonblocking_probe.php` and `outbound_pacing_probe.php`; Phase 8 T5 added `ai_credit_concurrency_probe.php`; Phase 8 T7 added `journey_ai_concurrency_probe.php`; Phase 8 T9 added `knowledge_concurrency_probe.php`; Phase 8 T10 added `journey_rag_concurrency_probe.php`; Phase 8 T11 added `agent_tool_concurrency_probe.php` — 11 scripts now), run with `php artisan test`.

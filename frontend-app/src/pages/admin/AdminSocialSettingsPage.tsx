@@ -124,6 +124,8 @@ function ProviderCard({ config, onSaved }: ProviderCardProps) {
   const [clientSecret, setClientSecret] = useState('');
   const [webhookToken, setWebhookToken] = useState('');
   const [scopeGroups, setScopeGroups] = useState<string[]>(config.scope_groups ?? []);
+  const isMeta = config.provider === 'meta';
+  const [loginConfigId, setLoginConfigId] = useState(config.login_config_id ?? '');
   const availableScopeGroups = config.available_scope_groups ?? [];
 
   const [isSaving, setIsSaving] = useState(false);
@@ -154,6 +156,7 @@ function ProviderCard({ config, onSaved }: ProviderCardProps) {
         ...(clientSecret.trim() ? { client_secret: clientSecret.trim() } : {}),
         ...(webhookToken.trim() ? { webhook_verify_token: webhookToken.trim() } : {}),
         ...(availableScopeGroups.length > 0 ? { scope_groups: scopeGroups } : {}),
+        ...(isMeta ? { login_config_id: loginConfigId.trim() || null } : {}),
         ...extra,
       });
       onSaved(result.data);
@@ -297,6 +300,27 @@ function ProviderCard({ config, onSaved }: ProviderCardProps) {
             placeholder="Paste a token you've already registered, or Regenerate"
           />
         </div>
+        {isMeta && (
+          <div className="sm:col-span-2">
+            <label htmlFor="meta-login-config-id" className="text-xs font-medium text-slate-700">
+              Facebook Login for Business configuration ID
+            </label>
+            <input
+              id="meta-login-config-id"
+              value={loginConfigId}
+              onChange={(e) => setLoginConfigId(e.target.value)}
+              inputMode="numeric"
+              className={inputClass}
+              placeholder="e.g. 4452764248304410"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Needed when your Meta app uses Facebook Login for Business: without it, only people with a role on the app can connect
+              (everyone else sees &quot;Feature unavailable&quot;). In Meta for Developers open Facebook Login for Business →
+              Configurations, create one with a User access token and the permissions below, and paste its ID here. With an ID set,
+              the permissions come from that configuration.
+            </p>
+          </div>
+        )}
       </div>
 
       {availableScopeGroups.length > 0 && (

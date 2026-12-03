@@ -75,7 +75,28 @@ class MetaLoginConnectTest extends TestCase
             ->assertJsonPath('configured', true)->assertJsonPath('mode', 'login');
         $this->actingAs($user)->getJson(self::BASE.'/oauth/start')->assertOk()
             ->assertJsonPath('mode', 'login')->assertJsonPath('meta_app_id', '111222333')
-            ->assertJsonPath('scope', 'whatsapp_business_management,whatsapp_business_messaging');
+            ->assertJsonPath('scope', 'whatsapp_business_management,whatsapp_business_messaging')
+            ->assertJsonMissingPath('meta_config_id');
+    }
+
+    public function test_a_facebook_login_for_business_configuration_is_handed_to_the_login(): void
+    {
+        $superAdmin = User::factory()->create(['account_id' => null, 'is_active' => true]);
+        $superAdmin->assignRole('super_admin');
+        $user = $this->metaAdmin();
+
+        $this->actingAs($superAdmin)->putJson('/api/admin/meta-whatsapp-signup', ['login_config_id' => 'x1'])->assertStatus(422);
+        $this->actingAs($superAdmin)->putJson('/api/admin/meta-whatsapp-signup', ['login_config_id' => '4452764248304410'])
+            ->assertOk()->assertJsonPath('login_config_id', '4452764248304410')->assertJsonPath('mode', 'login');
+        $this->app['auth']->forgetGuards();
+
+        $this->actingAs($user)->getJson(self::BASE.'/oauth/start')->assertOk()
+            ->assertJsonPath('mode', 'login')->assertJsonPath('meta_config_id', '4452764248304410');
+
+        // A client's own Meta app has no such configuration here: it keeps the plain scope login.
+        WhatsAppSession::create(['account_id' => $user->account_id, 'status' => 'disconnected', 'meta_app_id' => '555', 'meta_app_secret' => 'own-secret', 'meta_config_id' => '444']);
+        $this->actingAs($user)->getJson(self::BASE.'/oauth/start')->assertOk()
+            ->assertJsonPath('meta_app_id', '555')->assertJsonMissingPath('meta_config_id');
     }
 
     public function test_a_client_logs_in_picks_a_number_and_everything_is_saved(): void

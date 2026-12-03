@@ -44,4 +44,14 @@ describe('Social Gateway Settings — extra permissions', () => {
 
     expect(socialGatewayService.update).toHaveBeenCalledWith('meta', expect.objectContaining({ scope_groups: ['publishing_scopes'] }));
   });
+
+  it('saves the Facebook Login for Business configuration ID', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><AdminSocialSettingsPage /></MemoryRouter>);
+
+    await user.type(await screen.findByLabelText('Facebook Login for Business configuration ID'), '4452764248304410');
+    await user.click(screen.getByRole('button', { name: /Save .* Settings/ }));
+
+    expect(socialGatewayService.update).toHaveBeenCalledWith('meta', expect.objectContaining({ login_config_id: '4452764248304410' }));
+  });
 });

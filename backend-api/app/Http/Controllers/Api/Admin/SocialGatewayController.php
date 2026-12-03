@@ -56,7 +56,9 @@ class SocialGatewayController extends Controller
             // MetaOAuthProvider::OPTIONAL_SCOPE_GROUPS.
             'scope_groups' => ['sometimes', 'nullable', 'array'],
             'scope_groups.*' => ['string', \Illuminate\Validation\Rule::in(array_keys($this->scopeGroupsFor($provider)))],
-        ]);
+            // Facebook Login for Business configuration ID (Meta only) -- see MetaOAuthProvider::buildAuthorizationUrl().
+            'login_config_id' => [$provider === 'meta' ? 'sometimes' : 'prohibited', 'nullable', 'string', 'max:40', 'regex:/^[0-9]*$/'],
+        ], ['login_config_id.regex' => 'The configuration ID is a number from Meta (Facebook Login for Business > Configurations).']);
 
         $config = SocialProviderConfig::firstOrNew(['provider' => $provider]);
         $config->fill(collect($data)->except(['regenerate_webhook_verify_token', 'webhook_verify_token'])->all());
@@ -98,6 +100,7 @@ class SocialGatewayController extends Controller
             'webhook_verify_token_set' => (bool) $config->webhook_verify_token,
             'webhook_url' => url("/api/social/webhook/{$config->provider}"),
             'scope_groups' => array_values(is_array($config->scope_groups) ? $config->scope_groups : []),
+            'login_config_id' => $config->login_config_id ?: null,
             'available_scope_groups' => collect($this->scopeGroupsFor($config->provider))
                 ->map(fn (array $group, string $key) => ['key' => $key] + $group)
                 ->values()

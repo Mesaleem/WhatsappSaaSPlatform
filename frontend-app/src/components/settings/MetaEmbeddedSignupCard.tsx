@@ -151,7 +151,11 @@ export default function MetaEmbeddedSignupCard({ onConnected }: { onConnected?: 
               if (response.authResponse?.accessToken) resolve(response.authResponse.accessToken);
               else reject(new Error('Facebook sign-in was closed before it finished.'));
             },
-            { scope, return_scopes: true, auth_type: 'rerequest' },
+            // 2026-12-03: with a Facebook Login for Business configuration the permissions come from it;
+            // `scope` alone works only for people with a role on the Meta app.
+            meta_config_id
+              ? { config_id: meta_config_id, return_scopes: true, auth_type: 'rerequest' }
+              : { scope, return_scopes: true, auth_type: 'rerequest' },
           );
         });
         const found = await whatsappService.metaLoginAccounts(token);

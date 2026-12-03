@@ -162,7 +162,8 @@ export interface SaveMetaAppCredentialsResponse {
 /**
  * GET /whatsapp/meta-config/oauth/start — what FB.login() needs. Never the App Secret.
  * 2026-10-20: `mode` 'login' (default, before Meta's Tech Provider approval) = a Facebook login with the
- * WhatsApp permissions in `scope`; 'embedded' = Meta's Embedded Signup with `meta_config_id`.
+ * WhatsApp permissions in `scope` (or, since 2026-12-03, a Facebook Login for Business configuration in
+ * `meta_config_id` when the platform set one); 'embedded' = Meta's Embedded Signup with `meta_config_id`.
  */
 export interface MetaOAuthStartResponse {
   mode?: 'login' | 'embedded';

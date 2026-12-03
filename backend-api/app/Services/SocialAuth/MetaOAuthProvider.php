@@ -170,15 +170,30 @@ class MetaOAuthProvider implements SocialOAuthProviderInterface
         return array_values(array_unique($scopes));
     }
 
+    /**
+     * 2026-12-03: a Business-type Meta app (Facebook Login for Business) asks for its permissions through a
+     * configuration, sent as `config_id`. A plain `scope=` list there works only for people with a role on
+     * the app; every other client got "Feature unavailable". With a configuration ID saved in Social
+     * Gateway Settings the permissions come from that configuration (the scope groups are then set on the
+     * configuration in Meta, not here); without one, the old `scope=` request is unchanged.
+     */
     public function buildAuthorizationUrl(SocialProviderConfig $config, string $state): string
     {
-        $query = http_build_query([
+        $params = [
             'client_id' => $config->client_id,
             'redirect_uri' => $config->redirect_uri,
             'state' => $state,
-            'scope' => implode(',', $this->scopes($config)),
             'response_type' => 'code',
-        ]);
+        ];
+
+        if (filled($config->login_config_id)) {
+            $params['config_id'] = (string) $config->login_config_id;
+            $params['override_default_response_type'] = 'true';
+        } else {
+            $params['scope'] = implode(',', $this->scopes($config));
+        }
+
+        $query = http_build_query($params);
 
         return 'https://www.facebook.com/'.self::API_VERSION."/dialog/oauth?{$query}";
     }

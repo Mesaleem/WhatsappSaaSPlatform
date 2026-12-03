@@ -5,6 +5,8 @@ import { extractErrorMessage } from '../../utils/apiError';
 
 interface SignupSettings {
   config_id: string | null;
+  /** 2026-12-03: Facebook Login for Business configuration for the 'login' mode (optional). */
+  login_config_id?: string | null;
   meta_app_id: string | null;
   meta_app_ready: boolean;
   /** 2026-10-20: 'login' = Facebook login + pick a number; 'embedded' = Meta's Embedded Signup (Tech Provider approved). */
@@ -20,6 +22,7 @@ interface SignupSettings {
 export default function WhatsAppSignupSettingsCard() {
   const [settings, setSettings] = useState<SignupSettings | null>(null);
   const [configId, setConfigId] = useState('');
+  const [loginConfigId, setLoginConfigId] = useState('');
   const [mode, setMode] = useState<'login' | 'embedded'>('login');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -30,6 +33,7 @@ export default function WhatsAppSignupSettingsCard() {
       .then((res) => {
         setSettings(res.data);
         setConfigId(res.data.config_id ?? '');
+        setLoginConfigId(res.data.login_config_id ?? '');
         setMode(res.data.mode ?? 'login');
       })
       .catch((e: unknown) => setMessage({ ok: false, text: extractErrorMessage(e, 'Could not load the WhatsApp signup settings.') }));
@@ -39,7 +43,7 @@ export default function WhatsAppSignupSettingsCard() {
     setBusy(true);
     setMessage(null);
     axiosInstance
-      .put<SignupSettings>('/admin/meta-whatsapp-signup', { config_id: configId.trim(), mode })
+      .put<SignupSettings>('/admin/meta-whatsapp-signup', { config_id: configId.trim(), login_config_id: loginConfigId.trim(), mode })
       .then((res) => {
         setSettings(res.data);
         setMessage({ ok: true, text: res.data.ready ? 'Saved. Clients on Meta plans can now connect with Facebook.' : 'Saved. Add the Meta app (App ID and secret) above to finish.' });
@@ -75,7 +79,7 @@ export default function WhatsAppSignupSettingsCard() {
         <label className="flex cursor-pointer items-start gap-2 text-sm text-slate-700">
           <input type="radio" name="wa-signup-mode" className="mt-0.5 h-4 w-4 accent-emerald-600" checked={mode === 'login'} onChange={() => setMode('login')} />
           <span>
-            <span className="font-medium">Facebook login</span> — the client logs in with Facebook and picks its number. Works now, before Meta's Tech Provider approval (for people with a role on the Meta app until App Review gives Advanced Access). No configuration ID needed.
+            <span className="font-medium">Facebook login</span> — the client logs in with Facebook and picks its number. Works now, before Meta's Tech Provider approval (for people with a role on the Meta app until App Review gives Advanced Access). If your Meta app uses Facebook Login for Business, add its login configuration ID below.
           </span>
         </label>
         <label className="flex cursor-pointer items-start gap-2 text-sm text-slate-700">
@@ -85,6 +89,25 @@ export default function WhatsAppSignupSettingsCard() {
           </span>
         </label>
       </fieldset>
+
+      {mode === 'login' && (
+        <div className="mt-4">
+          <label htmlFor="wa-login-config" className="mb-1 block text-sm font-medium text-slate-700">
+            Facebook login configuration ID
+          </label>
+          <input
+            id="wa-login-config"
+            value={loginConfigId}
+            onChange={(e) => setLoginConfigId(e.target.value)}
+            inputMode="numeric"
+            placeholder="e.g. 123123123123123"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+          />
+          <p className="mt-1 text-xs text-slate-500">
+            Facebook Login for Business → Configurations: a configuration with a User access token and the whatsapp_business_management and whatsapp_business_messaging permissions. Leave it empty to ask for those permissions directly (works only for people with a role on the Meta app).
+          </p>
+        </div>
+      )}
 
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <div className="min-w-[240px] flex-1">

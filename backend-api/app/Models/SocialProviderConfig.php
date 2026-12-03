@@ -69,6 +69,8 @@ class SocialProviderConfig extends Model
         'webhook_verify_token',
         'is_active',
         'scope_groups',
+        // Facebook Login for Business configuration ID (Meta only) -- sent as config_id instead of scope.
+        'login_config_id',
     ];
 
     protected $hidden = [

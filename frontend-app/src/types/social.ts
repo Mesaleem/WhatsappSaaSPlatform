@@ -162,6 +162,8 @@ export interface SocialProviderConfigRow {
   /** Optional permission groups switched on (Meta only today). */
   scope_groups: string[];
   available_scope_groups: { key: string; label: string; permissions: string[] }[];
+  /** Meta only: Facebook Login for Business configuration ID, sent as config_id instead of scope. */
+  login_config_id?: string | null;
 }
 
 /** POST /api/admin/social/provider-configs/{provider} — partial update; omitted fields are left untouched. */
@@ -172,4 +174,5 @@ export interface UpdateSocialProviderConfigPayload {
   is_active?: boolean;
   regenerate_webhook_verify_token?: boolean;
   scope_groups?: string[];
+  login_config_id?: string | null;
 }

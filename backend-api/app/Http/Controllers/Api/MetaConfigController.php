@@ -241,7 +241,17 @@ class MetaConfigController extends Controller
                 ], 422);
             }
 
-            return response()->json(['mode' => 'login', 'meta_app_id' => $login['app_id'], 'scope' => implode(',', self::LOGIN_SCOPES)]);
+            // 2026-12-03: with the platform's Meta app (Facebook Login for Business) the permissions come from a
+            // login configuration -- `scope` alone works only for people with a role on the app. A client's own
+            // app has no such configuration here, so it keeps the plain `scope` login.
+            $loginConfigId = $login['source'] === 'platform' ? (string) \App\Models\PlatformSetting::get(self::PLATFORM_LOGIN_CONFIG_KEY) : '';
+
+            return response()->json(array_filter([
+                'mode' => 'login',
+                'meta_app_id' => $login['app_id'],
+                'scope' => implode(',', self::LOGIN_SCOPES),
+                'meta_config_id' => $loginConfigId !== '' ? $loginConfigId : null,
+            ], fn ($v) => $v !== null));
         }
 
         $app = self::signupApp($session);
@@ -415,6 +425,12 @@ class MetaConfigController extends Controller
 
     public const LOGIN_SCOPES = ['whatsapp_business_management', 'whatsapp_business_messaging'];
 
+    /**
+     * 2026-12-03: Facebook Login for Business configuration ID for the login mode (a configuration with a
+     * User access token and the LOGIN_SCOPES permissions). Optional: without it the login sends `scope`.
+     */
+    public const PLATFORM_LOGIN_CONFIG_KEY = 'meta_whatsapp_login_config_id';
+
     public static function signupMode(): string
     {
         return \App\Models\PlatformSetting::get(self::PLATFORM_MODE_KEY) === 'embedded' ? 'embedded' : 'login';
@@ -445,6 +461,7 @@ class MetaConfigController extends Controller
 
         return response()->json([
             'config_id' => \App\Models\PlatformSetting::get(self::PLATFORM_CONFIG_KEY),
+            'login_config_id' => \App\Models\PlatformSetting::get(self::PLATFORM_LOGIN_CONFIG_KEY) ?: null,
             'meta_app_id' => $meta?->client_id,
             'meta_app_ready' => (bool) ($meta?->client_id && $meta?->client_secret),
             'mode' => self::signupMode(),
@@ -458,7 +475,14 @@ class MetaConfigController extends Controller
         $data = $request->validate([
             'config_id' => ['nullable', 'string', 'max:40', 'regex:/^[0-9]*$/'],
             'mode' => ['sometimes', 'in:login,embedded'],
-        ], ['config_id.regex' => 'The configuration ID is a number from Meta (WhatsApp > Embedded Signup > Configurations).']);
+            'login_config_id' => ['sometimes', 'nullable', 'string', 'max:40', 'regex:/^[0-9]*$/'],
+        ], [
+            'config_id.regex' => 'The configuration ID is a number from Meta (WhatsApp > Embedded Signup > Configurations).',
+            'login_config_id.regex' => 'The configuration ID is a number from Meta (Facebook Login for Business > Configurations).',
+        ]);
+        if ($request->has('login_config_id')) {
+            \App\Models\PlatformSetting::put(self::PLATFORM_LOGIN_CONFIG_KEY, (string) ($data['login_config_id'] ?? ''));
+        }
         // Embedded mode may be chosen before the configuration ID is saved: the answer says ready = false, and
         // platformApp() stays null (clients are not offered the Meta signup) until the ID is there.
         if ($request->has('config_id')) {

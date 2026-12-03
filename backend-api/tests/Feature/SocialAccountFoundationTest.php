@@ -532,6 +532,40 @@ class SocialAccountFoundationTest extends TestCase
         $this->assertStringNotContainsString('pages_manage_posts', $this->authorizationQuery($admin)['scope']);
     }
 
+    public function test_a_facebook_login_for_business_configuration_replaces_the_scope_list(): void
+    {
+        $superAdmin = $this->user(null, 'super_admin');
+        $admin = $this->user($this->tenant());
+
+        $this->actingAs($superAdmin)->postJson('/api/admin/social/provider-configs/meta', ['login_config_id' => '4452764248304410'])
+            ->assertOk()->assertJsonPath('data.login_config_id', '4452764248304410');
+
+        $query = $this->authorizationQuery($admin);
+        $this->assertSame('4452764248304410', $query['config_id']);
+        $this->assertSame('true', $query['override_default_response_type']);
+        $this->assertSame('code', $query['response_type']);
+        $this->assertArrayNotHasKey('scope', $query, 'Facebook Login for Business takes its permissions from the configuration');
+
+        // Clearing it goes back to the scope list.
+        $this->actingAs($superAdmin)->postJson('/api/admin/social/provider-configs/meta', ['login_config_id' => ''])
+            ->assertOk()->assertJsonPath('data.login_config_id', null);
+        $query = $this->authorizationQuery($admin);
+        $this->assertArrayNotHasKey('config_id', $query);
+        $this->assertStringStartsWith('pages_show_list', $query['scope']);
+    }
+
+    public function test_the_login_configuration_id_must_be_a_meta_number(): void
+    {
+        $superAdmin = $this->user(null, 'super_admin');
+
+        $this->actingAs($superAdmin)->postJson('/api/admin/social/provider-configs/meta', ['login_config_id' => 'abc'])
+            ->assertStatus(422)->assertJsonValidationErrors('login_config_id');
+        $this->actingAs($superAdmin)->postJson('/api/admin/social/provider-configs/linkedin', ['login_config_id' => '123'])
+            ->assertStatus(422)->assertJsonValidationErrors('login_config_id');
+        $this->actingAs($this->user($this->tenant()))->postJson('/api/admin/social/provider-configs/meta', ['login_config_id' => '123'])
+            ->assertForbidden();
+    }
+
     public function test_an_unknown_permission_group_is_refused(): void
     {
         $this->actingAs($this->user(null, 'super_admin'))->postJson('/api/admin/social/provider-configs/meta', [
