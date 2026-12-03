@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\MetaGraph;
+
 use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\WhatsAppSession;
@@ -14,7 +16,7 @@ use Throwable;
 
 class MetaConfigController extends Controller
 {
-    protected const API_VERSION = 'v18.0';
+    protected const API_VERSION = MetaGraph::VERSION;
 
     /**
      * GET /api/whatsapp/meta-config — current config for this account.

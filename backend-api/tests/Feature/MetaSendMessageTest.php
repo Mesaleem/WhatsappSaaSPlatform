@@ -392,7 +392,7 @@ class MetaSendMessageTest extends TestCase
     {
         Http::fake(function () {
             throw new \Illuminate\Http\Client\ConnectionException(
-                'cURL error 6: Could not resolve host: graph.facebook.com for https://graph.facebook.com/v18.0/'.self::PHONE_ID.'/messages'
+                'cURL error 6: Could not resolve host: graph.facebook.com for https://graph.facebook.com/v27.0/'.self::PHONE_ID.'/messages'
             );
         });
         $t = $this->makeMetaTenant();

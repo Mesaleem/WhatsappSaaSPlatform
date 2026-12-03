@@ -2,6 +2,8 @@
 
 namespace App\Services\Leads;
 
+use App\Support\MetaGraph;
+
 use App\Models\Account;
 use App\Models\Lead;
 use App\Models\SocialAccount;
@@ -52,7 +54,7 @@ use Throwable;
  */
 class MetaLeadWebhookHandler
 {
-    private const API_VERSION = 'v18.0';
+    private const API_VERSION = MetaGraph::VERSION;
 
     /**
      * Phase 5 P5-A -- the message_dispatch_logs.source written for both

@@ -24,7 +24,7 @@ declare global {
   }
 }
 
-const SDK_VERSION = 'v18.0'; // matches backend MetaConfigController::API_VERSION
+const SDK_VERSION = 'v27.0'; // matches backend MetaGraph::VERSION (app/Support/MetaGraph.php)
 let loadedForAppId: string | null = null;
 let loadingPromise: Promise<void> | null = null;
 

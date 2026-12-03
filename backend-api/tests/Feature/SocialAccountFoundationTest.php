@@ -98,7 +98,7 @@ class SocialAccountFoundationTest extends TestCase
                 return Http::response(['access_token' => self::PAGE_TOKEN, 'id' => 'page-1']);
             }
 
-            if (preg_match('#/v18\.0/me\?#', $url) || str_ends_with(parse_url($url, PHP_URL_PATH) ?? '', '/me')) {
+            if (preg_match('#/v27\.0/me\?#', $url) || str_ends_with(parse_url($url, PHP_URL_PATH) ?? '', '/me')) {
                 return Http::response($this->graph['me'][1], $this->graph['me'][0]);
             }
 

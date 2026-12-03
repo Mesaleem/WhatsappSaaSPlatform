@@ -2,6 +2,8 @@
 
 namespace App\Services\Comments;
 
+use App\Support\MetaGraph;
+
 use App\Models\CommentAutomationEvent;
 use App\Models\CommentAutomationRule;
 use App\Models\SocialAccount;
@@ -44,7 +46,7 @@ use Throwable;
  */
 class CommentAutomationService
 {
-    private const API_VERSION = 'v19.0';
+    private const API_VERSION = MetaGraph::VERSION;
 
     /**
      * @param array<string, mixed> $entry One element of the webhook

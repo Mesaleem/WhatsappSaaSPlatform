@@ -370,7 +370,7 @@ class CrmMetaAdsCaptureIntegrationTest extends TestCase
         $this->assertDatabaseCount('contacts', 1);
         // No Graph fetch or send on a redelivery: the existing guard still exits first.
         $this->assertCount($callsAfterFirst, Http::recorded());
-        $this->assertSame(1, Http::recorded()->filter(fn ($pair) => str_contains($pair[0]->url(), 'graph.facebook.com/v18.0/LG-200'))->count());
+        $this->assertSame(1, Http::recorded()->filter(fn ($pair) => str_contains($pair[0]->url(), 'graph.facebook.com/v27.0/LG-200'))->count());
     }
 
     public function test_a_redelivered_ctwa_message_creates_nothing_new(): void

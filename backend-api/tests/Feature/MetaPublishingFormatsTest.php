@@ -109,7 +109,7 @@ class MetaPublishingFormatsTest extends TestCase
         $outcome = app(MetaPublisher::class)->publish($this->asset('facebook_page'), new PublishRequest('facebook', 'New reel', 'https://cdn.example.com/r.mp4', 'video', 'reel'));
 
         $this->assertSame([PublishOutcome::PUBLISHED, 'V9'], [$outcome->status, $outcome->externalId]);
-        $this->assertSame(['POST /PG1/video_reels', 'POST /video-upload/v19.0/V9', 'POST /PG1/video_reels'], array_map(
+        $this->assertSame(['POST /PG1/video_reels', 'POST /video-upload/v27.0/V9', 'POST /PG1/video_reels'], array_map(
             fn ($c) => $c['method'].' '.preg_replace('#^https://graph\.facebook\.com/v[0-9.]+|^https://rupload\.facebook\.com#', '', $c['url']),
             $this->calls,
         ));

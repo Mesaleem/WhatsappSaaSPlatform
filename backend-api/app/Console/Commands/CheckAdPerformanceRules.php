@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Support\MetaGraph;
+
 use App\Models\AdAttribution;
 use App\Models\AdCampaign;
 use App\Models\AdCampaignDailyMetric;
@@ -281,7 +283,7 @@ class CheckAdPerformanceRules extends Command
         }
         try {
             $response = \Illuminate\Support\Facades\Http::withToken((string) $token)->timeout(10)
-                ->get('https://graph.facebook.com/v19.0/'.$campaign->meta_campaign_id, ['fields' => 'effective_status']);
+                ->get(MetaGraph::BASE_URL.'/'.$campaign->meta_campaign_id, ['fields' => 'effective_status']);
         } catch (Throwable) {
             return null;
         }

@@ -2,6 +2,8 @@
 
 namespace App\Services\Social;
 
+use App\Support\MetaGraph;
+
 use App\Models\SocialAccount;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -22,7 +24,7 @@ use Throwable;
  */
 class MetaPageWebhookSubscriber
 {
-    private const GRAPH_API_VERSION = 'v19.0';
+    private const GRAPH_API_VERSION = MetaGraph::VERSION;
 
     public const FIELDS = ['leadgen', 'feed', 'messages'];
 

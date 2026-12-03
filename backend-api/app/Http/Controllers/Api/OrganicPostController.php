@@ -129,6 +129,32 @@ class OrganicPostController extends Controller
         return response()->json(['data' => $this->present($post->fresh())]);
     }
 
+    /**
+     * DELETE /api/social/organic-posts/{id} — removes the post from WapHub, and a published Facebook
+     * Page post from Facebook too (see OrganicPublishService::delete()).
+     */
+    public function destroy(Request $request, OrganicPublishService $service, int $id): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+        $post = OrganicPost::query()->forAccount($account->id)->findOrFail($id);
+
+        try {
+            $result = $service->delete($post);
+        } catch (SocialConnectionException $e) {
+            return $e->render();
+        } catch (PublishingDenied $e) {
+            return $e->render();
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'deleted' => true,
+            'removed_from_platform' => $result['removed_from_platform'],
+            'message' => $result['note'] ?? ($result['removed_from_platform'] ? 'The post was deleted from Facebook and WapHub.' : 'The post was deleted.'),
+        ]);
+    }
+
     /** POST /api/social/organic-posts/{id}/retry — failed / reconnect-required only; queued to send now. */
     public function retry(Request $request, OrganicPublishService $service, int $id): JsonResponse
     {

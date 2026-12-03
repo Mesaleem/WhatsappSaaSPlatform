@@ -152,6 +152,75 @@ class SocialPublishingTest extends TestCase
         return $this->attempted;
     }
 
+    // ================================================================== delete (2026-12-03)
+
+    public function test_deleting_a_published_facebook_post_deletes_it_on_facebook_and_here(): void
+    {
+        $account = $this->tenant();
+        $page = $this->page($account);
+        $post = $this->scheduledPost($account, $page, ['status' => OrganicPost::STATUS_PUBLISHED, 'external_post_id' => 'PG_1_99', 'published_at' => now()]);
+        $this->graph = [200, ['success' => true]];
+
+        $this->actingAs($this->user($account))->deleteJson("/api/social/organic-posts/{$post->id}")
+            ->assertOk()->assertJsonPath('removed_from_platform', true);
+
+        $this->assertNull(OrganicPost::find($post->id));
+        Http::assertSent(fn (HttpRequest $r) => $r->method() === 'DELETE' && str_ends_with($r->url(), '/PG_1_99') && $r->hasHeader('Authorization', 'Bearer '.self::TOKEN));
+    }
+
+    public function test_a_post_already_deleted_on_facebook_is_removed_here_without_an_error(): void
+    {
+        $account = $this->tenant();
+        $post = $this->scheduledPost($account, $this->page($account), ['status' => OrganicPost::STATUS_PUBLISHED, 'external_post_id' => 'PG_1_98']);
+        $this->graph = $this->graphError(100, 33);
+
+        $this->actingAs($this->user($account))->deleteJson("/api/social/organic-posts/{$post->id}")
+            ->assertOk()->assertJsonPath('removed_from_platform', false)->assertJsonPath('message', 'The post was already deleted on Facebook; it is now removed from WapHub too.');
+        $this->assertNull(OrganicPost::find($post->id));
+    }
+
+    public function test_facebook_refusing_the_delete_keeps_the_post(): void
+    {
+        $account = $this->tenant();
+        $post = $this->scheduledPost($account, $this->page($account), ['status' => OrganicPost::STATUS_PUBLISHED, 'external_post_id' => 'PG_1_97']);
+        $this->graph = $this->graphError(10);
+
+        $this->actingAs($this->user($account))->deleteJson("/api/social/organic-posts/{$post->id}")->assertStatus(422);
+        $this->assertNotNull(OrganicPost::find($post->id));
+    }
+
+    public function test_an_instagram_post_is_removed_here_only_and_scheduled_or_failed_posts_need_no_meta_call(): void
+    {
+        $account = $this->tenant();
+        $ig = $this->instagram($account);
+        $user = $this->user($account);
+        $igPost = $this->scheduledPost($account, $ig, ['platform' => 'instagram', 'status' => OrganicPost::STATUS_PUBLISHED, 'external_post_id' => 'IGM_1']);
+        $scheduled = $this->scheduledPost($account, $this->page($account), ['scheduled_at' => now()->addDay()]);
+
+        $this->actingAs($user)->deleteJson("/api/social/organic-posts/{$igPost->id}")
+            ->assertOk()->assertJsonPath('removed_from_platform', false)->assertJsonPath('message', fn (string $m) => str_contains($m, 'Instagram app'));
+        $this->actingAs($user)->deleteJson("/api/social/organic-posts/{$scheduled->id}")->assertOk();
+
+        $this->assertSame(0, OrganicPost::where('account_id', $account->id)->count());
+        $this->assertSame(0, $this->providerCalls());
+    }
+
+    public function test_a_post_being_published_or_of_another_account_cannot_be_deleted(): void
+    {
+        $account = $this->tenant();
+        $page = $this->page($account);
+        $busy = $this->scheduledPost($account, $page, ['status' => OrganicPost::STATUS_PUBLISHING]);
+        $other = $this->tenant();
+        $foreign = $this->scheduledPost($other, $this->page($other), ['status' => OrganicPost::STATUS_PUBLISHED, 'external_post_id' => 'X_1']);
+
+        $this->actingAs($this->user($account))->deleteJson("/api/social/organic-posts/{$busy->id}")->assertStatus(409)->assertJsonPath('error_code', 'POST_BUSY');
+        $this->actingAs($this->user($account))->deleteJson("/api/social/organic-posts/{$foreign->id}")->assertNotFound();
+
+        $this->assertNotNull(OrganicPost::find($busy->id));
+        $this->assertNotNull(OrganicPost::find($foreign->id));
+        $this->assertSame(0, $this->providerCalls());
+    }
+
     // ================================================================== manual
 
     public function test_publish_now_posts_to_the_page_and_records_a_published_manual_post(): void

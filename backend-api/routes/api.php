@@ -1378,6 +1378,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/{id}', [OrganicPostController::class, 'show'])->whereNumber('id');
             Route::post('/{id}/cancel', [OrganicPostController::class, 'cancel'])->whereNumber('id');
             Route::post('/{id}/retry', [OrganicPostController::class, 'retry'])->whereNumber('id');
+            Route::delete('/{id}', [OrganicPostController::class, 'destroy'])->whereNumber('id');
         });
 
         // Super Admin in Global View: target.account falls back to the Platform (Super Admin) account (the same

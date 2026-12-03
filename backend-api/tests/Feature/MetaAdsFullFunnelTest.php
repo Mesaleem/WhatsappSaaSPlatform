@@ -114,7 +114,7 @@ class MetaAdsFullFunnelTest extends TestCase
     public function test_a_sales_ad_optimises_for_the_chosen_pixel_event(): void
     {
         $user = $this->tenantUser();
-        $this->graph['#^GET /v19\.0/act_\d+/adspixels$#'] = ['data' => [['id' => '5550001', 'name' => 'Shop pixel', 'last_fired_time' => '2026-12-01T10:00:00+0000']]];
+        $this->graph['#^GET /v27\.0/act_\d+/adspixels$#'] = ['data' => [['id' => '5550001', 'name' => 'Shop pixel', 'last_fired_time' => '2026-12-01T10:00:00+0000']]];
         $this->actingAs($user)->getJson('/api/social/ads/pixels')->assertOk()->assertJsonPath('data.0.id', '5550001')->assertJsonPath('data.0.name', 'Shop pixel');
 
         $sales = $this->payload(['objective' => 'SALES', 'creative' => ['call_to_action' => 'SHOP_NOW']]);
@@ -139,7 +139,7 @@ class MetaAdsFullFunnelTest extends TestCase
     public function test_pincodes_localities_jobs_and_interests_are_targeted_exactly(): void
     {
         $user = $this->tenantUser();
-        $this->graph['#^GET /v19\.0/search$#'] = ['data' => [
+        $this->graph['#^GET /v27\.0/search$#'] = ['data' => [
             ['id' => '1001', 'name' => 'Software Engineer', 'audience_size_lower_bound' => 1000, 'audience_size_upper_bound' => 2000],
         ]];
         $this->actingAs($user)->getJson('/api/social/ads/targeting-search?category=work_positions&q=Softw')->assertOk()
@@ -199,7 +199,7 @@ class MetaAdsFullFunnelTest extends TestCase
     public function test_a_video_without_a_cover_uses_metas_thumbnail_or_asks_for_one(): void
     {
         $user = $this->tenantUser();
-        $this->graph['#^GET /v19\.0/VID-\d+$#'] = ['picture' => 'https://scontent.example.test/thumb.jpg'];
+        $this->graph['#^GET /v27\.0/VID-\d+$#'] = ['picture' => 'https://scontent.example.test/thumb.jpg'];
         $this->actingAs($user)->postJson('/api/social/ads/launch', $this->payload(['creative' => ['image_url' => 'https://cdn.example.test/ad.mp4']]))->assertCreated();
         $this->assertSame('https://scontent.example.test/thumb.jpg', $this->posted('/adcreatives')['object_story_spec']['video_data']['image_url']);
     }
@@ -207,9 +207,9 @@ class MetaAdsFullFunnelTest extends TestCase
     public function test_the_estimate_gives_daily_reach_and_results_for_the_budget(): void
     {
         $user = $this->tenantUser();
-        $this->graph['#^GET /v19\.0/act_\d+/reachestimate$#'] = ['data' => ['users_lower_bound' => 900000, 'users_upper_bound' => 1100000]];
-        $this->graph['#^GET /v19\.0/act_\d+$#'] = ['currency' => 'INR', 'account_status' => 1];
-        $this->graph['#^GET /v19\.0/act_\d+/delivery_estimate$#'] = ['data' => [['daily_outcomes_curve' => [
+        $this->graph['#^GET /v27\.0/act_\d+/reachestimate$#'] = ['data' => ['users_lower_bound' => 900000, 'users_upper_bound' => 1100000]];
+        $this->graph['#^GET /v27\.0/act_\d+$#'] = ['currency' => 'INR', 'account_status' => 1];
+        $this->graph['#^GET /v27\.0/act_\d+/delivery_estimate$#'] = ['data' => [['daily_outcomes_curve' => [
             ['spend' => 0, 'reach' => 0, 'actions' => 0],
             ['spend' => 40000, 'reach' => 4000, 'actions' => 20],   // ₹400
             ['spend' => 60000, 'reach' => 5000, 'actions' => 30],   // ₹600
@@ -231,7 +231,7 @@ class MetaAdsFullFunnelTest extends TestCase
     public function test_location_search_works_without_an_ad_account_using_the_page_or_the_platform_app(): void
     {
         $user = $this->tenantUser();
-        $this->graph['#^GET /v19\.0/search$#'] = ['data' => [['key' => '1234567', 'type' => 'neighborhood', 'name' => 'Vikhroli', 'region' => 'Maharashtra', 'country_code' => 'IN', 'country_name' => 'India']]];
+        $this->graph['#^GET /v27\.0/search$#'] = ['data' => [['key' => '1234567', 'type' => 'neighborhood', 'name' => 'Vikhroli', 'region' => 'Maharashtra', 'country_code' => 'IN', 'country_name' => 'India']]];
         SocialAccount::where('account_id', $user->account_id)->where('asset_type', 'meta_ad_account')->delete();
         SocialAccount::where('account_id', $user->account_id)->where('asset_type', 'facebook_page')->firstOrFail()->update(['access_token' => 'PAGE-token']);
 

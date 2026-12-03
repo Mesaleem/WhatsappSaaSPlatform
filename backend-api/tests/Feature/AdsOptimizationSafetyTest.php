@@ -94,7 +94,7 @@ class AdsOptimizationSafetyTest extends TestCase
     /** @return list<string> */
     private function writes(): array
     {
-        return array_values(array_filter($this->calls, fn (string $c) => str_starts_with($c, 'POST /v19.0/')));
+        return array_values(array_filter($this->calls, fn (string $c) => str_starts_with($c, 'POST /v27.0/')));
     }
 
     public function test_only_active_campaigns_are_evaluated_and_none_is_ever_relaunched_or_resumed(): void
@@ -167,7 +167,7 @@ class AdsOptimizationSafetyTest extends TestCase
         $this->assertSame(AdCampaign::STATUS_ACTIVE, $fine->fresh()->status, "another tenant's campaign is never affected");
         $this->assertSame($a->id, AdCampaignDailyMetric::where('ad_campaign_id', $trip->id)->value('account_id'));
         $this->assertSame($b->id, AdCampaignDailyMetric::where('ad_campaign_id', $fine->id)->value('account_id'));
-        $this->assertSame(['POST /v19.0/'.$trip->meta_campaign_id], $this->writes());
+        $this->assertSame(['POST /v27.0/'.$trip->meta_campaign_id], $this->writes());
     }
 
     public function test_conversion_values_and_attribution_do_not_influence_the_rule(): void

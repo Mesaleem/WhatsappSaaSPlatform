@@ -465,6 +465,57 @@ class OrganicPublishService
     }
 
     /**
+     * 2026-12-03 — delete a post from WapHub and, for a published Facebook Page post, from Facebook
+     * too. A post already deleted on Facebook is simply removed here. Instagram's API cannot delete
+     * posts, so an Instagram post is only removed from WapHub (the note says so). A post being
+     * published right now cannot be deleted until it finishes.
+     *
+     * @return array{removed_from_platform: bool, note: string|null}
+     *
+     * @throws PublishingDenied|SocialConnectionException|RuntimeException
+     */
+    public function delete(OrganicPost $post): array
+    {
+        if (in_array($post->status, [OrganicPost::STATUS_PUBLISHING, OrganicPost::STATUS_PENDING], true)) {
+            throw PublishingDenied::conflict('This post is being published right now. Wait until it finishes, then delete it.', 'POST_BUSY');
+        }
+
+        $removed = false;
+        $note = null;
+
+        if ($post->status === OrganicPost::STATUS_PUBLISHED && $post->external_post_id) {
+            if ($post->platform === 'facebook') {
+                $page = SocialAccount::query()->forAccount($post->account_id)->find($post->social_account_id);
+
+                if ($page && $page->access_token) {
+                    try {
+                        $removed = app(Publishing\MetaPublisher::class)->deleteFacebookPost($page, (string) $post->external_post_id);
+                        $note = $removed ? null : 'The post was already deleted on Facebook; it is now removed from WapHub too.';
+                    } catch (ProviderRequestFailed $e) {
+                        if ($result = $this->connections->observe($page, $e, 'organic.delete')) {
+                            throw SocialConnectionException::for($page, $result->status, $result->reason);
+                        }
+
+                        throw new RuntimeException('Facebook did not allow deleting this post: '.mb_substr($e->getMessage(), 0, 200));
+                    } catch (PublishUnreachable) {
+                        throw new RuntimeException('Facebook could not be reached to delete the post. Try again in a minute.');
+                    }
+                } else {
+                    $note = 'The Facebook Page is no longer connected, so the post was removed from WapHub only. Delete it on Facebook yourself.';
+                }
+            } elseif ($post->platform === 'instagram') {
+                $note = 'Instagram does not let apps delete posts. It was removed from WapHub; delete it in the Instagram app.';
+            } else {
+                $note = 'The post was removed from WapHub only. Delete it on '.ucfirst((string) $post->platform).' yourself.';
+            }
+        }
+
+        $post->delete();
+
+        return ['removed_from_platform' => $removed, 'note' => $note];
+    }
+
+    /**
      * Retry a failed / reconnect-required post: re-checks the target and the
      * connection, then queues it for the scheduler to send now.
      *

@@ -2,6 +2,8 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Support\MetaGraph;
+
 use App\Models\Account;
 use App\Models\MetaFlow;
 use App\Models\WhatsAppSession;
@@ -26,7 +28,7 @@ use Throwable;
  */
 class MetaFlowService
 {
-    private const GRAPH = 'https://graph.facebook.com/v19.0';
+    private const GRAPH = MetaGraph::BASE_URL;
 
     public function sync(MetaFlow $flow): MetaFlow
     {

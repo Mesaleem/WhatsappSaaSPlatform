@@ -2,6 +2,8 @@
 
 namespace App\Services\Ads;
 
+use App\Support\MetaGraph;
+
 use App\Models\Account;
 use App\Models\AdCampaign;
 use App\Models\SocialAccount;
@@ -27,7 +29,7 @@ use Throwable;
  * Business Manager / Ad Account / payment method to launch a real
  * campaign against, and launching one for real spends the tenant's ad
  * budget. Every request shape below follows Meta's PUBLISHED Marketing
- * API v19.0 contract as accurately as documentation allows, but is
+ * API v27.0 contract (MetaGraph::VERSION) as accurately as documentation allows, but is
  * [Hypothesis] until verified against a live call — see the Phase 3
  * audit report for the specific mapping decisions this class makes and
  * why. Structural correctness (types, required fields per this app's own
@@ -47,7 +49,7 @@ use Throwable;
  */
 class MetaAdsService
 {
-    private const API_VERSION = 'v19.0';
+    private const API_VERSION = MetaGraph::VERSION;
 
     /**
      * User-facing objective (this API's own vocabulary, see AdCampaign::
@@ -127,13 +129,15 @@ class MetaAdsService
         // 2026-12-02 (owner: "where should the ad show — like Facebook"): the rest of Meta's
         // manual placements. [Fact] documented position values per platform.
         'facebook_marketplace' => ['facebook', 'marketplace'],
-        'facebook_video_feeds' => ['facebook', 'video_feeds'],
+        // Meta retired Facebook Video feeds (v24+); its replacement is Reels, so an old choice still delivers.
+        'facebook_video_feeds' => ['facebook', 'facebook_reels'],
         'facebook_right_column' => ['facebook', 'right_hand_column'],
         'facebook_search' => ['facebook', 'search'],
         'facebook_instream_video' => ['facebook', 'instream_video'],
         'instagram_explore' => ['instagram', 'explore'],
         'instagram_profile_feed' => ['instagram', 'profile_feed'],
-        'messenger_stories' => ['messenger', 'story'],
+        // Meta removed Messenger Stories in every API version (Oct 2026): still accepted from old drafts, never sent.
+        'messenger_stories' => null,
         'audience_network' => ['audience_network', 'classic'],
     ];
 
@@ -822,6 +826,9 @@ class MetaAdsService
             'age_max' => $targeting['age_max'],
             ...(isset(self::GENDER_CODES[$targeting['gender'] ?? 'all']) ? ['genders' => self::GENDER_CODES[$targeting['gender']]] : []),
             ...$this->buildDetailedTargeting($accessToken, $targeting),
+            // Marketing API v23+ turns Advantage+ audience on by default, which makes the age and gender
+            // above mere suggestions. Say explicitly that the chosen audience is the audience.
+            'targeting_automation' => ['advantage_audience' => 0],
         ];
     }
 
@@ -1064,11 +1071,19 @@ class MetaAdsService
 
         $targeting = [];
         foreach ($placements as $placement) {
+            if (self::PLACEMENTS[$placement] === null) {
+                continue;
+            }
             [$platform, $position] = self::PLACEMENTS[$placement];
             $targeting['publisher_platforms'][] = $platform;
             $targeting["{$platform}_positions"][] = $position;
         }
-        $targeting['publisher_platforms'] = array_values(array_unique($targeting['publisher_platforms']));
+        if ($targeting === []) {
+            return [];
+        }
+        foreach ($targeting as $key => $values) {
+            $targeting[$key] = array_values(array_unique($values));
+        }
 
         return $targeting;
     }
@@ -1262,6 +1277,8 @@ class MetaAdsService
             // generic lead/traffic/engagement campaign with no housing,
             // employment, credit, social-issue, or political content.
             'special_ad_categories' => [],
+            // The budget lives on the ad set (no campaign budget): Marketing API v24+ requires this flag then.
+            'is_adset_budget_sharing_enabled' => false,
         ]);
 
         return $this->createdId($response);
@@ -1537,11 +1554,11 @@ class MetaAdsService
             'name' => $creative['headline'],
             'object_story_spec' => array_filter([
                 'page_id' => $page->provider_id,
-                // [Hypothesis] v19 object_story_spec.instagram_actor_id = the
+                // object_story_spec.instagram_user_id (was instagram_actor_id before v22) = the
                 // connected Instagram business account, so Instagram placements
                 // show the tenant's own IG identity (Meta otherwise falls back to
                 // the Page). Sent only when an Instagram asset is connected.
-                'instagram_actor_id' => $instagramActorId,
+                'instagram_user_id' => $instagramActorId,
                 'link_data' => $linkData,
             ], fn ($v) => $v !== null),
         ]);
@@ -1585,7 +1602,7 @@ class MetaAdsService
             'name' => $creative['headline'],
             'object_story_spec' => array_filter([
                 'page_id' => $page->provider_id,
-                'instagram_actor_id' => $instagramActorId,
+                'instagram_user_id' => $instagramActorId,
                 'video_data' => array_filter([
                     'video_id' => $videoId,
                     'image_url' => (string) $cover,

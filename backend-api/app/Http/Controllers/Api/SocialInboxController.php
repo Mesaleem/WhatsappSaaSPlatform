@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\MetaGraph;
+
 use App\Http\Controllers\Concerns\ResolvesTenantAccount;
 use App\Http\Controllers\Controller;
 use App\Models\Account;
@@ -64,7 +66,7 @@ class SocialInboxController extends Controller
 {
     use ResolvesTenantAccount;
 
-    private const API_VERSION = 'v19.0';
+    private const API_VERSION = MetaGraph::VERSION;
 
     /** message_dispatch_logs.source for a WhatsApp reply to a lead thread (P5-2). */
     public const DISPATCH_SOURCE = 'social_inbox';

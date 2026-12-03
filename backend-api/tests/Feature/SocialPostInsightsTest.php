@@ -140,8 +140,8 @@ class SocialPostInsightsTest extends TestCase
     {
         $this->graph = [
             '/PG_111/insights' => [200, ['data' => [
-                ['name' => 'post_impressions', 'period' => 'lifetime', 'values' => [['value' => 500]]],
-                ['name' => 'post_impressions_unique', 'period' => 'lifetime', 'values' => [['value' => 300]]],
+                ['name' => 'post_media_view', 'period' => 'lifetime', 'values' => [['value' => 500]]],
+                ['name' => 'post_total_media_view_unique', 'period' => 'lifetime', 'values' => [['value' => 300]]],
                 ['name' => 'post_clicks', 'period' => 'lifetime', 'values' => [['value' => 0]]],
             ]]],
             '/PG_111' => [200, ['id' => 'PG_111', 'reactions' => ['summary' => ['total_count' => 12]], 'comments' => ['summary' => ['total_count' => 3]], 'shares' => ['count' => 2]]],
@@ -178,7 +178,7 @@ class SocialPostInsightsTest extends TestCase
         $this->assertNotNull($response->json('data.fetched_at'));
         $this->assertStringNotContainsString(self::TOKEN, $response->getContent());
         $this->assertStringNotContainsString('claim_token', $response->getContent());
-        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), '/PG_111/insights') && str_contains(urldecode($r->url()), 'metric=post_impressions,post_impressions_unique,post_clicks'));
+        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), '/PG_111/insights') && str_contains(urldecode($r->url()), 'metric=post_media_view,post_total_media_view_unique,post_clicks'));
         $this->assertSame(2, $this->attempted);
 
         $row = OrganicPostInsight::sole();
@@ -195,8 +195,6 @@ class SocialPostInsightsTest extends TestCase
         $post = $this->organicPost($account, $page, ['external_post_id' => 'VID_9', 'media_type' => 'video', 'media_url' => 'https://x/v.mp4']);
         $this->graph = [
             '/VID_9/video_insights' => [200, ['data' => [
-                ['name' => 'total_video_impressions', 'values' => [['value' => 900]]],
-                ['name' => 'total_video_impressions_unique', 'values' => [['value' => 700]]],
                 ['name' => 'total_video_views', 'values' => [['value' => 250]]],
                 ['name' => 'total_video_avg_time_watched', 'values' => [['value' => 8200]]],
             ]]],
@@ -207,7 +205,7 @@ class SocialPostInsightsTest extends TestCase
             ->assertJsonPath('data.state', 'ok')
             ->assertJsonPath('data.metrics.video_views.value', 250)
             ->assertJsonPath('data.metrics.video_avg_watch_time_ms.value', 8200)
-            ->assertJsonPath('data.metrics.impressions.value', 900)
+            ->assertJsonPath('data.metrics.impressions.reason', 'not_supported') // removed by Meta, no replacement
             ->assertJsonPath('data.metrics.comments.value', 0)
             ->assertJsonPath('data.metrics.shares.reason', 'not_supported')
             ->assertJsonPath('data.metrics.clicks.reason', 'not_supported');
@@ -220,7 +218,7 @@ class SocialPostInsightsTest extends TestCase
         $post = $this->organicPost($account, $ig, ['external_post_id' => 'IGM_1', 'media_type' => 'image', 'media_url' => 'https://x/i.jpg']);
         $this->graph = [
             '/IGM_1/insights' => [200, ['data' => [
-                ['name' => 'impressions', 'values' => [['value' => 1200]]],
+                ['name' => 'views', 'values' => [['value' => 1200]]],
                 ['name' => 'reach', 'values' => [['value' => 800]]],
                 ['name' => 'saved', 'values' => [['value' => 14]]],
                 ['name' => 'shares', 'total_value' => ['value' => 6]],
@@ -296,9 +294,9 @@ class SocialPostInsightsTest extends TestCase
                 return $this->graphError(100);
             }
 
-            $name = str_contains($metric, 'post_impressions_unique') ? 'post_impressions_unique' : 'post_impressions';
+            $name = str_contains($metric, 'post_total_media_view_unique') ? 'post_total_media_view_unique' : 'post_media_view';
 
-            return [200, ['data' => [['name' => $name, 'values' => [['value' => $name === 'post_impressions' ? 50 : 40]]]]]];
+            return [200, ['data' => [['name' => $name, 'values' => [['value' => $name === 'post_media_view' ? 50 : 40]]]]]];
         }] + $this->graph;
 
         $this->refresh($this->user($account), $post)->assertOk()

@@ -98,7 +98,7 @@ class AdsBudgetScheduleTest extends TestCase
 
     private function adAccountIs(array $fields): void
     {
-        $this->graph['#^GET /v19\.0/act_\d+$#'] = $fields + ['currency' => 'INR', 'name' => 'Acme INR'];
+        $this->graph['#^GET /v27\.0/act_\d+$#'] = $fields + ['currency' => 'INR', 'name' => 'Acme INR'];
     }
 
     private function running(Account $account, array $attributes = []): AdCampaign
@@ -259,7 +259,7 @@ class AdsBudgetScheduleTest extends TestCase
         $account = $this->tenant();
         $ended = $this->running($account, ['end_time' => now()->subHour()]);
         $stopped = $this->running($account);
-        $this->graph['#^GET /v19\.0/'.preg_quote($stopped->meta_campaign_id, '#').'$#'] = ['effective_status' => 'CAMPAIGN_PAUSED'];
+        $this->graph['#^GET /v27\.0/'.preg_quote($stopped->meta_campaign_id, '#').'$#'] = ['effective_status' => 'CAMPAIGN_PAUSED'];
 
         $this->artisan('ads:check-performance-rules')->assertSuccessful();
 

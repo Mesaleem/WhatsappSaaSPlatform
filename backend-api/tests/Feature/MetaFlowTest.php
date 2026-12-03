@@ -104,11 +104,11 @@ class MetaFlowTest extends TestCase
         $id = $this->draft($user);
 
         Http::fake([
-            'graph.facebook.com/v19.0/WABA1/flows' => Http::response(['id' => '9001'], 200),
-            'graph.facebook.com/v19.0/9001/assets' => Http::response(['success' => true, 'validation_errors' => []], 200),
-            'graph.facebook.com/v19.0/9001/publish' => Http::response(['success' => true], 200),
-            'graph.facebook.com/v19.0/9001?*' => Http::response(['id' => '9001', 'preview' => ['preview_url' => 'https://business.facebook.com/wa/manage/flows/9001/preview', 'expires_at' => '2026-11-18T00:00:00+0000']], 200),
-            'graph.facebook.com/v19.0/9001/deprecate' => Http::response(['success' => true], 200),
+            'graph.facebook.com/v27.0/WABA1/flows' => Http::response(['id' => '9001'], 200),
+            'graph.facebook.com/v27.0/9001/assets' => Http::response(['success' => true, 'validation_errors' => []], 200),
+            'graph.facebook.com/v27.0/9001/publish' => Http::response(['success' => true], 200),
+            'graph.facebook.com/v27.0/9001?*' => Http::response(['id' => '9001', 'preview' => ['preview_url' => 'https://business.facebook.com/wa/manage/flows/9001/preview', 'expires_at' => '2026-11-18T00:00:00+0000']], 200),
+            'graph.facebook.com/v27.0/9001/deprecate' => Http::response(['success' => true], 200),
         ]);
 
         $this->actingAs($user)->postJson(self::URL."/{$id}/sync")->assertOk()->assertJsonPath('data.meta_flow_id', '9001')->assertJsonPath('data.meta_validation_errors', []);
@@ -138,8 +138,8 @@ class MetaFlowTest extends TestCase
         $user = $this->adminOn('meta_growth');
         $id = $this->draft($user);
         Http::fake([
-            'graph.facebook.com/v19.0/WABA1/flows' => Http::response(['id' => '9002'], 200),
-            'graph.facebook.com/v19.0/9002/assets' => Http::response(['success' => true, 'validation_errors' => [
+            'graph.facebook.com/v27.0/WABA1/flows' => Http::response(['id' => '9002'], 200),
+            'graph.facebook.com/v27.0/9002/assets' => Http::response(['success' => true, 'validation_errors' => [
                 ['error' => 'INVALID_PROPERTY', 'error_type' => 'FLOW_JSON_ERROR', 'message' => 'Property "foo" is not allowed.', 'line_start' => 12],
             ]], 200),
         ]);

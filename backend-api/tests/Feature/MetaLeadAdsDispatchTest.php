@@ -89,12 +89,12 @@ class MetaLeadAdsDispatchTest extends TestCase
         $counter = 0;
 
         Http::fake([
-            'graph.facebook.com/v18.0/LG-*' => Http::response(['field_data' => [
+            'graph.facebook.com/v27.0/LG-*' => Http::response(['field_data' => [
                 ['name' => 'full_name', 'values' => ['Ada Lovelace']],
                 ['name' => 'phone_number', 'values' => ['+91 98765 43210']],
                 ['name' => 'email', 'values' => ['ada@example.com']],
             ]], 200),
-            "graph.facebook.com/v18.0/{$phoneId}/messages" => function () use ($sendStatus, &$counter) {
+            "graph.facebook.com/v27.0/{$phoneId}/messages" => function () use ($sendStatus, &$counter) {
                 $counter++;
 
                 return $sendStatus === 200

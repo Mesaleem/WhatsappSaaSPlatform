@@ -2,6 +2,8 @@
 
 namespace App\Services\Templates;
 
+use App\Support\MetaGraph;
+
 use App\Models\Account;
 use App\Models\MessageTemplate;
 use App\Models\WhatsAppSession;
@@ -30,7 +32,7 @@ use Throwable;
  */
 class MetaTemplateSubmitter
 {
-    private const GRAPH_API_VERSION = 'v19.0';
+    private const GRAPH_API_VERSION = MetaGraph::VERSION;
 
     /** @return array{name: string, meta_id: ?string, status: string} */
     public function submit(MessageTemplate $template, Account $account): array

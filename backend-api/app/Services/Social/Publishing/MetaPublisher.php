@@ -2,6 +2,8 @@
 
 namespace App\Services\Social\Publishing;
 
+use App\Support\MetaGraph;
+
 use App\Models\SocialAccount;
 use App\Services\Social\Publishing\Contracts\SocialInsightsProvider;
 use App\Services\Social\Publishing\Contracts\SocialPublisher;
@@ -26,11 +28,11 @@ use Throwable;
  * no second client):
  *
  *   facebook  post:  GET /{post}?fields=reactions/comments summaries,shares
- *                    + GET /{post}/insights?metric=post_impressions,post_impressions_unique,post_clicks
+ *                    + GET /{post}/insights?metric=post_media_view,post_total_media_view_unique,post_clicks
  *             video: GET /{video}?fields=reactions/comments summaries
- *                    + GET /{video}/video_insights?metric=total_video_impressions,…_unique,total_video_views,total_video_avg_time_watched
+ *                    + GET /{video}/video_insights?metric=total_video_views,total_video_avg_time_watched (no impressions/reach: removed by Meta)
  *   instagram GET /{media}?fields=like_count,comments_count,media_type,media_product_type
- *                    + GET /{media}/insights?metric=impressions,reach,saved,shares (image)
+ *                    + GET /{media}/insights?metric=views,reach,saved,shares (image)
  *                                              reach,saved,shares,views,ig_reels_avg_watch_time (video)
  *
  * The object call decides "post exists"; the insights edge is best-effort:
@@ -63,7 +65,7 @@ use Throwable;
  */
 class MetaPublisher implements SocialPublisher, SocialInsightsProvider
 {
-    private const GRAPH_API_VERSION = 'v19.0';
+    private const GRAPH_API_VERSION = MetaGraph::VERSION;
 
     /**
      * Graph error codes that mean "try again later": 1/2 unknown/temporary,
@@ -226,9 +228,10 @@ class MetaPublisher implements SocialPublisher, SocialInsightsProvider
         if ($isVideo) {
             $unavailable['shares'] = InsightsResult::REASON_NOT_SUPPORTED;
             $unavailable['clicks'] = InsightsResult::REASON_NOT_SUPPORTED;
+            // Meta removed total_video_impressions(_unique) in every API version (Jul 2026) with no replacement.
+            $unavailable['impressions'] = InsightsResult::REASON_NOT_SUPPORTED;
+            $unavailable['reach'] = InsightsResult::REASON_NOT_SUPPORTED;
             $this->collectInsights($token, "/{$id}/video_insights", [
-                'total_video_impressions' => 'impressions',
-                'total_video_impressions_unique' => 'reach',
                 'total_video_views' => 'video_views',
                 'total_video_avg_time_watched' => 'video_avg_watch_time_ms',
             ], $metrics, $unavailable);
@@ -237,9 +240,10 @@ class MetaPublisher implements SocialPublisher, SocialInsightsProvider
             $this->takeInt($metrics, $unavailable, 'shares', data_get($object, 'shares.count'));
             $unavailable['video_views'] = InsightsResult::REASON_NOT_SUPPORTED;
             $unavailable['video_avg_watch_time_ms'] = InsightsResult::REASON_NOT_SUPPORTED;
+            // post_impressions(_unique) were deprecated in every API version (2025-26); Meta's replacements are media views.
             $this->collectInsights($token, "/{$id}/insights", [
-                'post_impressions' => 'impressions',
-                'post_impressions_unique' => 'reach',
+                'post_media_view' => 'impressions',
+                'post_total_media_view_unique' => 'reach',
                 'post_clicks' => 'clicks',
             ], $metrics, $unavailable);
         }
@@ -272,7 +276,8 @@ class MetaPublisher implements SocialPublisher, SocialInsightsProvider
         } else {
             $unavailable['video_views'] = InsightsResult::REASON_NOT_SUPPORTED;
             $unavailable['video_avg_watch_time_ms'] = InsightsResult::REASON_NOT_SUPPORTED;
-            $map = ['impressions' => 'impressions', 'reach' => 'reach', 'saved' => 'saves', 'shares' => 'shares'];
+            // Instagram `impressions` is deprecated in every API version (Apr 2025); `views` replaces it.
+            $map = ['views' => 'impressions', 'reach' => 'reach', 'saved' => 'saves', 'shares' => 'shares'];
         }
 
         $this->collectInsights($token, "/{$id}/insights", $map, $metrics, $unavailable);
@@ -390,6 +395,30 @@ class MetaPublisher implements SocialPublisher, SocialInsightsProvider
         }
 
         $unavailable[$metric] ??= InsightsResult::REASON_NOT_REPORTED;
+    }
+
+    /**
+     * 2026-12-03 — deletes a published Facebook Page post (DELETE /{post-id} with the Page token,
+     * pages_manage_posts). False when Meta says it no longer exists (deleted on Facebook already).
+     * Instagram has no delete in its API, so this is Facebook only.
+     *
+     * @throws ProviderRequestFailed|PublishUnreachable
+     */
+    public function deleteFacebookPost(SocialAccount $page, string $externalPostId): bool
+    {
+        try {
+            $this->send(fn () => Http::withToken((string) $page->access_token)->timeout(20)->delete(
+                'https://graph.facebook.com/'.self::GRAPH_API_VERSION.'/'.rawurlencode($externalPostId)
+            ), 'Meta rejected deleting the post.');
+
+            return true;
+        } catch (ProviderRequestFailed $e) {
+            if ($this->isNotFound($e)) {
+                return false;
+            }
+
+            throw $e;
+        }
     }
 
     private function isNotFound(ProviderRequestFailed $failure): bool

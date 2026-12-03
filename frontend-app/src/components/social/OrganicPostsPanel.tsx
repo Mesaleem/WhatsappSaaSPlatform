@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import { AlertCircle, BarChart3, Loader2, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
+import { AlertCircle, BarChart3, CheckCircle2, Loader2, RefreshCw, RotateCcw, Trash2, XCircle } from 'lucide-react';
+import ConfirmModal from '../common/ConfirmModal';
 import { TableCard } from '../common/Card';
 import { indigo } from '../../theme/signalIndigo';
 import organicPostService from '../../services/organicPostService';
@@ -63,6 +64,10 @@ export default function OrganicPostsPanel({
   const [summary, setSummary] = useState<InsightsSummary | null>(null);
   const [insightsError, setInsightsError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  // 2026-12-03 — delete: the post waiting for confirmation, and what happened.
+  const [deleteTarget, setDeleteTarget] = useState<OrganicPost | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setIsLoading(true);
@@ -122,8 +127,55 @@ export default function OrganicPostsPanel({
       .finally(() => setBusyId(null));
   };
 
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    const post = deleteTarget;
+    setIsDeleting(true);
+    setError(null);
+    setNotice(null);
+    setConnectionError(null);
+    organicPostService
+      .remove(post.id)
+      .then((res) => {
+        setPosts((prev) => prev.filter((p) => p.id !== post.id));
+        setSummary((prev) => (prev ? { ...prev, posts: prev.posts.filter((p) => p.post_id !== post.id) } : prev));
+        setNotice(res.message);
+        setDeleteTarget(null);
+      })
+      .catch((err: unknown) => {
+        const connection = socialConnectionError(err);
+        if (connection) {
+          setConnectionError(connection);
+        } else {
+          setError(extractErrorMessage(err, 'Could not delete the post.'));
+        }
+        setDeleteTarget(null);
+      })
+      .finally(() => setIsDeleting(false));
+  };
+
+  const deleteMessage = (post: OrganicPost) =>
+    post.status !== 'published'
+      ? 'This post was never published. It will be removed from WapHub.'
+      : post.platform === 'facebook'
+        ? 'The post will be deleted from your Facebook Page and from WapHub. This cannot be undone.'
+        : post.platform === 'instagram'
+          ? 'Instagram does not let apps delete posts, so it will be removed from WapHub only. Delete it in the Instagram app as well.'
+          : 'The post will be removed from WapHub only. Delete it on the platform yourself.';
+
   return (
     <div className="mt-8" data-testid="organic-posts-panel">
+      {deleteTarget && (
+        <ConfirmModal
+          title="Delete this post?"
+          message={deleteMessage(deleteTarget)}
+          confirmLabel="Delete"
+          variant="danger"
+          isLoading={isDeleting}
+          onConfirm={confirmDelete}
+          onCancel={() => setDeleteTarget(null)}
+        />
+      )}
       <div className="mb-2 flex items-center justify-between">
         <h2 className="font-display text-base font-bold" style={{ color: indigo.ink }}>
           Organic Posts
@@ -143,6 +195,12 @@ export default function OrganicPostsPanel({
         <div className="mb-3">
           <SocialReconnectNotice info={connectionError} canManageSocialAccounts={canManageSocialAccounts} />
         </div>
+      )}
+      {notice && (
+        <DismissibleAlert className="mb-3 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0" />
+          {notice}
+        </DismissibleAlert>
       )}
       {error && (
         <DismissibleAlert className="mb-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -266,6 +324,18 @@ export default function OrganicPostsPanel({
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         {confirmRetryId === post.id ? 'Retry anyway' : 'Retry'}
+                      </button>
+                    )}
+                    {post.status !== 'publishing' && post.status !== 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(post)}
+                        disabled={busyId === post.id || isDeleting}
+                        aria-label={`Delete post: ${post.caption?.slice(0, 40) ?? ''}`}
+                        className="ml-2 inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
                       </button>
                     )}
                   </td>

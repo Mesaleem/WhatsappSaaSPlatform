@@ -128,7 +128,7 @@ class SuperAdminPlatformAdsTest extends TestCase
 
     private function adAccountIs(array $fields): void
     {
-        $this->graph['#^GET /v19\.0/act_\d+$#'] = $fields;
+        $this->graph['#^GET /v27\.0/act_\d+$#'] = $fields;
     }
 
     // ================================================================== Super Admin platform account
@@ -209,7 +209,7 @@ class SuperAdminPlatformAdsTest extends TestCase
     {
         $account = $this->tenant();
         $this->metaAssets($account);
-        $this->graph['#^GET /v19\.0/search$#'] = ['data' => [
+        $this->graph['#^GET /v27\.0/search$#'] = ['data' => [
             ['key' => '2295411', 'name' => 'Mumbai', 'type' => 'city', 'country_code' => 'IN', 'country_name' => 'India', 'region' => 'Maharashtra'],
             ['key' => '1740', 'name' => 'Maharashtra', 'type' => 'region', 'country_code' => 'IN', 'country_name' => 'India'],
             // 2026-12-02: pincodes and localities are targetable too; other Meta types are still dropped.
@@ -305,7 +305,7 @@ class SuperAdminPlatformAdsTest extends TestCase
     {
         $account = $this->tenant();
         $this->metaAssets($account);
-        $this->graph['#^GET /v19\.0/act_\d+/reachestimate$#'] = ['data' => ['users_lower_bound' => 120000, 'users_upper_bound' => 150000, 'estimate_ready' => true]];
+        $this->graph['#^GET /v27\.0/act_\d+/reachestimate$#'] = ['data' => ['users_lower_bound' => 120000, 'users_upper_bound' => 150000, 'estimate_ready' => true]];
         $body = ['targeting_specs' => ['age_min' => 25, 'age_max' => 35, 'gender' => 'male', 'locations' => [['key' => '2295411', 'type' => 'city', 'radius_km' => 20]]]];
 
         $this->actingAs($this->user($account))->postJson('/api/social/ads/reach-estimate', $body)->assertOk()
@@ -325,7 +325,7 @@ class SuperAdminPlatformAdsTest extends TestCase
         $this->metaAssets($account);
         $body = ['targeting_specs' => ['age_min' => 25, 'age_max' => 35, 'countries' => ['IN']]];
 
-        $this->graph['#^GET /v19\.0/act_\d+/reachestimate$#'] = ['data' => ['users_lower_bound' => -1, 'users_upper_bound' => -1]];
+        $this->graph['#^GET /v27\.0/act_\d+/reachestimate$#'] = ['data' => ['users_lower_bound' => -1, 'users_upper_bound' => -1]];
         $this->actingAs($this->user($account))->postJson('/api/social/ads/reach-estimate', $body)->assertOk()->assertExactJson(['data' => null]);
 
         $this->actingAs($this->user($account))->postJson('/api/social/ads/reach-estimate', ['targeting_specs' => ['age_min' => 25, 'age_max' => 35]])->assertStatus(422);
@@ -385,11 +385,11 @@ class SuperAdminPlatformAdsTest extends TestCase
         $user = $this->user($account);
 
         $this->actingAs($user)->postJson('/api/social/ads/launch', $this->payload())->assertCreated();
-        $this->assertSame('IG-'.$account->id, json_decode($this->sentTo('/adcreatives')['object_story_spec'], true)['instagram_actor_id']);
+        $this->assertSame('IG-'.$account->id, json_decode($this->sentTo('/adcreatives')['object_story_spec'], true)['instagram_user_id']);
 
         Http::fake(fn (HttpRequest $r) => Http::response(['id' => 'X'.uniqid()]));
         $this->actingAs($user)->postJson('/api/social/ads/launch', $this->payload(['campaign_name' => 'FB only', 'placements' => ['facebook_feed']]))->assertCreated();
-        $this->assertArrayNotHasKey('instagram_actor_id', json_decode($this->sentTo('/adcreatives')['object_story_spec'], true));
+        $this->assertArrayNotHasKey('instagram_user_id', json_decode($this->sentTo('/adcreatives')['object_story_spec'], true));
     }
 
     // ================================================================== currency, status, spend cap
@@ -424,7 +424,7 @@ class SuperAdminPlatformAdsTest extends TestCase
 
         $this->adAccountIs(['currency' => 'JPY', 'account_status' => 1, 'amount_spent' => '0', 'spend_cap' => '0']);
         Http::fake(function (HttpRequest $r) {
-            return str_starts_with($r->method().' '.parse_url($r->url(), PHP_URL_PATH), 'GET /v19.0/act_')
+            return str_starts_with($r->method().' '.parse_url($r->url(), PHP_URL_PATH), 'GET /v27.0/act_')
                 ? Http::response(['currency' => 'JPY', 'account_status' => 1, 'amount_spent' => '0', 'spend_cap' => '0'])
                 : Http::response(['id' => 'J'.uniqid()]);
         });

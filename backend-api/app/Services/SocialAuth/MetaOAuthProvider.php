@@ -2,6 +2,8 @@
 
 namespace App\Services\SocialAuth;
 
+use App\Support\MetaGraph;
+
 use App\Models\Account;
 use App\Models\SocialAccount;
 use App\Models\SocialProviderConfig;
@@ -35,7 +37,7 @@ use Throwable;
  */
 class MetaOAuthProvider implements SocialOAuthProviderInterface
 {
-    private const API_VERSION = 'v18.0';
+    private const API_VERSION = MetaGraph::VERSION;
 
     /** A grant whose token lives longer than this is treated as long-lived (Meta: ~60 days; short-lived: ~1–2 hours). */
     private const LONG_LIVED_SECONDS = 86400;

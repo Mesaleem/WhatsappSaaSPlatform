@@ -2,6 +2,8 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Support\MetaGraph;
+
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
@@ -13,7 +15,7 @@ use Throwable;
  */
 class MetaCloudApiDriver implements WhatsAppDriverInterface
 {
-    private const API_VERSION = 'v18.0';
+    private const API_VERSION = MetaGraph::VERSION;
     private const BASE_URL = 'https://graph.facebook.com';
 
     public function __construct(

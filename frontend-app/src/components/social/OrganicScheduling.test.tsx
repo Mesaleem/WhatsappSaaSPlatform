@@ -143,7 +143,8 @@ describe('OrganicPostsPanel', () => {
     expect(within(failed).getByText('Meta rejected the post (error 100).')).toBeInTheDocument();
     expect(within(failed).getByRole('button', { name: /Retry/ })).toBeInTheDocument();
 
-    expect(within(screen.getByTestId('organic-post-3')).queryByRole('button')).toBeNull();
+    // A published post offers Delete only (2026-12-03) — no Cancel or Retry.
+    expect(within(screen.getByTestId('organic-post-3')).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Delete']);
   });
 
   it('cancel updates the row from the server response', async () => {

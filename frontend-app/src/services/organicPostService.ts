@@ -25,6 +25,13 @@ const organicPostService = {
     return axiosInstance.post<{ data: OrganicPost }>(`${BASE}/${id}/cancel`).then((res) => res.data.data);
   },
 
+  /** 2026-12-03 — deletes the post here, and a published Facebook post on Facebook too. */
+  remove(id: number) {
+    return axiosInstance
+      .delete<{ deleted: boolean; removed_from_platform: boolean; message: string }>(`${BASE}/${id}`)
+      .then((res) => res.data);
+  },
+
   retry(id: number) {
     return axiosInstance.post<{ data: OrganicPost }>(`${BASE}/${id}/retry`).then((res) => res.data.data);
   },

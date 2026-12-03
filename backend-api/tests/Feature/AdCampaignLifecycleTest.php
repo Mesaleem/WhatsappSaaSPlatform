@@ -169,7 +169,7 @@ class AdCampaignLifecycleTest extends TestCase
     /** @return list<string> Graph API writes only */
     private function writes(): array
     {
-        return array_values(array_filter($this->calls, fn (string $c) => str_starts_with($c, 'POST /v19.0/')));
+        return array_values(array_filter($this->calls, fn (string $c) => str_starts_with($c, 'POST /v27.0/')));
     }
 
     /** @return list<array{0: string, 1: string}> */
@@ -567,7 +567,7 @@ class AdCampaignLifecycleTest extends TestCase
         $this->actingAs($user)->postJson("/api/social/ads/{$campaign->id}/resume")->assertOk()->assertJsonPath('data.status', 'ACTIVE')->assertJsonPath('data.auto_paused_at', null);
         $this->actingAs($user)->postJson("/api/social/ads/{$campaign->id}/resume")->assertOk()->assertJsonPath('message', 'Campaign is already active.');
         $this->assertCount(2, $this->writes());
-        $this->assertSame(['POST /v19.0/'.$campaign->meta_campaign_id, 'POST /v19.0/'.$campaign->meta_campaign_id], $this->writes());
+        $this->assertSame(['POST /v27.0/'.$campaign->meta_campaign_id, 'POST /v27.0/'.$campaign->meta_campaign_id], $this->writes());
     }
 
     public function test_pause_or_resume_of_a_campaign_that_never_launched_is_refused_without_meta(): void
@@ -603,7 +603,7 @@ class AdCampaignLifecycleTest extends TestCase
     {
         $account = $this->tenant();
         $campaign = $this->campaign($account);
-        $this->meta['#^POST /v19.0/EXIST-CMP-\d+$#'] = 'down';
+        $this->meta['#^POST /v27.0/EXIST-CMP-\d+$#'] = 'down';
 
         $this->actingAs($this->user($account))->postJson("/api/social/ads/{$campaign->id}/pause")
             ->assertStatus(502)->assertJsonPath('error_code', 'AD_PROVIDER_OUTCOME_UNKNOWN')->assertJsonPath('data.status', 'ACTIVE');
@@ -617,7 +617,7 @@ class AdCampaignLifecycleTest extends TestCase
     {
         $account = $this->tenant();
         $campaign = $this->campaign($account);
-        $this->meta['#^POST /v19.0/EXIST-CMP-\d+$#'] = [400, ['error' => ['message' => 'Raw detail fbtrace_id=Q', 'code' => 2635]]];
+        $this->meta['#^POST /v27.0/EXIST-CMP-\d+$#'] = [400, ['error' => ['message' => 'Raw detail fbtrace_id=Q', 'code' => 2635]]];
 
         $this->actingAs($this->user($account))->postJson("/api/social/ads/{$campaign->id}/pause")->assertStatus(422);
 
@@ -630,7 +630,7 @@ class AdCampaignLifecycleTest extends TestCase
         $account = $this->tenant();
         $campaign = $this->campaign($account);
         $user = $this->user($account);
-        $this->meta['#^POST /v19.0/EXIST-CMP-\d+$#'] = [400, ['error' => ['message' => 'Object does not exist', 'code' => 100, 'error_subcode' => 33]]];
+        $this->meta['#^POST /v27.0/EXIST-CMP-\d+$#'] = [400, ['error' => ['message' => 'Object does not exist', 'code' => 100, 'error_subcode' => 33]]];
 
         $this->actingAs($user)->postJson("/api/social/ads/{$campaign->id}/pause")->assertStatus(409)->assertJsonPath('error_code', 'AD_CAMPAIGN_UNAVAILABLE')->assertJsonPath('data.status', 'UNAVAILABLE');
         $this->assertSame(AdCampaign::STATUS_UNAVAILABLE, $campaign->fresh()->status);
@@ -664,7 +664,7 @@ class AdCampaignLifecycleTest extends TestCase
         $this->assertNotNull($campaign->fresh()->auto_paused_at);
         $this->assertStringContainsString('Zero conversions', $campaign->fresh()->auto_pause_reason);
         $this->assertSame(AdCampaign::STATUS_ACTIVE, $locked->fresh()->status, 'a campaign mid-change is skipped this cycle');
-        $this->assertSame(['POST /v19.0/'.$campaign->meta_campaign_id], $this->writes());
+        $this->assertSame(['POST /v27.0/'.$campaign->meta_campaign_id], $this->writes());
     }
 
     // ================================================================== plan management

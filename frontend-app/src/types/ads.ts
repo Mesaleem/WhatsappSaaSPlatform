@@ -175,8 +175,8 @@ export const AD_PLACEMENT_LABELS: Record<AdPlacement, string> = {
 
 /** Placement groups, as Facebook lists them. */
 export const AD_PLACEMENT_GROUPS: { label: string; placements: AdPlacement[] }[] = [
-  { label: 'Feeds', placements: ['facebook_feed', 'instagram_feed', 'facebook_marketplace', 'facebook_video_feeds', 'facebook_right_column', 'instagram_explore', 'instagram_profile_feed'] },
-  { label: 'Stories & Status', placements: ['facebook_stories', 'instagram_stories', 'messenger_stories', 'whatsapp_status'] },
+  { label: 'Feeds', placements: ['facebook_feed', 'instagram_feed', 'facebook_marketplace', 'facebook_right_column', 'instagram_explore', 'instagram_profile_feed'] },
+  { label: 'Stories & Status', placements: ['facebook_stories', 'instagram_stories', 'whatsapp_status'] },
   { label: 'Reels', placements: ['facebook_reels', 'instagram_reels'] },
   { label: 'In-stream videos', placements: ['facebook_instream_video'] },
   { label: 'Search results', placements: ['facebook_search'] },
@@ -188,8 +188,8 @@ export const AD_PLACEMENT_GROUPS: { label: string; placements: AdPlacement[] }[]
  * placement group. Ratios are width:height.
  */
 export const AD_CREATIVE_SPECS: { group: string; ratio: string; image: string; video: string; placements: AdPlacement[] }[] = [
-  { group: 'Feeds (Facebook, Instagram, Marketplace, Explore)', ratio: '1:1 square or 4:5 vertical', image: '1080 × 1080 px (1:1) or 1080 × 1350 px (4:5)', video: '1:1 or 4:5, 1 s – 241 min', placements: ['facebook_feed', 'instagram_feed', 'facebook_marketplace', 'facebook_video_feeds', 'instagram_explore', 'instagram_profile_feed'] },
-  { group: 'Stories, Status and Reels', ratio: '9:16 vertical', image: '1080 × 1920 px', video: '9:16, up to 60 s (Stories) / 90 s (Reels); keep the top and bottom 14% free of text', placements: ['facebook_stories', 'instagram_stories', 'messenger_stories', 'whatsapp_status', 'facebook_reels', 'instagram_reels'] },
+  { group: 'Feeds (Facebook, Instagram, Marketplace, Explore)', ratio: '1:1 square or 4:5 vertical', image: '1080 × 1080 px (1:1) or 1080 × 1350 px (4:5)', video: '1:1 or 4:5, 1 s – 241 min', placements: ['facebook_feed', 'instagram_feed', 'facebook_marketplace', 'instagram_explore', 'instagram_profile_feed'] },
+  { group: 'Stories, Status and Reels', ratio: '9:16 vertical', image: '1080 × 1920 px', video: '9:16, up to 60 s (Stories) / 90 s (Reels); keep the top and bottom 14% free of text', placements: ['facebook_stories', 'instagram_stories', 'whatsapp_status', 'facebook_reels', 'instagram_reels'] },
   { group: 'Right column and Search', ratio: '1:1', image: '1080 × 1080 px (shown small)', video: 'Not shown', placements: ['facebook_right_column', 'facebook_search'] },
   { group: 'In-stream videos', ratio: '16:9 or 1:1', image: 'Not shown (video only)', video: '16:9 or 1:1, 5 s – 10 min', placements: ['facebook_instream_video'] },
   { group: 'Audience Network', ratio: '1:1 or 9:16', image: '1080 × 1080 px', video: '1:1 or 9:16', placements: ['audience_network'] },
