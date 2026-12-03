@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import OrganicPostModal from './OrganicPostModal';
 import organicPostService from '../../services/organicPostService';
+import mediaService from '../../services/mediaService';
 import type { OrganicPost } from '../../types/organic';
 
 /**
@@ -48,6 +49,33 @@ describe('OrganicPostModal results', () => {
   it('still shows published and failed posts as before', async () => {
     await publishWith(post({ status: 'failed', external_post_id: null, error_message: 'Meta rejected it.' }));
     expect(await screen.findByText('Meta rejected it.')).toBeInTheDocument();
+  });
+
+  it('publishes one post to Facebook and Instagram together, one request per platform', async () => {
+    (mediaService as unknown as { upload: Mock }).upload.mockResolvedValue({ url: 'https://cdn.test/a.jpg', type: 'image' });
+    service.publish.mockImplementation((p: { platform: 'facebook' | 'instagram' }) =>
+      Promise.resolve(post({ id: p.platform === 'facebook' ? 1 : 2, platform: p.platform, external_post_id: p.platform === 'facebook' ? 'FB_1' : 'IG_1' })),
+    );
+    const onPublished = vi.fn();
+    render(<OrganicPostModal onClose={() => {}} onPublished={onPublished} />);
+
+    expect(screen.getByRole('button', { name: /Facebook Page/ })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: /Instagram/ }));
+    expect(screen.getByRole('button', { name: /Instagram/ })).toHaveAttribute('aria-pressed', 'true');
+
+    await userEvent.upload(screen.getByTestId('organic-media-input'), new File(['x'], 'a.jpg', { type: 'image/jpeg' }));
+    await screen.findByText('Media uploaded');
+    await userEvent.type(screen.getByPlaceholderText('Write your post…'), 'Hello both');
+    await userEvent.click(screen.getByRole('button', { name: 'Publish Now' }));
+
+    expect(await screen.findByText('Published (id: IG_1)')).toBeInTheDocument();
+    expect(screen.getByText('Published (id: FB_1)')).toBeInTheDocument();
+    expect(service.publish).toHaveBeenCalledTimes(2);
+    const calls = service.publish.mock.calls.map((c) => c[0] as { platform: string; caption: string; media_url: string; idempotency_key: string });
+    expect(calls.map((c) => c.platform).sort()).toEqual(['facebook', 'instagram']);
+    expect(calls.every((c) => c.caption === 'Hello both' && c.media_url === 'https://cdn.test/a.jpg')).toBe(true);
+    expect(new Set(calls.map((c) => c.idempotency_key)).size).toBe(2);
+    expect(onPublished).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ platform: 'instagram' })]));
   });
 
   it('still shows a published post with its id', async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, CalendarClock, CheckCircle2, Clock, Loader2, Trash2, UploadCloud, X, XCircle } from 'lucide-react';
+import { AlertCircle, CalendarClock, Check, CheckCircle2, Clock, Loader2, Trash2, UploadCloud, X, XCircle } from 'lucide-react';
 import { inputClass } from '../common/Card';
 import { indigo, activeGradient } from '../../theme/signalIndigo';
 import mediaService from '../../services/mediaService';
@@ -309,20 +309,25 @@ export default function OrganicPostModal({
           ) : (
             <>
               <div>
-                <label className="block text-sm font-medium text-slate-700">Publish To <span className="text-red-500">*</span></label>
-                <div className="mt-1.5 flex flex-wrap gap-2">
+                <label className="block text-sm font-medium text-slate-700">
+                  Publish To <span className="text-red-500">*</span>{' '}
+                  <span className="font-normal text-slate-400">(select one or more — e.g. Facebook and Instagram together)</span>
+                </label>
+                <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Publish to">
                   {PLATFORMS.map((platform) => (
                     <button
                       key={platform}
                       type="button"
+                      aria-pressed={selectedPlatforms.includes(platform)}
                       onClick={() => togglePlatform(platform)}
-                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                      className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
                         selectedPlatforms.includes(platform)
                           ? 'border-transparent text-white'
                           : 'border-slate-200 text-slate-600 hover:border-emerald-300'
                       }`}
                       style={selectedPlatforms.includes(platform) ? { background: activeGradient } : undefined}
                     >
+                      {selectedPlatforms.includes(platform) && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
                       {ORGANIC_PLATFORM_LABELS[platform]}
                     </button>
                   ))}
