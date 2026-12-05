@@ -6,6 +6,7 @@ import { SelectClientNotice } from '../../components/common/ActionGate';
 import { useClientGate } from '../../components/common/actionGateHooks';
 import commentRulesService from '../../services/commentRulesService';
 import { Card, TableCard, inputClass } from '../../components/common/Card';
+import { Pagination } from '../../components/common/DataTableControls';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import { extractErrorMessage } from '../../utils/apiError';
 import { indigo, activeGradient } from '../../theme/signalIndigo';
@@ -192,6 +193,11 @@ export default function CommentRulesPage() {
   const { guard, openPicker, picker } = useClientGate({ platformFallback: true });
 
   const [rules, setRules] = useState<CommentAutomationRule[]>([]);
+  // 2026-12-05 elephant test: rules come one page at a time.
+  const [rulePage, setRulePage] = useState(1);
+  const [rulePerPage, setRulePerPage] = useState(50);
+  const [ruleLastPage, setRuleLastPage] = useState(1);
+  const [ruleTotal, setRuleTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [pageError, setPageError] = useState<string | null>(null);
   const [modalRule, setModalRule] = useState<CommentAutomationRule | null | 'new'>(null);
@@ -213,11 +219,15 @@ export default function CommentRulesPage() {
     setIsLoading(true);
     setPageError(null);
     commentRulesService
-      .list()
-      .then(setRules)
+      .list({ page: rulePage, perPage: rulePerPage })
+      .then((res) => {
+        setRules(res.rows);
+        setRuleLastPage(res.lastPage);
+        setRuleTotal(res.total);
+      })
       .catch((err: unknown) => setPageError(extractErrorMessage(err, 'Failed to load comment rules.')))
       .finally(() => setIsLoading(false));
-  }, [noTenantSelected]);
+  }, [noTenantSelected, rulePage, rulePerPage]);
 
   useEffect(() => {
     loadRules();
@@ -374,6 +384,16 @@ export default function CommentRulesPage() {
                     )}
                   </tbody>
                 </table>
+                {ruleTotal > 0 && (
+                  <Pagination
+                    page={rulePage}
+                    lastPage={ruleLastPage}
+                    total={ruleTotal}
+                    perPage={rulePerPage}
+                    onPageChange={setRulePage}
+                    onPerPageChange={(n) => { setRulePerPage(n); setRulePage(1); }}
+                  />
+                )}
               </TableCard>
             )}
           </>

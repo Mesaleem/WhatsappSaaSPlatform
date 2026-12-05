@@ -389,7 +389,10 @@ class AdsConversionValueTest extends TestCase
         $this->setValue($this->roleUser($ok, 'ads_only', ['launch-meta-ads', 'social_ads.view']), $leadP, ['value' => 1, 'currency' => 'INR'])->assertForbidden();
         $this->setValue($this->roleUser($ok, 'plain', ['view-social-analytics']), $leadP, ['value' => 1, 'currency' => 'INR'])->assertForbidden();
         $this->assertNull($rowP->fresh()->conversion_value);
-        $this->setValue($this->roleUser($ok, 'crm_and_ads', ['manage-crm', 'social_ads.view']), $leadP, ['value' => 1, 'currency' => 'INR'])->assertOk();
+        // Red-team 2026-12-05: CRM "own leads only" applies here too — a lead that is not yours is not found.
+        $this->setValue($this->roleUser($ok, 'crm_and_ads', ['manage-crm', 'social_ads.view']), $leadP, ['value' => 1, 'currency' => 'INR'])->assertNotFound();
+        $this->assertNull($rowP->fresh()->conversion_value);
+        $this->setValue($this->roleUser($ok, 'crm_all_and_ads', ['manage-crm', 'view-all-crm', 'social_ads.view']), $leadP, ['value' => 1, 'currency' => 'INR'])->assertOk();
 
         foreach ([$row, $rowO] as $untouched) {
             $this->assertNull($untouched->fresh()->conversion_value);

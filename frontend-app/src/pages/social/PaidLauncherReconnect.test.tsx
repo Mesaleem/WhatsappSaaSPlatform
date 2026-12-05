@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import MetaAdsPage from './MetaAdsPage';
 import socialService from '../../services/socialService';
 import adsService from '../../services/adsService';
+/** 2026-12-05: adsService.list returns one page. */
+const asCampaignPage = (rows: unknown[]) => ({ rows, page: 1, lastPage: 1, total: rows.length, perPage: 50 });
 
 /**
  * Phase 9 Task 2.1 — the Paid Meta Campaign launcher when the backend
@@ -85,7 +87,7 @@ async function fillAndLaunch(user: ReturnType<typeof userEvent.setup>) {
 beforeEach(() => {
   vi.clearAllMocks();
   auth.permissions = ['manage-social-accounts', 'launch-meta-ads'];
-  ads.list.mockResolvedValue([]);
+  ads.list.mockResolvedValue(asCampaignPage([]));
   social.listAccounts.mockResolvedValue([adAccount, page]);
 });
 

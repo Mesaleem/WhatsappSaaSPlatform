@@ -39,14 +39,33 @@ class AdCampaignController extends Controller
 {
     use ResolvesTenantAccount;
 
+    /** ₹1 crore a day / ₹10 crore in total — inside ad_campaigns.daily_budget decimal(10,2) and lifetime_budget decimal(12,2). */
+    private const MAX_DAILY_BUDGET = 10000000;
+
+    private const MAX_LIFETIME_BUDGET = 100000000;
+
     /** GET /api/social/ads */
     public function index(Request $request): JsonResponse
     {
         $account = $this->requireTargetAccount($request);
 
-        $campaigns = AdCampaign::query()->forAccount($account->id)->latest()->get();
+        // 2026-12-05 elephant test: this returned every campaign (3,000 → 2.4 MB). Now a page (default 50,
+        // max 100) with the name search and status filter applied in the database.
+        $data = $request->validate([
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'status' => ['sometimes', 'nullable', 'string', Rule::in(AdCampaign::STATUSES)],
+        ]);
 
-        return response()->json(['data' => $campaigns->map(fn (AdCampaign $c) => $this->present($c))]);
+        $page = AdCampaign::query()->forAccount($account->id)
+            ->when($data['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->when(trim((string) ($data['search'] ?? '')), fn ($q, $term) => $q->where('name', 'like', '%'.addcslashes($term, '%_\\').'%'))
+            ->latest()->orderByDesc('id')
+            ->paginate((int) ($data['per_page'] ?? 50))
+            ->through(fn (AdCampaign $c) => $this->present($c));
+
+        return response()->json($page);
     }
 
     /** GET /api/social/ads/lead-forms — QA fixes (2026-10-14): the connected Page's instant forms. */
@@ -76,11 +95,13 @@ class AdCampaignController extends Controller
             'objective' => ['required', 'string', Rule::in(AdCampaign::OBJECTIVES)],
             // Phase B (2026-10-15): a daily budget, or a total (lifetime) budget that needs an end date.
             'budget_type' => ['nullable', 'string', Rule::in([AdCampaign::BUDGET_DAILY, AdCampaign::BUDGET_LIFETIME])],
-            'daily_budget' => ['required_unless:budget_type,'.AdCampaign::BUDGET_LIFETIME, 'nullable', 'numeric', 'min:1'],
-            'lifetime_budget' => ['required_if:budget_type,'.AdCampaign::BUDGET_LIFETIME, 'nullable', 'numeric', 'min:1'],
+            // Red-team 2026-12-05: upper bounds inside the columns (decimal 10,2 / 12,2). Without them a huge
+            // value was sent to Meta and then overflowed the column (SQL text in the 422) or, on SQLite, stored.
+            'daily_budget' => ['required_unless:budget_type,'.AdCampaign::BUDGET_LIFETIME, 'nullable', 'numeric', 'min:1', 'max:'.self::MAX_DAILY_BUDGET],
+            'lifetime_budget' => ['required_if:budget_type,'.AdCampaign::BUDGET_LIFETIME, 'nullable', 'numeric', 'min:1', 'max:'.self::MAX_LIFETIME_BUDGET],
             'start_time' => ['nullable', 'date', 'after_or_equal:-10 minutes'],
             'end_time' => ['required_if:budget_type,'.AdCampaign::BUDGET_LIFETIME, 'nullable', 'date', 'after:now', 'after:start_time'],
-            'cpl_threshold' => ['nullable', 'numeric', 'min:0'],
+            'cpl_threshold' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_DAILY_BUDGET],
             ...self::targetingRules(),
             'creative' => ['required', 'array'],
             'creative.image_url' => ['nullable', 'url'],
@@ -118,6 +139,8 @@ class AdCampaignController extends Controller
             return $e->render();
         } catch (AdProviderOutcomeUnknown $e) {
             return $this->unconfirmed($e->campaign);
+        } catch (\Illuminate\Database\QueryException $e) {
+            throw $e; // a database error is a server error: never echoed to the client
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -132,7 +155,8 @@ class AdCampaignController extends Controller
             'targeting_specs' => ['required', 'array'],
             // Countries, Meta locations (country / region / city keys from GET /social/ads/locations)
             // and/or pinned points with a radius — at least one, see assertHasLocation().
-            'targeting_specs.countries' => ['nullable', 'array'],
+            // Red-team 2026-12-05: bounded — each interest is one Graph search, made in sequence.
+            'targeting_specs.countries' => ['nullable', 'array', 'max:50'],
             'targeting_specs.countries.*' => ['string', 'size:2'],
             'targeting_specs.locations' => ['nullable', 'array', 'max:50'],
             'targeting_specs.locations.*.key' => ['required', 'string', 'max:64'],
@@ -154,7 +178,7 @@ class AdCampaignController extends Controller
             'placements.*' => ['string', 'distinct', Rule::in(array_keys(MetaAdsService::PLACEMENTS))],
             'targeting_specs.age_min' => ['required', 'integer', 'min:13', 'max:65'],
             'targeting_specs.age_max' => ['required', 'integer', 'min:13', 'max:65', 'gte:targeting_specs.age_min'],
-            'targeting_specs.interests' => ['nullable', 'array'],
+            'targeting_specs.interests' => ['nullable', 'array', 'max:25'],
             'targeting_specs.interests.*' => ['string', 'max:100'],
             // 2026-12-02 — detailed targeting picked from Meta's search (GET /social/ads/targeting-search).
             'targeting_specs.detailed' => ['nullable', 'array'],
@@ -233,6 +257,8 @@ class AdCampaignController extends Controller
             )]);
         } catch (SocialConnectionException $e) {
             return $e->render();
+        } catch (\Illuminate\Database\QueryException $e) {
+            throw $e; // a database error is a server error: never echoed to the client
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -290,6 +316,8 @@ class AdCampaignController extends Controller
             return response()->json(['data' => $service->adAccountInfo($account)]);
         } catch (SocialConnectionException $e) {
             return $e->render();
+        } catch (\Illuminate\Database\QueryException $e) {
+            throw $e; // a database error is a server error: never echoed to the client
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -305,6 +333,8 @@ class AdCampaignController extends Controller
             return response()->json(['data' => $service->searchLocations($account, $data['q'])]);
         } catch (SocialConnectionException $e) {
             return $e->render();
+        } catch (\Illuminate\Database\QueryException $e) {
+            throw $e; // a database error is a server error: never echoed to the client
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -323,6 +353,8 @@ class AdCampaignController extends Controller
             return response()->json(['data' => $service->searchTargeting($account, $data['category'], $data['q'])]);
         } catch (SocialConnectionException $e) {
             return $e->render();
+        } catch (\Illuminate\Database\QueryException $e) {
+            throw $e; // a database error is a server error: never echoed to the client
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -337,6 +369,8 @@ class AdCampaignController extends Controller
             return response()->json(['data' => $service->pixels($account)]);
         } catch (SocialConnectionException $e) {
             return $e->render();
+        } catch (\Illuminate\Database\QueryException $e) {
+            throw $e; // a database error is a server error: never echoed to the client
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -381,7 +415,7 @@ class AdCampaignController extends Controller
         $campaign = AdCampaign::query()->forAccount($account->id)->findOrFail($id);
 
         $data = $request->validate([
-            'budget' => ['required', 'numeric', 'min:1'],
+            'budget' => ['required', 'numeric', 'min:1', 'max:'.($campaign->budget_type === AdCampaign::BUDGET_LIFETIME ? self::MAX_LIFETIME_BUDGET : self::MAX_DAILY_BUDGET)],
             'end_time' => ['nullable', 'date', 'after:now'],
         ]);
         $endTime = isset($data['end_time']) ? Carbon::parse($data['end_time']) : null;
@@ -398,6 +432,8 @@ class AdCampaignController extends Controller
             return $e->respond($this->present(...));
         } catch (AdProviderOutcomeUnknown) {
             return (new AdCampaignConflict('Meta did not confirm the budget change. Check Meta Ads Manager before trying again.', 'AD_PROVIDER_OUTCOME_UNKNOWN', 502, $campaign->refresh()))->respond($this->present(...));
+        } catch (\Illuminate\Database\QueryException $e) {
+            throw $e; // a database error is a server error: never echoed to the client
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -426,6 +462,8 @@ class AdCampaignController extends Controller
                 502,
                 $campaign->refresh(),
             ))->respond($this->present(...));
+        } catch (\Illuminate\Database\QueryException $e) {
+            throw $e; // a database error is a server error: never echoed to the client
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -440,7 +478,7 @@ class AdCampaignController extends Controller
         $campaign = AdCampaign::query()->forAccount($account->id)->findOrFail($id);
 
         $data = $request->validate([
-            'cpl_threshold' => ['nullable', 'numeric', 'min:0'],
+            'cpl_threshold' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_DAILY_BUDGET],
         ]);
 
         $campaign->forceFill(['cpl_threshold' => $data['cpl_threshold']])->save();

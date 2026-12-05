@@ -7,6 +7,8 @@ import MetaAdsPage from './MetaAdsPage';
 import socialService from '../../services/socialService';
 import adsService from '../../services/adsService';
 import { safeReturnTo } from '../../components/common/actionGateHooks';
+/** 2026-12-05: adsService.list returns one page. */
+const asCampaignPage = (rows: unknown[]) => ({ rows, page: 1, lastPage: 1, total: rows.length, perPage: 50 });
 
 /**
  * Final hardening §23 — "Connect Meta Account" and "Paid Meta Ad Campaign"
@@ -85,7 +87,7 @@ beforeEach(() => {
   social.getOAuthRedirectUrl.mockResolvedValue({ url: 'https://facebook.test/oauth' });
   // Phase 9 Task 1 — the connect preflight (provider configured + enabled for this account).
   social.listProviders.mockResolvedValue([{ key: 'meta', label: 'Meta', asset_types: [], capabilities: {}, configured: true, enabled_for_account: true }]);
-  ads.list.mockResolvedValue([]);
+  ads.list.mockResolvedValue(asCampaignPage([]));
 });
 
 describe('Social Accounts — Connect Meta Account', () => {

@@ -44,7 +44,7 @@ class AdConversionValueController extends Controller
     public function show(Request $request, int $id): JsonResponse
     {
         $account = $this->targetAccount($request, 'view a conversion value', true);
-        $lead = $this->lead($account, $id);
+        $lead = $this->lead($account, $id, $request);
 
         return response()->json(['data' => $this->present($lead, $this->credited($lead))]);
     }
@@ -52,7 +52,7 @@ class AdConversionValueController extends Controller
     public function update(Request $request, int $id): JsonResponse
     {
         $account = $this->targetAccount($request, 'record a conversion value');
-        $lead = $this->lead($account, $id);
+        $lead = $this->lead($account, $id, $request);
 
         $input = $request->all();
         if (! array_key_exists('value', $input)) {
@@ -103,9 +103,11 @@ class AdConversionValueController extends Controller
         return $account;
     }
 
-    private function lead(Account $account, int $id): CrmLead
+    private function lead(Account $account, int $id, Request $request): CrmLead
     {
-        $lead = CrmLead::query()->forAccount($account->id)->find($id);
+        // Red-team 2026-12-05: the same visibility as the CRM lead pages — a salesperson without view-all-crm
+        // reached (and could change the value of) every lead in the account.
+        $lead = CrmLead::query()->forAccount($account->id)->visibleTo($request->user())->find($id);
         abort_if(! $lead, 404, 'Lead not found.');
 
         return $lead;

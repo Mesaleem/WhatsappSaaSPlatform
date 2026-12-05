@@ -177,6 +177,12 @@ class CommentAutomationService
         // Technical redelivery guard — same reasoning and same
         // before-any-external-call placement as MetaLeadWebhookHandler's
         // provider_lead_id check.
+        // Red-team 2026-12-05: never answer the Page's / Instagram account's OWN comment. Meta reports our public
+        // reply as a new comment, so a reply containing the keyword answered itself again and again.
+        if ($commenterId !== null && $commenterId === (string) $socialAccount->provider_id) {
+            return;
+        }
+
         if (CommentAutomationEvent::where('comment_id', $commentId)->exists()) {
             return;
         }

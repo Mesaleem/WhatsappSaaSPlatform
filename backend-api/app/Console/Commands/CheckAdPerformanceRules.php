@@ -32,13 +32,24 @@ class CheckAdPerformanceRules extends Command
 {
     protected $signature = 'ads:check-performance-rules';
 
+    /** Meta states a campaign does not come back from: not polled again. */
+    private const FINAL_META_STATUSES = ['DELETED', 'ARCHIVED', 'COMPLETED'];
+
     protected $description = 'Poll active Meta ad campaigns and auto-pause + alert on the zero-conversion or CPL-exceeded rules.';
 
     public function handle(MetaAdsService $service): int
     {
-        $campaigns = AdCampaign::query()->active()->with(['account', 'socialAccount'])->get();
+        // Red-team 2026-12-05: also the campaigns that were stopped ON META (paused in Ads Manager, disapproved…):
+        // they used to be marked paused here and never polled again, so one resumed in Ads Manager kept spending
+        // with no guard. Campaigns paused here (auto-pause or the user) have no meta_stop_status and stay out.
+        // lazyById: one page of campaigns in memory at a time (elephant test), not every tenant's at once.
+        $campaigns = AdCampaign::query()
+            ->where(fn ($q) => $q->where('status', AdCampaign::STATUS_ACTIVE)
+                ->orWhere(fn ($q) => $q->where('status', AdCampaign::STATUS_PAUSED)->whereNotNull('meta_stop_status')->whereNotIn('meta_stop_status', self::FINAL_META_STATUSES)))
+            ->with(['account', 'socialAccount'])
+            ->lazyById(200);
 
-        $this->info("Checking {$campaigns->count()} active campaign(s)...");
+        $this->info('Checking active campaigns and campaigns stopped on Meta...');
 
         foreach ($campaigns as $campaign) {
             try {
@@ -72,7 +83,20 @@ class CheckAdPerformanceRules extends Command
         // QA fixes (2026-10-14): a campaign paused, deleted or rejected in Ads Manager is
         // followed here (it stayed ACTIVE and was polled forever).
         $metaStatus = $this->effectiveStatus($campaign);
-        if ($metaStatus !== null && ! in_array($metaStatus, ['ACTIVE', 'IN_PROCESS', 'WITH_ISSUES', 'PENDING_REVIEW', 'PREAPPROVED'], true)) {
+        $runningOnMeta = $metaStatus !== null && in_array($metaStatus, ['ACTIVE', 'IN_PROCESS', 'WITH_ISSUES', 'PENDING_REVIEW', 'PREAPPROVED'], true);
+
+        if ($campaign->status === AdCampaign::STATUS_PAUSED) {
+            if (! $runningOnMeta) {
+                $campaign->forceFill(['last_checked_at' => now()] + ($metaStatus !== null ? ['meta_stop_status' => mb_substr($metaStatus, 0, 32)] : []))->save();
+
+                return;
+            }
+            // Resumed in Ads Manager: running (and spending) again — follow it and guard it from now on.
+            $campaign->forceFill(['status' => AdCampaign::STATUS_ACTIVE, 'meta_stop_status' => null])->save();
+            Log::info("CheckAdPerformanceRules: AdCampaign #{$campaign->id} is {$metaStatus} on Meta again — guarded again.");
+        }
+
+        if ($metaStatus !== null && ! $runningOnMeta) {
             // Phase B: remember why, so the list can say "stopped on Meta" instead of a bare "paused".
             $campaign->forceFill(['status' => AdCampaign::STATUS_PAUSED, 'meta_stop_status' => mb_substr($metaStatus, 0, 32), 'last_checked_at' => now()])->save();
             Log::info("CheckAdPerformanceRules: AdCampaign #{$campaign->id} is {$metaStatus} on Meta — marked paused here.");
@@ -138,7 +162,7 @@ class CheckAdPerformanceRules extends Command
             return;
         }
 
-        $dailyBudget = (float) $campaign->daily_budget;
+        $dailyBudget = $this->dailyBudgetFor($campaign);
         $threshold = $campaign->cpl_threshold !== null ? (float) $campaign->cpl_threshold : null;
 
         // Phase 10 Task 6 — what counts as a "conversion" depends on the campaign's goal. A Click-to-WhatsApp /
@@ -275,6 +299,25 @@ class CheckAdPerformanceRules extends Command
      * QA fixes (2026-10-14) — the campaign's own status on Meta (effective_status), or
      * null when it cannot be read (then the guard carries on as before).
      */
+    /**
+     * Red-team 2026-12-05: a total-budget campaign stores daily_budget = 0, which switched the zero-conversion
+     * rule off for it for good. Its day's share is the total over the scheduled days (at least one day).
+     */
+    private function dailyBudgetFor(AdCampaign $campaign): float
+    {
+        if ($campaign->budget_type !== AdCampaign::BUDGET_LIFETIME) {
+            return (float) $campaign->daily_budget;
+        }
+        $total = (float) ($campaign->lifetime_budget ?? 0);
+        if ($total <= 0 || $campaign->end_time === null) {
+            return 0.0;
+        }
+        $start = $campaign->start_time ?? $campaign->created_at ?? now();
+        $days = max(1.0, $start->diffInSeconds($campaign->end_time, true) / 86400);
+
+        return round($total / $days, 2);
+    }
+
     private function effectiveStatus(AdCampaign $campaign): ?string
     {
         $token = $campaign->socialAccount?->access_token;

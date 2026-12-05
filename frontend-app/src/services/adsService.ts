@@ -8,8 +8,13 @@ const BASE = '/social/ads';
  * Axios service for the Meta Ads Launcher + Auto-Budget Guard.
  */
 const adsService = {
-  list() {
-    return axiosInstance.get<{ data: AdCampaign[] }>(BASE).then((res) => res.data.data);
+  /** 2026-12-05: one page of campaigns (the server filters by name and status). */
+  list(params: { page?: number; perPage?: number; search?: string; status?: string } = {}) {
+    return axiosInstance
+      .get<{ data: AdCampaign[]; current_page: number; last_page: number; total: number; per_page: number }>(BASE, {
+        params: { page: params.page ?? 1, per_page: params.perPage ?? 50, search: params.search || undefined, status: params.status || undefined },
+      })
+      .then((res) => ({ rows: res.data.data, page: res.data.current_page, lastPage: res.data.last_page, total: res.data.total, perPage: res.data.per_page }));
   },
 
   /**

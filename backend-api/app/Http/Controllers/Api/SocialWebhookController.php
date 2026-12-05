@@ -123,6 +123,7 @@ class SocialWebhookController extends Controller
         }
 
         $entries = $request->input('entry', []);
+        $entries = is_array($entries) ? $entries : []; // red-team 2026-12-05: `entry=x` was a 500 (count() on a string)
 
         Log::info("Social webhook payload received for provider [{$provider}]", [
             'entry_count' => count($entries),

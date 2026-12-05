@@ -10,6 +10,8 @@ import MetaAdsPage from './MetaAdsPage';
 import socialService from '../../services/socialService';
 import adsService from '../../services/adsService';
 import type { AdCampaign } from '../../types/ads';
+/** 2026-12-05: adsService.list returns one page. */
+const asCampaignPage = (rows: unknown[]) => ({ rows, page: 1, lastPage: 1, total: rows.length, perPage: 50 });
 
 /**
  * Phase 10 Task 2 — Ads entitlement & campaign lifecycle in the UI: the
@@ -95,7 +97,7 @@ beforeEach(() => {
   keys.n = 0;
   auth.permissions = ['launch-meta-ads'];
   auth.capabilities = { ads: true };
-  ads.list.mockResolvedValue([]);
+  ads.list.mockResolvedValue(asCampaignPage([]));
   social.listAccounts.mockResolvedValue([adAccount, page]);
 });
 
@@ -175,14 +177,14 @@ describe('Launch idempotency', () => {
 
 describe('Campaign lifecycle actions', () => {
   it('offers pause/resume only for active or paused campaigns and shows the safe provider error', async () => {
-    ads.list.mockResolvedValue([
+    ads.list.mockResolvedValue(asCampaignPage([
       campaign(1, 'Running', 'ACTIVE'),
       campaign(2, 'Stopped', 'PAUSED'),
       campaign(3, 'Rejected', 'FAILED', { last_provider_error: 'Meta rejected the launch (HTTP 400, code 100).' }),
       campaign(4, 'Lost', 'UNCONFIRMED'),
       campaign(5, 'Gone', 'UNAVAILABLE'),
       campaign(6, 'Starting', 'LAUNCHING'),
-    ]);
+    ]));
     renderPage();
 
     expect(await screen.findByText('Running')).toBeTruthy();
@@ -192,7 +194,7 @@ describe('Campaign lifecycle actions', () => {
   });
 
   it('a campaign-state error replaces the row, so a campaign gone at Meta loses its action', async () => {
-    ads.list.mockResolvedValue([campaign(1, 'Running', 'ACTIVE')]);
+    ads.list.mockResolvedValue(asCampaignPage([campaign(1, 'Running', 'ACTIVE')]));
     ads.pause.mockRejectedValue({
       response: { status: 409, data: { success: false, error_code: 'AD_CAMPAIGN_UNAVAILABLE', message: 'Meta reports this campaign no longer exists.', data: campaign(1, 'Running', 'UNAVAILABLE') } },
     });
@@ -207,7 +209,7 @@ describe('Campaign lifecycle actions', () => {
   });
 
   it('an unconfirmed pause is explained and the row stays as it was', async () => {
-    ads.list.mockResolvedValue([campaign(1, 'Running', 'ACTIVE')]);
+    ads.list.mockResolvedValue(asCampaignPage([campaign(1, 'Running', 'ACTIVE')]));
     ads.pause.mockRejectedValue({ response: { status: 502, data: { success: false, error_code: 'AD_PROVIDER_OUTCOME_UNKNOWN', message: 'x', data: campaign(1, 'Running', 'ACTIVE') } } });
     const user = userEvent.setup();
     renderPage();

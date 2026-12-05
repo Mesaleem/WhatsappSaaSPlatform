@@ -8,8 +8,13 @@ const BASE = '/social/comment-rules';
  * Axios service for CommentRulesPage's CRUD.
  */
 const commentRulesService = {
-  list() {
-    return axiosInstance.get<{ data: CommentAutomationRule[] }>(BASE).then((res) => res.data.data);
+  /** 2026-12-05: one page of rules. */
+  list(params: { page?: number; perPage?: number } = {}) {
+    return axiosInstance
+      .get<{ data: CommentAutomationRule[]; current_page: number; last_page: number; total: number; per_page: number }>(BASE, {
+        params: { page: params.page ?? 1, per_page: params.perPage ?? 50 },
+      })
+      .then((res) => ({ rows: res.data.data, page: res.data.current_page, lastPage: res.data.last_page, total: res.data.total, perPage: res.data.per_page }));
   },
 
   create(payload: CommentAutomationRulePayload) {

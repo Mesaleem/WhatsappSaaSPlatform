@@ -49,6 +49,11 @@ class AppServiceProvider extends ServiceProvider
         // 2026-12-02 elephant test: exports walk their list with ->lazyInOrder() (linear), not ->lazy() (OFFSET).
         \App\Support\LazyInOrder::register();
 
+        // 2026-12-05: keep the production subfolder (/WebHubs) in every generated URL — see SubfolderUrlRoot.
+        if (isset($_SERVER[\App\Support\SubfolderUrlRoot::SERVER_KEY]) && $this->app->bound('request')) {
+            \App\Support\SubfolderUrlRoot::apply($this->app['url'], $this->app['request'], $_SERVER[\App\Support\SubfolderUrlRoot::SERVER_KEY]);
+        }
+
         // Phase 12 Task 3 — observability baseline (operational logs only; see config/observability.php).
         // Sanctum announces the resolved token owner: record ids (never attributes) in the log context.
         \Illuminate\Support\Facades\Event::listen(

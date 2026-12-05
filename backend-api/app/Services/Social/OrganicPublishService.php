@@ -124,7 +124,7 @@ class OrganicPublishService
         $publisher = $this->publishers->forPlatform($platform);
         $request = new PublishRequest(
             $platform,
-            (string) $payload['caption'],
+            (string) ($payload['caption'] ?? ''), // a Story has no caption (red-team 2026-12-05: was a 500)
             $payload['media_url'] ?? null,
             $payload['media_type'] ?? null,
             (string) ($payload['post_format'] ?? 'post'),

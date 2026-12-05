@@ -38,13 +38,15 @@ class SocialMediaDiskTest extends TestCase
     {
         $account = Account::factory()->create();
         Subscription::factory()->create(['account_id' => $account->id]);
+        // The upload is gated on the Ads or Social plan (red-team 2026-12-05).
+        \App\Models\AccountEntitlement::firstOrCreate(['account_id' => $account->id, 'capability_id' => \App\Models\Capability::where('slug', 'ads')->value('id')], ['source' => 'manual_grant']);
         $user = User::factory()->create(['account_id' => $account->id, 'is_active' => true]);
         $user->assignRole($role);
 
         return $user->fresh();
     }
 
-    private function image(string $name = 'creative.png'): UploadedFile
+    private function image(string $name = 'creative.jpg'): UploadedFile
     {
         return UploadedFile::fake()->image($name, 40, 40);
     }
@@ -63,7 +65,7 @@ class SocialMediaDiskTest extends TestCase
             ->assertJsonPath('data.type', 'image');
 
         $path = $response->json('data.path');
-        $this->assertMatchesRegularExpression('#^social-media/'.$user->account_id.'/[0-9a-f-]{36}\.png$#', $path);
+        $this->assertMatchesRegularExpression('#^social-media/'.$user->account_id.'/[0-9a-f-]{36}\.jpg$#', $path);
         $this->assertSame(url('/api/media/social/'.$path), $response->json('data.url'));
         Storage::disk('public')->assertExists($path);
     }

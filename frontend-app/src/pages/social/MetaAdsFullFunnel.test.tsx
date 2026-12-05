@@ -8,6 +8,8 @@ import adsService from '../../services/adsService';
 import mediaService from '../../services/mediaService';
 import type { AdAccountInfo } from '../../types/ads';
 import { imageWarnings } from '../../components/social/AdCreativeSpecs';
+/** 2026-12-05: adsService.list returns one page. */
+const asCampaignPage = (rows: unknown[]) => ({ rows, page: 1, lastPage: 1, total: rows.length, perPage: 50 });
 
 /**
  * 2026-12-02 (owner: "test Meta ads A to Z like Facebook shows"): objectives for leads / visits / sales /
@@ -74,7 +76,7 @@ async function copy(user: ReturnType<typeof userEvent.setup>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  ads.list.mockResolvedValue([]);
+  ads.list.mockResolvedValue(asCampaignPage([]));
   ads.account.mockResolvedValue(inr);
   ads.locations.mockResolvedValue([]);
   ads.leadForms.mockResolvedValue([]);

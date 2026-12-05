@@ -6,6 +6,8 @@ import MetaAdsPage from './MetaAdsPage';
 import socialService from '../../services/socialService';
 import adsService from '../../services/adsService';
 import type { AdAccountInfo, AdCampaign } from '../../types/ads';
+/** 2026-12-05: adsService.list returns one page. */
+const asCampaignPage = (rows: unknown[]) => ({ rows, page: 1, lastPage: 1, total: rows.length, perPage: 50 });
 
 /**
  * Owner requests of 2026-09-30 in the Meta Ads launcher: an in-page form (no
@@ -77,7 +79,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   auth.superAdmin = false;
   auth.platform = null;
-  ads.list.mockResolvedValue([]);
+  ads.list.mockResolvedValue(asCampaignPage([]));
   ads.account.mockResolvedValue(inrAccount);
   ads.locations.mockResolvedValue([]);
   ads.reachEstimate.mockResolvedValue(null);
@@ -298,7 +300,7 @@ describe('Running campaigns (Phase B)', () => {
   } as AdCampaign;
 
   it('says why a finished campaign stopped, and Run again starts a filled-in copy', async () => {
-    ads.list.mockResolvedValue([ended]);
+    ads.list.mockResolvedValue(asCampaignPage([ended]));
     const user = userEvent.setup();
     renderPage();
 
@@ -312,7 +314,7 @@ describe('Running campaigns (Phase B)', () => {
   });
 
   it('edits the budget of a campaign in place', async () => {
-    ads.list.mockResolvedValue([{ ...ended, status: 'ACTIVE', has_ended: false, meta_stop_status: null, budget_type: 'daily', daily_budget: 500, lifetime_budget: null, end_time: null }]);
+    ads.list.mockResolvedValue(asCampaignPage([{ ...ended, status: 'ACTIVE', has_ended: false, meta_stop_status: null, budget_type: 'daily', daily_budget: 500, lifetime_budget: null, end_time: null }]));
     ads.updateBudget.mockResolvedValue({ message: 'Budget updated.', data: { ...ended, status: 'ACTIVE', has_ended: false, budget_type: 'daily', daily_budget: 750, lifetime_budget: null, end_time: null } });
     const user = userEvent.setup();
     renderPage();

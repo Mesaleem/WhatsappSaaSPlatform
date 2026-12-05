@@ -22,7 +22,8 @@ import DismissibleAlert from '../common/DismissibleAlert';
 /** P5-9 — an Instagram video is published in the background once Meta finishes processing it. */
 const PENDING_PUBLISH_NOTE = 'Processing — Instagram is still preparing the video; it will be published automatically.';
 
-const PLATFORMS: OrganicPlatform[] = ['facebook', 'instagram', 'linkedin'];
+// 2026-12-05 (owner): LinkedIn is hidden for now — it has no publisher yet. Add 'linkedin' back here to offer it.
+const PLATFORMS: OrganicPlatform[] = ['facebook', 'instagram'];
 
 const FORMATS: OrganicPostFormat[] = ['post', 'reel', 'story', 'carousel'];
 

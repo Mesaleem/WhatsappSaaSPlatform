@@ -29,7 +29,7 @@ vi.mock('../../components/layout/Header', () => ({ default: () => null }));
 vi.mock('../../services/socialService', () => ({
   default: { listAccounts: () => Promise.resolve([]), listProviders: vi.fn(), checkConnection: vi.fn(), getOAuthRedirectUrl: vi.fn(), bindAccounts: vi.fn(), disconnect: vi.fn() },
 }));
-vi.mock('../../services/adsService', () => ({ default: { list: () => Promise.resolve([]), launch: vi.fn(), pause: vi.fn(), resume: vi.fn() }, newLaunchKey: () => 'adlaunch-test' }));
+vi.mock('../../services/adsService', () => ({ default: { list: () => Promise.resolve({ rows: [], page: 1, lastPage: 1, total: 0, perPage: 50 }), launch: vi.fn(), pause: vi.fn(), resume: vi.fn() }, newLaunchKey: () => 'adlaunch-test' }));
 vi.mock('../../services/aiService', () => ({ default: { generateAdCopy: vi.fn() } }));
 vi.mock('../../services/mediaService', () => ({ default: { upload: vi.fn() } }));
 vi.mock('../../services/organicPostService', () => ({ default: { list: vi.fn(), insightsSummary: vi.fn(), publish: vi.fn(), cancel: vi.fn(), retry: vi.fn() } }));

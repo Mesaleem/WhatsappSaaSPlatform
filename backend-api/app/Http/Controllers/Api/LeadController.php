@@ -44,7 +44,8 @@ class LeadController extends Controller
     public function index(Request $request): JsonResponse
     {
         $account = $this->requireTargetAccount($request);
-        $perPage = min((int) $request->integer('per_page', 20), self::PER_PAGE_MAX);
+        // Red-team 2026-12-05: at least 1 — `per_page=-1` reached paginate(-1), which drops the LIMIT (every lead).
+        $perPage = max(1, min((int) $request->integer('per_page', 20), self::PER_PAGE_MAX));
 
         $leads = $this->filtered($account->id, $request)->paginate($perPage);
 

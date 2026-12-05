@@ -53,6 +53,11 @@ class SocialMediaController extends Controller
 
     private const VIDEO_MIMES = ['mp4', 'mov', 'webm', 'm4v'];
 
+    /** Stored as JPEG (Instagram publishes JPEG images only). GIF is left alone: converting would drop its animation. */
+    private const CONVERT_TO_JPEG = ['png', 'webp'];
+
+    private const MAX_DECODE_PIXELS = 24_000_000;
+
     /**
      * POST /api/social/media/upload — multipart/form-data, field `media`.
      * Tenant-scoped storage path (social-media/{account_id}/...) purely
@@ -64,6 +69,15 @@ class SocialMediaController extends Controller
     {
         $account = $this->requireTargetAccount($request);
 
+        // Red-team 2026-12-05: the upload serves the ads wizard and the organic post composer, so the target must
+        // be entitled to one of them (module + capability). It used to accept any client with the permission,
+        // even with both modules switched off — 50 MB files with no plan behind them.
+        $gate = app(\App\Services\Social\SocialTargetGate::class);
+        $adsDenial = $gate->denialFor($account, 'meta_ads', 'ads', 'upload ad media');
+        if ($adsDenial !== null && ($postDenial = $gate->denialFor($account, 'social_accounts', 'social', 'upload post media')) !== null) {
+            throw new \Illuminate\Http\Exceptions\HttpResponseException(\App\Services\Social\Publishing\Exceptions\PublishingDenied::target($postDenial)->render());
+        }
+
         $request->validate([
             'media' => [
                 'required',
@@ -74,13 +88,28 @@ class SocialMediaController extends Controller
         ]);
 
         $file = $request->file('media');
-        $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'bin');
+        // Red-team 2026-12-05: named by the CONTENT (what `mimes` validated), not by the client's file name.
+        $extension = strtolower($file->guessExtension() ?: $file->getClientOriginalExtension() ?: 'bin');
+        $extension = $extension === 'jpeg' ? 'jpg' : $extension;
         $type = in_array($extension, self::VIDEO_MIMES, true) ? 'video' : 'image';
 
-        $filename = Str::uuid()->toString().'.'.$extension;
         $directory = "social-media/{$account->id}";
 
-        $path = $file->storeAs($directory, $filename, $this->mediaDiskName());
+        // 2026-12-05: Instagram's publishing API takes JPEG images only, so a PNG / WebP upload is stored as a
+        // JPEG (transparency on white). Facebook and ads accept JPEG too. Kept as uploaded when GD is missing
+        // or the image cannot be decoded (MetaPublisher then explains the JPEG rule for Instagram).
+        $jpeg = in_array($extension, self::CONVERT_TO_JPEG, true) ? $this->toJpeg((string) $file->getRealPath()) : null;
+
+        if ($jpeg !== null) {
+            $path = $directory.'/'.Str::uuid()->toString().'.jpg';
+            Storage::disk($this->mediaDiskName())->put($path, $jpeg);
+            $mime = 'image/jpeg';
+            $size = strlen($jpeg);
+        } else {
+            $path = $file->storeAs($directory, Str::uuid()->toString().'.'.$extension, $this->mediaDiskName());
+            $mime = $file->getMimeType();
+            $size = $file->getSize();
+        }
 
         return response()->json([
             'data' => [
@@ -96,10 +125,45 @@ class SocialMediaController extends Controller
                 'url' => url('/api/media/social/'.$path),
                 'path' => $path,
                 'type' => $type,
-                'mime' => $file->getMimeType(),
-                'size' => $file->getSize(),
+                'mime' => $mime,
+                'size' => $size,
             ],
         ], 201);
+    }
+
+    /** JPEG bytes of a PNG / WebP image (on a white background), or null when GD cannot do it. */
+    private function toJpeg(string $sourcePath): ?string
+    {
+        if (! function_exists('imagecreatefromstring') || ! function_exists('imagejpeg') || ! is_file($sourcePath)) {
+            return null;
+        }
+
+        // Red-team 2026-12-05: a tiny PNG can declare 30000×30000 pixels and exhaust memory when decoded (a
+        // decompression bomb). Read the size from the header first; anything above MAX_DECODE_PIXELS (24 MP —
+        // ~100 MB for GD) is kept as uploaded, never decoded.
+        $size = @getimagesize($sourcePath);
+        if (! is_array($size) || $size[0] < 1 || $size[1] < 1 || $size[0] * $size[1] > self::MAX_DECODE_PIXELS) {
+            return null;
+        }
+
+        $source = @imagecreatefromstring((string) file_get_contents($sourcePath));
+        if ($source === false) {
+            return null;
+        }
+
+        $width = imagesx($source);
+        $height = imagesy($source);
+        $canvas = imagecreatetruecolor($width, $height);
+        imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
+        imagecopy($canvas, $source, 0, 0, 0, 0, $width, $height);
+
+        ob_start();
+        $ok = imagejpeg($canvas, null, 90);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($source);
+        imagedestroy($canvas);
+
+        return $ok && $bytes !== '' ? $bytes : null;
     }
 
     /**

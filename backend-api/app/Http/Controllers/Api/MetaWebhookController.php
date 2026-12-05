@@ -228,7 +228,7 @@ class MetaWebhookController extends Controller
 
     private function deliverEntries(Request $request): JsonResponse
     {
-        $this->assertValidSignature($request);
+        $scope = $this->assertValidSignature($request);
         $tally = app(WebhookTally::class);
 
         $entries = $request->input('entry', []);
@@ -238,6 +238,19 @@ class MetaWebhookController extends Controller
 
             foreach ($changes as $change) {
                 $value = $change['value'] ?? [];
+
+                // Red-team 2026-12-05: a delivery signed with a TENANT's own app secret may only act on that
+                // tenant's numbers / WhatsApp Business Accounts. Before, one tenant could sign a payload with its
+                // own secret and add entries for another tenant's phone_number_id (fake CTWA referrals, leads,
+                // chatbot replies billed to the victim). Platform-signed deliveries ($scope === null) are unchanged.
+                if ($scope !== null && ! $this->inSignedScope($scope, $entry, $value)) {
+                    Log::warning('Meta webhook entry dropped: outside the numbers of the app secret that signed it.', [
+                        'phone_number_id' => $value['metadata']['phone_number_id'] ?? null,
+                    ]);
+
+                    continue;
+                }
+
                 if (($change['field'] ?? null) === 'message_template_status_update') {
                     $this->handleTemplateStatus($value, (string) ($entry['id'] ?? ''));
 
@@ -349,10 +362,14 @@ class MetaWebhookController extends Controller
      * aborts with HTTP 403 — unchanged from the prior version, kept for
      * consistency with this controller's verify() method.
      */
-    private function assertValidSignature(Request $request): void
+    /**
+     * @return array{phones: list<string>, wabas: list<string>}|null null = Meta's platform app signed it (or local
+     *                                                                  dev): every entry is in scope
+     */
+    private function assertValidSignature(Request $request): ?array
     {
         if (app()->environment('local')) {
-            return;
+            return null;
         }
 
         $header = (string) $request->header('X-Hub-Signature-256', '');
@@ -373,10 +390,12 @@ class MetaWebhookController extends Controller
         // candidates are the platform secret plus the stored app secrets of
         // the numbers / business accounts this payload names; a payload is
         // accepted only when one of them produced the signature.
-        $secrets = array_values(array_filter([
-            (string) (SocialProviderConfig::findByProviderCached('meta')?->client_secret ?? ''),
-            ...$this->tenantAppSecretsFor($request),
-        ], fn (string $s) => $s !== ''));
+        $platformSecret = (string) (SocialProviderConfig::findByProviderCached('meta')?->client_secret ?? '');
+        $tenantSessions = $this->tenantAppSecretsFor($request);
+        $secrets = array_values(array_unique(array_filter([
+            $platformSecret,
+            ...array_column($tenantSessions, 'secret'),
+        ], fn (string $s) => $s !== '')));
 
         if ($secrets === []) {
             Log::warning('Meta webhook rejected: signature verification could not run — no Meta App Secret configured (social_provider_configs, provider=meta, client_secret is empty).', [
@@ -387,9 +406,11 @@ class MetaWebhookController extends Controller
         }
 
         $valid = false;
+        $matched = null;
         foreach ($secrets as $secret) {
             if (hash_equals('sha256='.hash_hmac('sha256', $request->getContent(), $secret), $header)) {
                 $valid = true;
+                $matched = $secret;
                 break;
             }
         }
@@ -403,6 +424,33 @@ class MetaWebhookController extends Controller
 
             abort(403, 'Invalid webhook signature.');
         }
+
+        if ($platformSecret !== '' && hash_equals($platformSecret, (string) $matched)) {
+            return null;
+        }
+
+        $mine = array_filter($tenantSessions, fn (array $s) => hash_equals($s['secret'], (string) $matched));
+
+        return [
+            'phones' => array_values(array_filter(array_column($mine, 'phone'))),
+            'wabas' => array_values(array_filter(array_column($mine, 'waba'))),
+        ];
+    }
+
+    /**
+     * @param  array{phones: list<string>, wabas: list<string>}  $scope
+     * @param  array<string, mixed>  $entry
+     * @param  array<string, mixed>  $value
+     */
+    private function inSignedScope(array $scope, array $entry, array $value): bool
+    {
+        $phone = $value['metadata']['phone_number_id'] ?? null;
+        if ($phone !== null) {
+            return in_array((string) $phone, $scope['phones'], true);
+        }
+
+        // Entries without a number (template status updates) are judged by their WhatsApp Business Account.
+        return isset($entry['id']) && in_array((string) $entry['id'], $scope['wabas'], true);
     }
 
     /**
@@ -410,7 +458,7 @@ class MetaWebhookController extends Controller
      * Accounts named in this (not yet verified) payload — candidates only; the
      * HMAC decides.
      *
-     * @return list<string>
+     * @return list<array{secret: string, phone: ?string, waba: ?string}>
      */
     private function tenantAppSecretsFor(Request $request): array
     {
@@ -440,9 +488,8 @@ class MetaWebhookController extends Controller
             ->whereNotNull('meta_app_secret')
             ->limit(50)
             ->get()
-            ->map(fn (WhatsAppSession $s) => (string) $s->meta_app_secret)
-            ->filter()
-            ->unique()
+            ->map(fn (WhatsAppSession $s) => ['secret' => (string) $s->meta_app_secret, 'phone' => $s->meta_phone_number_id, 'waba' => $s->meta_waba_id])
+            ->filter(fn (array $s) => $s['secret'] !== '')
             ->values()
             ->all();
     }

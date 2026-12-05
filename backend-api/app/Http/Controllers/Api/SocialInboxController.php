@@ -431,6 +431,12 @@ class SocialInboxController extends Controller
 
         [$platform, $socialAccountId, $conversationId] = $parts;
 
+        // Red-team 2026-12-05: the conversation id is put into a Graph API path. Only a plain id is accepted
+        // ("me/accounts?x=", "../…", "t_1&access_token=…" used to steer the call made with the Page token).
+        if (! preg_match('/^[A-Za-z0-9_-]{6,200}$/', $conversationId) || ! ctype_digit($socialAccountId)) {
+            throw ValidationException::withMessages(['thread_id' => 'Invalid thread id.']);
+        }
+
         $socialAccount = SocialAccount::query()
             ->where('id', (int) $socialAccountId)
             ->where('account_id', $account->id)

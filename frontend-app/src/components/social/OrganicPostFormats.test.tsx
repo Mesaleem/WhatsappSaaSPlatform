@@ -89,16 +89,10 @@ describe('OrganicPostModal formats', () => {
     }));
   });
 
-  it('refuses a Reel, Story or carousel for LinkedIn', async () => {
+  it('does not offer LinkedIn (hidden 2026-12-05, no publisher yet)', () => {
     open();
-    await userEvent.click(screen.getByRole('button', { name: 'LinkedIn' }));
-    await chooseFormat('Story');
-    upload.mockResolvedValue({ url: 'https://cdn.example.com/s.jpg', type: 'image' });
-    fireEvent.change(screen.getByTestId('organic-media-input'), { target: { files: [file('s.jpg', 'image/jpeg')] } });
-    await screen.findByText('Media uploaded');
-    await userEvent.click(screen.getByRole('button', { name: 'Publish Now' }));
-
-    expect(await screen.findByText(/LinkedIn supports normal posts only/)).toBeTruthy();
-    expect(publish).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Facebook Page' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Instagram' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'LinkedIn' })).toBeNull();
   });
 });

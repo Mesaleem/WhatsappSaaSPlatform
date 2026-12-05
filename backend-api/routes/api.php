@@ -975,17 +975,17 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/dashboard', [AdsDashboardController::class, 'show']);
             // Owner request (2026-09-30): ad account currency / balance, and Meta location search for the launch form (reads).
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/account', [AdCampaignController::class, 'account']);
-            Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/locations', [AdCampaignController::class, 'locations']);
-            Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/reach-estimate', [AdCampaignController::class, 'reachEstimate']);
+            Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/locations', [AdCampaignController::class, 'locations'])->middleware('throttle:60,1');
+            Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/reach-estimate', [AdCampaignController::class, 'reachEstimate'])->middleware('throttle:60,1');
             // 2026-12-02: detailed targeting search (interests, job titles, employers) and the ad account's pixels (reads).
-            Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/targeting-search', [AdCampaignController::class, 'targetingSearch']);
+            Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/targeting-search', [AdCampaignController::class, 'targetingSearch'])->middleware('throttle:60,1');
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/pixels', [AdCampaignController::class, 'pixels']);
             // QA fixes (2026-10-14): the Page's instant forms, for a lead-generation ad.
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/lead-forms', [AdCampaignController::class, 'leadForms']);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/launch', [AdCampaignController::class, 'launch']);
-            Route::middleware('permission:launch-meta-ads')->post('/{id}/pause', [AdCampaignController::class, 'pause']);
-            Route::middleware('permission:launch-meta-ads')->post('/{id}/resume', [AdCampaignController::class, 'resume']);
-            Route::middleware('permission:launch-meta-ads|social_ads.edit_budget')->patch('/{id}/cpl-threshold', [AdCampaignController::class, 'updateCplThreshold']);
+            Route::middleware('permission:launch-meta-ads')->post('/{id}/pause', [AdCampaignController::class, 'pause'])->whereNumber('id');
+            Route::middleware('permission:launch-meta-ads')->post('/{id}/resume', [AdCampaignController::class, 'resume'])->whereNumber('id');
+            Route::middleware('permission:launch-meta-ads|social_ads.edit_budget')->patch('/{id}/cpl-threshold', [AdCampaignController::class, 'updateCplThreshold'])->whereNumber('id');
             Route::middleware('permission:launch-meta-ads|social_ads.edit_budget')->patch('/{id}/budget', [AdCampaignController::class, 'updateBudget'])->whereNumber('id');
         });
 
@@ -1003,8 +1003,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::middleware(['permission:manage-comment-automation', 'module.guard:comment_automation', 'target.account:comment_automation'])->prefix('social/comment-rules')->group(function () {
             Route::get('/', [CommentAutomationRuleController::class, 'index']);
             Route::post('/', [CommentAutomationRuleController::class, 'store']);
-            Route::put('/{id}', [CommentAutomationRuleController::class, 'update']);
-            Route::delete('/{id}', [CommentAutomationRuleController::class, 'destroy']);
+            Route::put('/{id}', [CommentAutomationRuleController::class, 'update'])->whereNumber('id');
+            Route::delete('/{id}', [CommentAutomationRuleController::class, 'destroy'])->whereNumber('id');
         });
 
         // Social Media Marketing & Meta Ads Automation Expansion (Phase 4).
@@ -1031,7 +1031,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/', [LeadController::class, 'index']);
             // 2026-12-02 (owner request): CSV / Excel of the list. Before /{id}, which has no whereNumber.
             Route::get('/export', [LeadController::class, 'export']);
-            Route::get('/{id}', [LeadController::class, 'show']);
+            Route::get('/{id}', [LeadController::class, 'show'])->whereNumber('id');
         });
 
         /*
@@ -1353,7 +1353,8 @@ Route::middleware('auth:sanctum')->group(function () {
         // composer — either permission (manage-social-accounts could not attach media). The
         // plan check lives in the menu / composer (a plan client's modules follow its plan).
         Route::middleware(['permission:launch-meta-ads|manage-social-accounts', 'target.account'])->prefix('social/media')->group(function () {
-            Route::post('/upload', [SocialMediaController::class, 'upload']);
+            // Red-team 2026-12-05: 50 MB per file — rate limited (the plan check is in the controller).
+            Route::post('/upload', [SocialMediaController::class, 'upload'])->middleware('throttle:30,1');
         });
 
         // Social/Ads Launcher Overhaul — Step 3 (Organic Multi-Channel

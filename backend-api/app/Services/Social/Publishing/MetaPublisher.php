@@ -87,6 +87,10 @@ class MetaPublisher implements SocialPublisher, SocialInsightsProvider
     {
         $isVideo = $request->mediaType === 'video';
 
+        if ($request->platform === 'instagram' && ($problem = $this->instagramImageError($request)) !== null) {
+            return $problem;
+        }
+
         return match ($request->format) {
             'reel' => $request->mediaUrl && $isVideo ? null : 'A Reel needs a video.',
             'story' => $request->mediaUrl ? null : 'A Story needs an image or a video.',
@@ -96,6 +100,27 @@ class MetaPublisher implements SocialPublisher, SocialInsightsProvider
                 : null,
             default => 'Unknown post format.',
         };
+    }
+
+    /**
+     * 2026-12-05: Instagram's Content Publishing API takes JPEG images only; a PNG / WebP / GIF fails at Meta
+     * with an unhelpful error. Uploads are stored as JPEG since the same day, so this catches older uploads,
+     * GIFs and pasted URLs. Judged by the URL's file extension; a URL without one is left to Meta.
+     */
+    private function instagramImageError(PublishRequest $request): ?string
+    {
+        $images = $request->format === 'carousel'
+            ? array_column(array_filter($request->mediaItems, fn ($i) => ($i['type'] ?? null) === 'image'), 'url')
+            : ($request->mediaType !== 'video' && $request->mediaUrl ? [$request->mediaUrl] : []);
+
+        foreach ($images as $url) {
+            $extension = strtolower(pathinfo((string) parse_url((string) $url, PHP_URL_PATH), PATHINFO_EXTENSION));
+            if (in_array($extension, ['png', 'webp', 'gif', 'bmp', 'heic'], true)) {
+                return 'Instagram accepts JPEG images only. Upload the image again (it is saved as a JPEG) or use a .jpg file.';
+            }
+        }
+
+        return null;
     }
 
     private function carouselError(PublishRequest $request): ?string

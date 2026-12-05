@@ -8,6 +8,8 @@ import adsDashboardService from '../../services/adsDashboardService';
 import adsService from '../../services/adsService';
 import type { AdCampaign } from '../../types/ads';
 import type { AdsDashboard } from '../../types/adsDashboard';
+/** 2026-12-05: adsService.list returns one page. */
+const asCampaignPage = (rows: unknown[]) => ({ rows, page: 1, lastPage: 1, total: rows.length, perPage: 50 });
 
 /**
  * Phase 10 Task 6 — frontend authorization consistency and error states:
@@ -78,7 +80,7 @@ beforeEach(() => {
   auth.readOnly = false;
   auth.leadCrmModule = true;
   auth.permissions = ['launch-meta-ads', 'social_ads.view', 'manage-crm'];
-  ads.list.mockResolvedValue([campaign(1, 'Running', 'ACTIVE'), campaign(2, 'Stopped', 'PAUSED')]);
+  ads.list.mockResolvedValue(asCampaignPage([campaign(1, 'Running', 'ACTIVE'), campaign(2, 'Stopped', 'PAUSED')]));
 });
 
 describe('Ads controls on a suspended account or lapsed subscription', () => {

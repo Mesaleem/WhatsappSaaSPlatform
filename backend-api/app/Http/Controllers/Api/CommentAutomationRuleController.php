@@ -25,9 +25,18 @@ class CommentAutomationRuleController extends Controller
     {
         $account = $this->requireTargetAccount($request);
 
-        $rules = CommentAutomationRule::query()->forAccount($account->id)->latest()->get();
+        // 2026-12-05 elephant test: this returned every rule (2,000 → 1.1 MB). Now a page (default 50, max 100).
+        $data = $request->validate([
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+        ]);
 
-        return response()->json(['data' => $rules->map(fn (CommentAutomationRule $r) => $this->present($r))]);
+        $page = CommentAutomationRule::query()->forAccount($account->id)
+            ->latest()->orderByDesc('id')
+            ->paginate((int) ($data['per_page'] ?? 50))
+            ->through(fn (CommentAutomationRule $r) => $this->present($r));
+
+        return response()->json($page);
     }
 
     /** POST /api/social/comment-rules */

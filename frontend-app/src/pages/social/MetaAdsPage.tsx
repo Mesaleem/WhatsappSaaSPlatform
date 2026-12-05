@@ -24,7 +24,7 @@ import { connectionStatusOf, type SocialAccount } from '../../types/social';
 import aiService from '../../services/aiService';
 import mediaService from '../../services/mediaService';
 import { TableCard, inputClass } from '../../components/common/Card';
-import { ClearFiltersButton, SearchInput, StatusFilterSelect } from '../../components/common/DataTableControls';
+import { ClearFiltersButton, Pagination, SearchInput, StatusFilterSelect } from '../../components/common/DataTableControls';
 import AdPreview from '../../components/social/AdPreview';
 import OrganicPostModal from '../../components/social/OrganicPostModal';
 import OrganicPostsPanel from '../../components/social/OrganicPostsPanel';
@@ -1541,6 +1541,11 @@ export default function MetaAdsPage() {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  // 2026-12-05 elephant test: campaigns come one page at a time, filtered on the server.
+  const [campaignPage, setCampaignPage] = useState(1);
+  const [campaignPerPage, setCampaignPerPage] = useState(50);
+  const [campaignLastPage, setCampaignLastPage] = useState(1);
+  const [campaignTotal, setCampaignTotal] = useState(0);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -1562,9 +1567,12 @@ export default function MetaAdsPage() {
     setIsLoading(true);
     setPageError(null);
     adsService
-      .list()
-      .then((rows) => {
-        if (seq === loadSeq.current) setCampaigns(rows);
+      .list({ page: campaignPage, perPage: campaignPerPage, search: search.trim(), status: statusFilter })
+      .then((res) => {
+        if (seq !== loadSeq.current) return;
+        setCampaigns(res.rows);
+        setCampaignLastPage(res.lastPage);
+        setCampaignTotal(res.total);
       })
       .catch((err: unknown) => {
         if (seq === loadSeq.current) setPageError(extractErrorMessage(err, 'Failed to load campaigns.'));
@@ -1572,11 +1580,12 @@ export default function MetaAdsPage() {
       .finally(() => {
         if (seq === loadSeq.current) setIsLoading(false);
       });
-  }, [noTenantSelected]);
+  }, [noTenantSelected, campaignPage, campaignPerPage, search, statusFilter]);
 
   // Phase 10 Task 2 — switching client clears everything that belonged to the previous one.
   useEffect(() => {
     setCampaigns([]);
+    setCampaignPage(1);
     setIsWizardOpen(false);
     setIsOrganicModalOpen(false);
     setBusyId(null);
@@ -1725,7 +1734,7 @@ export default function MetaAdsPage() {
         if (publishable.length === 0) {
           setNotice({
             title: 'Connect a Page or Instagram account first',
-            message: `Organic posts are published to a connected Facebook Page, Instagram account or LinkedIn page, and none is connected yet.${askAdmin}`,
+            message: `Organic posts are published to a connected Facebook Page or Instagram account, and none is connected yet.${askAdmin}`,
             action: connectAction('organic'),
             continueAnyway: null,
           });
@@ -1807,7 +1816,8 @@ export default function MetaAdsPage() {
     setCampaigns((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
   };
 
-  const hasCampaigns = useMemo(() => campaigns.length > 0, [campaigns]);
+  // A filtered or later page with no rows still "has campaigns" (shows "no match", not the empty state).
+  const hasCampaigns = useMemo(() => campaigns.length > 0 || search !== '' || statusFilter !== '' || campaignPage > 1, [campaigns, search, statusFilter, campaignPage]);
 
   const filteredCampaigns = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -1822,6 +1832,7 @@ export default function MetaAdsPage() {
   const clearFilters = () => {
     setSearch('');
     setStatusFilter('');
+    setCampaignPage(1);
   };
 
   // Metrics are only as fresh as the last CheckAdPerformanceRules cron
@@ -1929,8 +1940,8 @@ export default function MetaAdsPage() {
             )}
 
             <div className="mb-4 flex flex-wrap items-center gap-3">
-              <SearchInput value={search} onChange={setSearch} placeholder="Search campaigns…" />
-              <StatusFilterSelect value={statusFilter} onChange={setStatusFilter} options={CAMPAIGN_STATUS_OPTIONS} allLabel="All statuses" />
+              <SearchInput value={search} onChange={(v) => { setSearch(v); setCampaignPage(1); }} placeholder="Search campaigns…" />
+              <StatusFilterSelect value={statusFilter} onChange={(v) => { setStatusFilter(v); setCampaignPage(1); }} options={CAMPAIGN_STATUS_OPTIONS} allLabel="All statuses" />
               <ClearFiltersButton active={hasActiveFilters} onClear={clearFilters} />
             </div>
 
@@ -2067,6 +2078,16 @@ export default function MetaAdsPage() {
                   )}
                 </tbody>
               </table>
+              {campaignTotal > 0 && (
+                <Pagination
+                  page={campaignPage}
+                  lastPage={campaignLastPage}
+                  total={campaignTotal}
+                  perPage={campaignPerPage}
+                  onPageChange={setCampaignPage}
+                  onPerPageChange={(n) => { setCampaignPerPage(n); setCampaignPage(1); }}
+                />
+              )}
             </TableCard>
 
             {/* Phase 9 Task 6 — keyed by the selected client: switching client remounts the panel,

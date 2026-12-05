@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import OrganicPostModal from './OrganicPostModal';
 import OrganicPostsPanel from './OrganicPostsPanel';
 import organicPostService from '../../services/organicPostService';
+import mediaService from '../../services/mediaService';
 import type { OrganicPost } from '../../types/organic';
 
 /**
@@ -94,16 +95,19 @@ describe('OrganicPostModal — schedule', () => {
     service.publish.mockImplementation((payload: { platform: string }) =>
       payload.platform === 'facebook'
         ? Promise.resolve(post({ external_post_id: 'FB_OK' }))
-        : Promise.reject({ response: { status: 422, data: { message: 'No connected Linkedin asset for this tenant.' } } }),
+        : Promise.reject({ response: { status: 422, data: { message: 'No connected Instagram asset for this tenant.' } } }),
     );
+    (mediaService.upload as Mock).mockResolvedValue({ url: 'https://cdn.example.com/p.jpg', type: 'image' });
     const user = userEvent.setup();
     render(<OrganicPostModal onClose={() => {}} onPublished={() => {}} />);
-    await user.click(screen.getByRole('button', { name: 'LinkedIn' }));
+    await user.click(screen.getByRole('button', { name: 'Instagram' }));
     await user.type(screen.getByPlaceholderText('Write your post…'), 'Both');
+    fireEvent.change(screen.getByTestId('organic-media-input'), { target: { files: [new File(['x'], 'p.jpg', { type: 'image/jpeg' })] } });
+    await screen.findByText('Media uploaded');
     await user.click(screen.getByRole('button', { name: 'Publish Now' }));
 
     expect(await screen.findByText('Published (id: FB_OK)')).toBeInTheDocument();
-    expect(screen.getByText('No connected Linkedin asset for this tenant.')).toBeInTheDocument();
+    expect(screen.getByText('No connected Instagram asset for this tenant.')).toBeInTheDocument();
   });
 
   it('a reconnect-required post is shown with its safe message', async () => {

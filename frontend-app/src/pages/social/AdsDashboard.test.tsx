@@ -12,6 +12,8 @@ import adsDashboardService from '../../services/adsDashboardService';
 import adsService from '../../services/adsService';
 import type { AdsCampaignReportRow, AdsDashboard } from '../../types/adsDashboard';
 import type { AdCampaign } from '../../types/ads';
+/** 2026-12-05: adsService.list returns one page. */
+const asCampaignPage = (rows: unknown[]) => ({ rows, page: 1, lastPage: 1, total: rows.length, perPage: 50 });
 
 /**
  * Phase 10 Task 3 — Ads Dashboard UI and the read-only Ads page: a
@@ -144,7 +146,7 @@ beforeEach(() => {
   auth.capabilities = { ads: true };
   tenant.selectedAccountId = null;
   dash.dashboard.mockResolvedValue(dashboard());
-  ads.list.mockResolvedValue([]);
+  ads.list.mockResolvedValue(asCampaignPage([]));
 });
 
 describe('Ads access for view-only users', () => {
@@ -187,7 +189,7 @@ describe('Ads access for view-only users', () => {
       id: 1, meta_campaign_id: 'C1', name: 'Running', objective: 'TRAFFIC', status: 'ACTIVE', daily_budget: 10, cpl_threshold: 5,
       spend: 0, impressions: 0, leads: 0, cpl: null, last_checked_at: null, auto_paused_at: null, auto_pause_reason: null, created_at: null,
     };
-    ads.list.mockResolvedValue([campaign]);
+    ads.list.mockResolvedValue(asCampaignPage([campaign]));
     render(
       <MemoryRouter initialEntries={['/social/ads']}>
         <Routes>

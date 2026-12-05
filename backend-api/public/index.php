@@ -19,6 +19,9 @@ if (str_starts_with($_SERVER['REQUEST_URI'], $subfolder.'/') || $_SERVER['REQUES
     $_SERVER['REQUEST_URI'] = substr($_SERVER['REQUEST_URI'], strlen($subfolder)) ?: '/';
     $_SERVER['SCRIPT_NAME'] = '/index.php';
     $_SERVER['PHP_SELF'] = '/index.php';
+    // 2026-12-05: remember the prefix so generated URLs (uploaded media, webhook URLs) keep it —
+    // see App\Support\SubfolderUrlRoot. Without this, url() pointed at https://sahilmoney.in/api/... (404).
+    $_SERVER['WAPHUB_URL_PREFIX'] = $subfolder;
 }
 
 // Determine if the application is in maintenance mode...
