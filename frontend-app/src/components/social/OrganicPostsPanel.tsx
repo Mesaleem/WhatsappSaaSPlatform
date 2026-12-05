@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import { AlertCircle, BarChart3, CheckCircle2, Loader2, RefreshCw, RotateCcw, Trash2, XCircle } from 'lucide-react';
+import { AlertCircle, BarChart3, CheckCircle2, ImageOff, Loader2, Play, RefreshCw, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import ConfirmModal from '../common/ConfirmModal';
 import { TableCard } from '../common/Card';
 import { indigo } from '../../theme/signalIndigo';
@@ -32,6 +32,55 @@ const SUMMARY_METRICS: { key: InsightMetricKey; label: string }[] = [
   { key: 'shares', label: 'Shares' },
   { key: 'video_views', label: 'Video views' },
 ];
+
+/**
+ * 2026-12-05 (owner) — the image or video a post carries, as a small thumbnail beside the caption. A carousel
+ * shows its first item and how many more there are. A text-only post shows no thumbnail. A link that no longer
+ * loads (for example media uploaded before the /WebHubs URL fix) shows a placeholder instead of a broken image.
+ */
+function PostMediaThumb({ post }: { post: OrganicPost }) {
+  const [failed, setFailed] = useState(false);
+  const items = post.media_items && post.media_items.length > 0
+    ? post.media_items
+    : post.media_url
+      ? [{ url: post.media_url, type: post.media_type ?? 'image' }]
+      : [];
+  if (items.length === 0) return null;
+
+  const first = items[0];
+  const isVideo = first.type === 'video';
+  const label = isVideo ? 'Video' : 'Image';
+
+  return (
+    <a
+      href={first.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="relative block h-12 w-12 flex-shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
+      title={items.length > 1 ? `${items.length} media items — open the first` : `Open ${label.toLowerCase()}`}
+      data-testid={`organic-post-media-${post.id}`}
+      data-media-type={first.type}
+    >
+      {failed ? (
+        <span className="flex h-full w-full items-center justify-center text-slate-400" aria-label={`${label} not available`}>
+          <ImageOff className="h-4 w-4" />
+        </span>
+      ) : isVideo ? (
+        <video src={first.url} preload="metadata" muted playsInline className="h-full w-full object-cover" aria-label="Video" onError={() => setFailed(true)} />
+      ) : (
+        <img src={first.url} alt="Post image" loading="lazy" className="h-full w-full object-cover" onError={() => setFailed(true)} />
+      )}
+      {isVideo && !failed && (
+        <span className="absolute inset-0 flex items-center justify-center bg-black/20 text-white">
+          <Play className="h-4 w-4 fill-current" />
+        </span>
+      )}
+      {items.length > 1 && (
+        <span className="absolute bottom-0.5 right-0.5 rounded bg-black/60 px-1 text-[10px] font-semibold text-white">+{items.length - 1}</span>
+      )}
+    </a>
+  );
+}
 
 /** Retrying these may post twice: the platform may already have published it. */
 const OUTCOME_UNKNOWN = 'outcome_unknown';
@@ -235,7 +284,7 @@ export default function OrganicPostsPanel({
           <thead className="bg-slate-50">
             <tr>
               <th className="px-4 py-3 text-left font-semibold text-slate-600">Platform</th>
-              <th className="px-4 py-3 text-left font-semibold text-slate-600">Caption</th>
+              <th className="px-4 py-3 text-left font-semibold text-slate-600">Post</th>
               <th className="px-4 py-3 text-left font-semibold text-slate-600">Status</th>
               <th className="px-4 py-3 text-left font-semibold text-slate-600">When</th>
               <th className="px-4 py-3 text-right font-semibold text-slate-600">Actions</th>
@@ -269,8 +318,17 @@ export default function OrganicPostsPanel({
                       </span>
                     )}
                   </td>
-                  <td className="max-w-xs truncate px-4 py-3 text-slate-700" title={post.caption}>
-                    {post.caption}
+                  <td className="max-w-xs px-4 py-3 text-slate-700">
+                    <div className="flex items-center gap-3">
+                      <PostMediaThumb post={post} />
+                      {post.caption ? (
+                        <span className="min-w-0 truncate" title={post.caption}>
+                          {post.caption}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">No caption</span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_STYLES[post.status] ?? ''}`}>
