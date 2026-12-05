@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -178,4 +178,44 @@ describe('Meta ads, A to Z', () => {
     expect(imageWarnings({ width: 1080, height: 1080 }, ['instagram_stories', 'facebook_reels'])[0]).toContain('9:16');
     expect(imageWarnings({ width: 1080, height: 1080 }, ['facebook_feed'])).toEqual([]);
   });
+});
+
+/** 2026-12-05 (owner) — the budget step itself shows what the money buys, like Facebook, for daily and total budgets. */
+describe('Meta ads — estimate on the budget step', () => {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+  it('typing a daily budget shows the estimated reach and results right there', async () => {
+    const user = userEvent.setup();
+    ads.reachEstimate.mockResolvedValue({ users_lower_bound: 900000, users_upper_bound: 1100000, daily: { daily_reach: 1200, daily_results: 4, result_label: 'leads', daily_budget: 100 } });
+    await openWizard(user);
+    expect(screen.getByTestId('ad-estimate-hint')).toHaveTextContent('daily budget');
+
+    await user.type(screen.getByLabelText(/Daily Budget/), '100');
+    const daily = await screen.findByTestId('ad-daily-estimate', {}, { timeout: 3000 });
+    expect(daily).toHaveTextContent('₹100');
+    expect(daily).toHaveTextContent('900 – 1,500'); // reach 1,200 ± 25%
+    expect(daily).toHaveTextContent('leads');
+    expect(screen.queryByTestId('ad-campaign-estimate')).toBeNull();
+    await waitFor(() => expect(ads.reachEstimate).toHaveBeenLastCalledWith(expect.anything(), [], expect.objectContaining({ objective: 'LEAD_GENERATION', daily_budget: 100 })));
+  }, 15000);
+
+  it('a total budget is estimated per day over its dates, with a whole-campaign figure', async () => {
+    const user = userEvent.setup();
+    ads.reachEstimate.mockResolvedValue({ users_lower_bound: 900000, users_upper_bound: 1100000, daily: { daily_reach: 2000, daily_results: 10, result_label: 'leads', daily_budget: 200 } });
+    await openWizard(user);
+    await user.click(screen.getByText('Total for the campaign'));
+    await user.type(screen.getByLabelText(/Total Budget/), '1000');
+    expect(screen.getByTestId('ad-estimate-hint')).toHaveTextContent('end date');
+
+    const start = new Date(Date.now() + 60 * 60 * 1000);
+    const end = new Date(start.getTime() + 5 * 86_400_000);
+    fireEvent.change(screen.getByLabelText(/^Start/), { target: { value: local(start) } });
+    fireEvent.change(screen.getByLabelText(/^End/), { target: { value: local(end) } });
+
+    await waitFor(() => expect(ads.reachEstimate).toHaveBeenLastCalledWith(expect.anything(), [], expect.objectContaining({ daily_budget: 200 })), { timeout: 3000 });
+    const daily = await screen.findByTestId('ad-daily-estimate');
+    expect(daily).toHaveTextContent('over 5 days');
+    expect(screen.getByTestId('ad-campaign-estimate')).toHaveTextContent('37 – 63 leads'); // 10/day × 5 ± 25%
+  }, 15000);
 });

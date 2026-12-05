@@ -2016,6 +2016,36 @@ under 0.7 s and 13 queries.
 - LinkedIn media download has no size cap (LinkedIn is hidden).
 - Uploaded files are never cleaned up.
 
+### Ad estimate on the budget step; ad text AI on daily credits (2026-12-05, owner)
+
+- **Estimate where the budget is typed:** `MetaAdsPage` step 1 now shows `AdAudienceEstimate` under the budget and dates
+  (Meta's estimated daily reach and results, e.g. "₹100/day: reach 900 – 1,500 · 3 – 5 leads"). A total budget is estimated
+  at its per-day share over its dates (`estimateBudget()`, needs an end date) and also shows a whole-campaign result figure.
+  Tests in `MetaAdsFullFunnel.test.tsx`.
+- **Ad TEXT is a basic writing helper (owner decision):** `AICopywriterController` uses
+  `AiAuthorizer::forUser(..., requireCapability: false)`, so the Ads plan (no `ai` capability) can generate headline / text /
+  CTA from the free daily AI credits, then the wallet. It still needs the `meta_ads` module, `launch-meta-ads` and credits.
+  **Image generation, when built, must keep the `ai` capability** (owner). The copywriter prompt now follows Meta's length
+  guidance (headline ≤ 40 chars, offer in the first 125 chars), uses the input's details exactly, invents nothing, matches
+  Hindi / Hinglish input and gives each of the 5 variants a different angle. `AdCopywriterMeteredAiTest` updated.
+- **Interests are not keywords (owner question):** Meta targets its own interest list, not search words, so "1BHK / 2BHK"
+  cannot be an interest. Put such words in the ad text and the lead form; keyword intent is Google Ads. The typed "Other
+  interests" box takes Meta's first match per word, which can be wrong (searching "flat" returns "Flatbed truck").
+- **Red-team + elephant for both (same day):** `SocialAiTextAndInterestsRedTeamTest` (15, `@group redteam`) and
+  `SocialAiTextAndInterestsElephantTest` (4, `@group elephant`). Found and fixed:
+  1. With the `ai` check gone, a **CRM-only client could generate ad copy** (the module list was open). The copywriter now
+     requires the plan's `ads` capability (`AICopywriterController::CAPABILITY`), else `CAPABILITY_NOT_ENTITLED`.
+  2. **Typed interests that are all unknown to Meta made the ad reach everyone** in the locations, silently.
+     `MetaAdsService::assertTypedInterestsNarrow()` refuses the launch (422, before anything is recorded or created on
+     Meta) when the typed box is the only detailed targeting and none of its words is a Meta interest. One match, or any
+     interest picked from the search, launches as before. Wizard hint updated.
+  3. `reach-estimate` `daily_budget` had no maximum (now `MAX_DAILY_BUDGET`, like the launch).
+  Verified: free daily credits are a hard cap under repeated clicks; free + wallet = what the operations charged; a
+  tenant cannot spend another's allowance; module / permission / subscription / suspension gates unchanged; other AI
+  features (chatbot, journeys) still need `ai`; hostile input refused before any AI call; typed text never reaches Meta,
+  only Meta ids. Load: 60 generations on one client and 40 clients at once stay small; 25 typed interests and the largest
+  estimate (3 × 50 items, 50 cities) make bounded Graph calls.
+
 ## 6. Test Suite
 
 **98 feature test files** + 2 unit files (+ `tests/Probes/`: 7 MariaDB/MySQL-only probe scripts, not PHPUnit — P5-9 added `inbound_gate_nonblocking_probe.php` and `outbound_pacing_probe.php`; Phase 8 T5 added `ai_credit_concurrency_probe.php`; Phase 8 T7 added `journey_ai_concurrency_probe.php`; Phase 8 T9 added `knowledge_concurrency_probe.php`; Phase 8 T10 added `journey_rag_concurrency_probe.php`; Phase 8 T11 added `agent_tool_concurrency_probe.php` — 11 scripts now), run with `php artisan test`.

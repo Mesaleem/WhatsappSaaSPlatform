@@ -35,10 +35,13 @@ class AICopywriterController extends Controller
      */
     private const IMPLICIT_KEY_WINDOW_SECONDS = 10;
 
-    /** Phase 8 Task 6 — the Ads feature's own module and permission, required together with `ai`. */
+    /** Phase 8 Task 6 — the Ads feature's own module and permission (since 2026-12-05 the `ai` capability is not needed for text). */
     public const MODULE = 'meta_ads';
 
     public const PERMISSION = 'launch-meta-ads';
+
+    /** The plan capability ad text needs (2026-12-05: instead of `ai`). */
+    public const CAPABILITY = 'ads';
 
     /**
      * POST /api/social/ai/generate
@@ -54,7 +57,7 @@ class AICopywriterController extends Controller
     {
         // Unchanged first step: a Super Admin with no client selected gets the
         // same 422 as before.
-        $this->requireTargetAccount($request);
+        $account = $this->requireTargetAccount($request);
 
         $data = $request->validate([
             // Renamed from the prior 'product_name' — the frontend was
@@ -73,7 +76,16 @@ class AICopywriterController extends Controller
             'tone' => ['required', 'string', 'max:100'],
         ]);
 
-        $authorization = $authorizer->forRequest($request, self::MODULE, self::PERMISSION, 'ads');
+        // 2026-12-05 (owner: "daily ka 10 de rahe hain to heading, text generate ho; image ke liye permission wala
+        // rakho"): ad TEXT (headline, primary text, CTA) is a basic writing helper like a template draft — it needs
+        // the Ads module, launch-meta-ads and credits (the free daily allowance first, then the wallet), not the
+        // plan's `ai` capability. Image generation, when it is built, must keep requireCapability: true.
+        $authorization = $authorizer->forUser($request->user(), $account->id, self::MODULE, self::PERMISSION, 'ads', requireCapability: false);
+        // Red-team 2026-12-05: without the `ai` check, the plan must still sell the Ads feature itself — a CRM-only
+        // client must not get ad copy just because the module list is open.
+        if (! app(\App\Services\Access\AccessControlService::class)->canTenant($authorization->account, self::CAPABILITY)) {
+            throw \App\Services\Ai\AiException::featureNotInPlan();
+        }
 
         $result = $service->generate(
             $authorization,

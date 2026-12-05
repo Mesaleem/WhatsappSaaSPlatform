@@ -187,6 +187,24 @@ function estimableTargeting(form: WizardState): TargetingSpecs | null {
   return agesOk && pinsOk && (form.locations.length > 0 || form.custom_locations.length > 0) ? targetingFromForm(form) : null;
 }
 
+/**
+ * 2026-12-05 (owner: "₹100 dalu to Facebook jaise dikhe kitne log dekhenge") — the per-day amount Meta's estimate is
+ * read at: the daily budget, or a total budget spread over the campaign's days (needs an end date). Null = no estimate yet.
+ */
+function estimateBudget(form: WizardState): { daily: number; days: number | null } | null {
+  if (form.budget_type === 'daily') {
+    const daily = Number(form.daily_budget);
+    return Number.isFinite(daily) && daily >= 1 ? { daily, days: null } : null;
+  }
+  const total = Number(form.lifetime_budget);
+  const start = form.start_time ? new Date(form.start_time) : new Date();
+  const end = form.end_time ? new Date(form.end_time) : null;
+  if (!Number.isFinite(total) || total <= 0 || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) return null;
+  const days = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86_400_000));
+  const daily = Math.round((total / days) * 100) / 100;
+  return daily >= 1 ? { daily, days } : null;
+}
+
 const WIZARD_DEFAULTS: WizardState = {
   objective: 'LEAD_GENERATION',
   lead_gen_form_id: '',
@@ -768,6 +786,24 @@ function LaunchWizardModal({
                   {fieldError('end_time') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('end_time')}</p>}
                 </label>
               </div>
+              {estimateBudget(form) ? (
+                <AdAudienceEstimate
+                  targeting={estimableTargeting(form)}
+                  placements={form.placement_mode === 'manual' ? form.placements : []}
+                  objective={form.objective}
+                  dailyBudget={estimateBudget(form)?.daily ?? null}
+                  campaignDays={estimateBudget(form)?.days ?? null}
+                  currency={currency}
+                  pixelId={form.objective === 'SALES' ? form.pixel_id || null : null}
+                  conversionEvent={form.objective === 'SALES' ? form.conversion_event : null}
+                />
+              ) : (
+                <p className="text-xs text-slate-500" data-testid="ad-estimate-hint">
+                  {form.budget_type === 'lifetime'
+                    ? 'Enter the total budget and an end date to see how many people Meta estimates it reaches.'
+                    : 'Enter a daily budget to see how many people Meta estimates it reaches each day.'}
+                </p>
+              )}
               <label className="block text-sm font-medium text-slate-700">
                 CPL Auto-Pause Threshold ({currency}, optional)
                 <input
@@ -849,7 +885,7 @@ function LaunchWizardModal({
                   onChange={(e) => update({ interests: e.target.value })}
                   placeholder="Fitness, Home Loans"
                 />
-                <span className="mt-1 block text-xs font-normal text-slate-500">Each is matched to Meta&apos;s closest interest at launch. Picking from the search above is exact.</span>
+                <span className="mt-1 block text-xs font-normal text-slate-500">Each is matched to Meta&apos;s closest interest at launch; a word Meta has no interest for (e.g. 1BHK) is skipped. Picking from the search above is exact. Put words like 1BHK / 2BHK in the ad text.</span>
               </label>
               <fieldset className="text-sm text-slate-700" data-testid="ad-placements">
                 <legend className="font-medium">Placements</legend>
@@ -902,7 +938,8 @@ function LaunchWizardModal({
                 targeting={estimableTargeting(form)}
                 placements={form.placement_mode === 'manual' ? form.placements : []}
                 objective={form.objective}
-                dailyBudget={form.budget_type === 'daily' ? Number(form.daily_budget) || null : null}
+                dailyBudget={estimateBudget(form)?.daily ?? null}
+                campaignDays={estimateBudget(form)?.days ?? null}
                 currency={currency}
                 pixelId={form.objective === 'SALES' ? form.pixel_id || null : null}
                 conversionEvent={form.objective === 'SALES' ? form.conversion_event : null}

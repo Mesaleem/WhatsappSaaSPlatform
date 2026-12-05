@@ -124,10 +124,25 @@ class CopywriterService
 
     private function systemPrompt(): string
     {
-        return 'You are an expert Meta Ads copywriter who works across every industry — real estate, gyms, '.
-            'coaching, healthcare, e-commerce, or anything else a small business owner describes. You never '.
-            'assume a fixed industry template; you infer tone and framing purely from the business context you '.
-            'are given. Always reply with ONLY a JSON object of the exact shape '.
+        // 2026-12-05 (owner: the headline and text must be good): Meta's own length guidance, a different angle per
+        // variant, concrete details from the offer, Indian small-business context, and no invented facts.
+        return 'You are an expert Meta (Facebook / Instagram) Ads copywriter for Indian small businesses — real estate, '.
+            'gyms, coaching, clinics, shops, e-commerce, or anything else the owner describes. Infer tone and framing '.
+            'from the business context given; never assume a fixed industry template. '.
+            'Rules for every variant: '.
+            '"hook" is the ad headline: at most 40 characters, specific and benefit-led, no clickbait, no ALL CAPS. '.
+            '"caption" is the primary text: 2 to 4 short lines (under 400 characters), the key benefit or offer in the '.
+            'first 125 characters (Meta cuts the rest behind "See more"), concrete details from the offer and the business '.
+            '(e.g. sizes, location, price, timing) used exactly as given, at most 2 relevant emojis, prices in ₹ when '.
+            'the offer gives them. '.
+            '"cta" is a short call to action of 2 to 5 words. '.
+            'Never invent prices, discounts, guarantees, awards or facts that are not in the input. Avoid Meta-disallowed '.
+            'phrasing that asserts personal attributes ("Are you in debt?", "Do you have diabetes?"). '.
+            'Write in English unless the input is written in Hindi or Hinglish, then match it. '.
+            'Give each of the 5 variants a different angle: 1) the offer, 2) the main benefit, 3) a question that names '.
+            'the need, 4) urgency or limited availability (only if the offer supports it, else trust / credibility), '.
+            '5) local or lifestyle appeal. '.
+            'Always reply with ONLY a JSON object of the exact shape '.
             '{"variants": [{"hook": string, "caption": string, "cta": string}, ...]} containing EXACTLY 5 items. '.
             'No prose, no markdown fences, no explanation — JSON only.';
     }

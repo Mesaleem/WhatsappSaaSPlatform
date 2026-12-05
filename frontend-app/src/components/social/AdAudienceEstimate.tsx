@@ -30,6 +30,7 @@ export default function AdAudienceEstimate({
   currency,
   pixelId,
   conversionEvent,
+  campaignDays = null,
 }: {
   targeting: TargetingSpecs | null;
   placements: AdPlacement[];
@@ -39,6 +40,8 @@ export default function AdAudienceEstimate({
   currency?: string | null;
   pixelId?: string | null;
   conversionEvent?: AdConversionEvent | null;
+  /** 2026-12-05 — a total budget spread over this many days (dailyBudget is its per-day share). */
+  campaignDays?: number | null;
 }) {
   const [estimate, setEstimate] = useState<AdReachEstimate | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'ready' | 'none'>('idle');
@@ -104,12 +107,18 @@ export default function AdAudienceEstimate({
           {daily ? (
             <div className="text-slate-700">
               <p>
-                Estimated daily results for <strong>{formatAdMoney(daily.daily_budget, currency)}/day</strong>:
+                Estimated daily results for <strong>{formatAdMoney(daily.daily_budget, currency)}/day</strong>
+                {campaignDays ? <> (your total budget over {campaignDays} {campaignDays === 1 ? 'day' : 'days'})</> : null}:
               </p>
               <p className="mt-0.5">
                 Reach <strong className="text-slate-900">{range(daily.daily_reach)}</strong> people ·{' '}
                 <strong className="text-slate-900">{range(daily.daily_results)}</strong> {daily.result_label}
               </p>
+              {campaignDays && campaignDays > 1 && (
+                <p className="mt-0.5" data-testid="ad-campaign-estimate">
+                  Whole campaign: about <strong className="text-slate-900">{range(daily.daily_results * campaignDays)}</strong> {daily.result_label}
+                </p>
+              )}
               <p className="mt-0.5 text-xs text-slate-500">
                 Meta&apos;s estimate from past ads like this. Real results depend on your ad, offer and competition.
               </p>

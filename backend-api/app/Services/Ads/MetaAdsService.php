@@ -267,6 +267,7 @@ class MetaAdsService
             throw new RuntimeException('A sales ad needs the Meta pixel on your website and the event to count (e.g. Purchase).');
         }
         $whatsAppNumber = $this->preflight($account, $payload['objective'], $page, $payload['creative']['call_to_action'] ?? null);
+        $this->assertTypedInterestsNarrow($accessToken, $payload['targeting_specs'] ?? []);
 
         // Owner request (2026-09-30): budget in the ad account's own currency,
         // and refuse up front when the ad account cannot run the budget. A
@@ -1412,6 +1413,34 @@ class MetaAdsService
         }
 
         return ['flexible_spec' => [['interests' => $resolved]]];
+    }
+
+    /**
+     * Red-team 2026-12-05 (owner asked for "1BHK / 2BHK" as interests): a typed interest Meta has no interest for is
+     * dropped (searchInterest). When the typed box is the ONLY detailed targeting and every word is dropped, the ad
+     * would silently reach everyone in the locations. Refused before anything is created on Meta. A mix with interests
+     * picked from the search, or at least one typed word that matches, launches as before.
+     *
+     * @param  array<string, mixed>  $targeting
+     */
+    private function assertTypedInterestsNarrow(string $accessToken, array $targeting): void
+    {
+        $typed = array_values(array_filter(array_map('strval', (array) ($targeting['interests'] ?? [])), fn ($w) => trim($w) !== ''));
+        if ($typed === []) {
+            return;
+        }
+        foreach (array_keys(self::TARGETING_SEARCH_TYPES) as $category) {
+            if (! empty($targeting['detailed'][$category])) {
+                return;
+            }
+        }
+        foreach ($typed as $word) {
+            if ($this->searchInterest($accessToken, $word) !== null) {
+                return;
+            }
+        }
+
+        throw new RuntimeException('None of the typed interests ('.implode(', ', array_slice($typed, 0, 5)).') is an interest on Meta, so the ad would reach everyone in your locations. Pick interests from the search above (e.g. Real estate, Apartment, Home loans), or clear the typed box. Words like 1BHK belong in the ad text.');
     }
 
     /**

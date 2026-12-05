@@ -240,7 +240,7 @@ class AdCampaignController extends Controller
         $data = $request->validate(self::targetingRules() + [
             // 2026-12-02: with these, the answer also carries the estimated daily reach and results.
             'objective' => ['nullable', 'string', Rule::in(AdCampaign::OBJECTIVES)],
-            'daily_budget' => ['nullable', 'numeric', 'min:1'],
+            'daily_budget' => ['nullable', 'numeric', 'min:1', 'max:'.self::MAX_DAILY_BUDGET], // red-team 2026-12-05
             'pixel_id' => ['nullable', 'string', 'max:64', 'regex:/^[0-9]+$/'],
             'conversion_event' => ['nullable', 'string', Rule::in(MetaAdsService::CONVERSION_EVENTS)],
         ]);

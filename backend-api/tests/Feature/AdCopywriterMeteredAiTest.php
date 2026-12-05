@@ -143,7 +143,7 @@ class AdCopywriterMeteredAiTest extends TestCase
             $messages = collect($r['messages']);
 
             return $r['model'] === 'gpt-test' && ($r['response_format']['type'] ?? null) === 'json_object'
-                && str_contains($messages->firstWhere('role', 'system')['content'], 'You are an expert Meta Ads copywriter')
+                && str_contains($messages->firstWhere('role', 'system')['content'], 'You are an expert Meta (Facebook / Instagram) Ads copywriter')
                 && str_contains($messages->last()['content'], 'Business/Product: "Sunrise Dental". Target industry: "Healthcare". Current offer or promotion: "Free first check-up". Tone: "Professional".')
                 && str_contains($messages->last()['content'], 'PAID Meta Lead Ad');
         });
@@ -206,15 +206,28 @@ class AdCopywriterMeteredAiTest extends TestCase
         $this->assertSame(0, AiOperation::count());
     }
 
-    public function test_the_ads_permission_alone_is_not_enough_without_the_ai_capability(): void
+    public function test_a_plan_without_the_ads_feature_is_refused(): void
     {
         Http::fake();
-        $starter = $this->tenant('starter'); // sells no `ai`, though the admin role holds launch-meta-ads
+        $starter = $this->tenant('starter'); // no Ads in the plan, though the admin role holds launch-meta-ads
 
-        $this->generate($this->user($starter))->assertStatus(403)->assertJsonPath('error_code', 'AI_CAPABILITY_UNAVAILABLE');
+        $this->generate($this->user($starter))->assertStatus(403);
 
         Http::assertNothingSent();
         $this->assertSame([100, 0], $this->balance($starter));
+    }
+
+    /** 2026-12-05 (owner): ad TEXT is a basic writing helper — the Ads plan writes copy without the `ai` capability. */
+    public function test_the_ads_plan_writes_ad_text_without_the_ai_capability(): void
+    {
+        $this->openAiAnswers();
+        $ads = $this->tenant(); // a plan with Ads, then the `ai` capability taken away (as on the ₹1,499 Ads + CRM plan)
+        \App\Models\AccountEntitlement::where('account_id', $ads->id)->where('capability_id', \App\Models\Capability::where('slug', 'ai')->value('id'))->delete();
+        $ads = $ads->fresh();
+        $this->assertFalse(app(\App\Services\Access\AccessControlService::class)->canTenant($ads, 'ai'));
+
+        $this->generate($this->user($ads))->assertOk()->assertJsonCount(5, 'data.variants');
+        $this->assertSame(1, AiOperation::where('account_id', $ads->id)->count());
     }
 
     public function test_the_meta_ads_module_is_enforced(): void

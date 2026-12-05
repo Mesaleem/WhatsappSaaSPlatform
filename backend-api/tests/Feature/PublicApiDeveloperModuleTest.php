@@ -102,9 +102,22 @@ class PublicApiDeveloperModuleTest extends TestCase
         return $user;
     }
 
+    /** 2026-12-05: whether the faked QR engine has a connected session (one fake; the first registered stub wins). */
+    private bool $qrConnected = true;
+
     private function fakeQrEngine(): void
     {
+        $this->qrConnected = true;
         Http::fake(['*' => Http::response(['success' => true, 'message_id' => 'QR_OK'], 200)]);
+    }
+
+    /** The QR engine's own answer when the account has no connected WhatsApp session (sessionManager.js). */
+    private function fakeDisconnectedQrEngine(): void
+    {
+        $this->qrConnected = false;
+        Http::fake(fn () => $this->qrConnected
+            ? Http::response(['success' => true, 'message_id' => 'QR_OK'], 200)
+            : Http::response(['success' => false, 'error' => 'Session disconnected'], 422));
     }
 
     private function sendTemplate(string $key, array $headers = [])
@@ -163,6 +176,8 @@ class PublicApiDeveloperModuleTest extends TestCase
         $this->sendTemplate('wasaas_live_totally_bogus_key')->assertStatus(401);
 
         // A valid key is authenticated: the module list does not refuse it. The send then stops at the WhatsApp session.
+        // 2026-12-05: the engine's answer is faked, so the test no longer needs a QR engine running on port 4000.
+        $this->fakeDisconnectedQrEngine();
         $this->sendTemplate($issued['key'])->assertStatus(422)->assertJsonPath('message', 'Session disconnected');
 
         // The key itself is untouched: switching the module back on restores access.
@@ -233,6 +248,7 @@ class PublicApiDeveloperModuleTest extends TestCase
         // The API key comes with the plan. A module list without developer_api does not refuse it.
         $account = $this->tenant(self::WITHOUT_DEVELOPER_API);
         $issued = $this->issueApiKey($account);
+        $this->fakeDisconnectedQrEngine(); // 2026-12-05: no QR engine needed on port 4000
 
         $this->withHeaders(['X-API-KEY' => $issued['key'], 'Idempotency-Key' => 'module-'.Str::random(8)])
             ->postJson('/api/v1/messages/send-template', ['template_code' => 'WELCOME', 'recipient_phone' => self::RECIPIENT])
