@@ -1,0 +1,170 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Account;
+use App\Models\AccountEntitlement;
+use App\Models\AdCampaign;
+use App\Models\Capability;
+use App\Models\SocialAccount;
+use App\Models\Subscription;
+use App\Models\User;
+use Database\Seeders\Phase1FoundationSeeder;
+use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/**
+ * 2026-12-13 (owner: two ad accounts and two Pages connected; the launch always used the first):
+ * the launch form chooses the ad account and the Facebook Page.
+ */
+class AdAssetPickerTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private int $seq = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RolePermissionSeeder::class);
+        $this->seed(Phase1FoundationSeeder::class);
+
+        Http::fake(function (HttpRequest $request) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+            $n = ++$this->seq;
+
+            return match (true) {
+                str_ends_with($path, '/campaigns') => Http::response(['id' => "CMP-{$n}"]),
+                str_ends_with($path, '/adsets') => Http::response(['id' => "SET-{$n}"]),
+                str_ends_with($path, '/adcreatives') => Http::response(['id' => "CR-{$n}"]),
+                str_ends_with($path, '/ads') => Http::response(['id' => "AD-{$n}"]),
+                str_ends_with($path, '/leadgen_forms') => Http::response(['data' => [['id' => '555', 'name' => 'Form of '.$path, 'status' => 'ACTIVE']]]),
+                (bool) preg_match('#/act_\w+$#', $path) => Http::response(['account_status' => 1, 'currency' => 'INR', 'spend_cap' => '0', 'amount_spent' => '0', 'name' => $path]),
+                default => Http::response(['success' => true]),
+            };
+        });
+    }
+
+    /** @return array{0: Account, 1: array<string, SocialAccount>} */
+    private function tenant(): array
+    {
+        $account = Account::factory()->create(['allow_facebook' => true, 'allow_instagram' => true]);
+        Subscription::factory()->create(['account_id' => $account->id]);
+        foreach (['ads', 'social'] as $slug) {
+            AccountEntitlement::firstOrCreate(['account_id' => $account->id, 'capability_id' => Capability::where('slug', $slug)->value('id')], ['source' => 'manual_grant']);
+        }
+        $assets = [];
+        foreach ([
+            'ad1' => ['meta_ad_account', 'act_FIRST', 'Surendra Prajapati', null],
+            'ad2' => ['meta_ad_account', 'act_SECOND', 'KGF', null],
+            'page1' => ['facebook_page', 'PAGE-SANTOSH', 'Santosh Interior', null],
+            'page2' => ['facebook_page', 'PAGE-PR', 'PR Property', null],
+            'ig1' => ['instagram', 'IG-SANTOSH', 'santosh_ig', ['linked_page_id' => 'PAGE-SANTOSH']],
+            'ig2' => ['instagram', 'IG-PR', 'pr_ig', ['linked_page_id' => 'PAGE-PR']],
+        ] as $key => [$type, $id, $name, $metadata]) {
+            $assets[$key] = SocialAccount::create(['account_id' => $account->id, 'provider' => 'meta', 'asset_type' => $type, 'provider_id' => $id.'-'.$account->id,
+                'name' => $name, 'access_token' => 'EAA-token', 'health_status' => SocialAccount::HEALTH_CONNECTED,
+                'metadata' => $metadata ? ['linked_page_id' => $metadata['linked_page_id'].'-'.$account->id] : null]);
+        }
+
+        return [$account->fresh(), $assets];
+    }
+
+    private function user(Account $account): User
+    {
+        $user = User::factory()->create(['account_id' => $account->id, 'is_active' => true]);
+        $user->assignRole('social_marketer');
+
+        return $user;
+    }
+
+    private function payload(array $overrides = []): array
+    {
+        return array_replace_recursive([
+            'campaign_name' => 'Sai Crest', 'objective' => 'LEAD_GENERATION', 'daily_budget' => 99,
+            'targeting_specs' => ['countries' => ['IN'], 'age_min' => 25, 'age_max' => 50],
+            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy', 'lead_gen_form_id' => '555'],
+        ], $overrides);
+    }
+
+    /** @return list<HttpRequest> */
+    private function posts(string $suffix): array
+    {
+        return collect(Http::recorded())->map(fn ($pair) => $pair[0])
+            ->filter(fn (HttpRequest $r) => $r->method() === 'POST' && str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), $suffix))
+            ->values()->all();
+    }
+
+    public function test_the_assets_list_offers_every_connected_ad_account_and_page_without_tokens(): void
+    {
+        [$account, $assets] = $this->tenant();
+
+        $response = $this->actingAs($this->user($account))->getJson('/api/social/ads/assets')->assertOk();
+
+        $response->assertJsonPath('data.ad_accounts.*.name', ['Surendra Prajapati', 'KGF'])
+            ->assertJsonPath('data.pages.*.name', ['Santosh Interior', 'PR Property'])
+            ->assertJsonPath('data.ad_accounts.1.id', $assets['ad2']->id);
+        $this->assertStringNotContainsString('EAA-token', $response->getContent());
+    }
+
+    public function test_a_launch_runs_on_the_chosen_ad_account_page_and_the_instagram_linked_to_that_page(): void
+    {
+        [$account, $assets] = $this->tenant();
+
+        $id = $this->actingAs($this->user($account))->postJson('/api/social/ads/launch', $this->payload([
+            'ad_account_id' => $assets['ad2']->id, 'facebook_page_id' => $assets['page2']->id,
+        ]))->assertCreated()->json('data.id');
+
+        $campaign = AdCampaign::find($id);
+        $this->assertSame($assets['ad2']->id, $campaign->social_account_id);
+        $this->assertSame($assets['page2']->id, $campaign->launch_spec['facebook_page_id']);
+        $this->assertSame($assets['ad2']->id, $campaign->launch_spec['ad_account_id']);
+
+        $this->assertStringContainsString('/act_SECOND-', $this->posts('/campaigns')[0]->url());
+        $story = json_decode((string) $this->posts('/adcreatives')[0]->data()['object_story_spec'], true);
+        $this->assertSame($assets['page2']->provider_id, $story['page_id']);
+        $this->assertSame($assets['ig2']->provider_id, $story['instagram_user_id'] ?? $story['instagram_actor_id'] ?? null);
+    }
+
+    public function test_without_a_choice_the_first_connected_ad_account_and_page_are_used_as_before(): void
+    {
+        [$account, $assets] = $this->tenant();
+
+        $id = $this->actingAs($this->user($account))->postJson('/api/social/ads/launch', $this->payload())->assertCreated()->json('data.id');
+
+        $this->assertSame($assets['ad1']->id, AdCampaign::find($id)->social_account_id);
+        $this->assertStringContainsString('/act_FIRST-', $this->posts('/campaigns')[0]->url());
+    }
+
+    public function test_another_clients_ad_account_or_page_cannot_be_chosen(): void
+    {
+        [$account] = $this->tenant();
+        [, $otherAssets] = $this->tenant();
+        $user = $this->user($account);
+
+        $this->actingAs($user)->postJson('/api/social/ads/launch', $this->payload(['ad_account_id' => $otherAssets['ad1']->id]))
+            ->assertStatus(422)->assertJsonPath('message', 'The chosen ad account is not connected to this client any more. Choose another one.');
+        $this->postJson('/api/social/ads/launch', $this->payload(['facebook_page_id' => $otherAssets['page1']->id]))
+            ->assertStatus(422)->assertJsonPath('message', 'The chosen Facebook Page is not connected to this client any more. Choose another one.');
+        $this->getJson('/api/social/ads/account?ad_account_id='.$otherAssets['ad1']->id)->assertStatus(422);
+
+        $this->assertSame(0, AdCampaign::count());
+        $this->assertSame([], $this->posts('/campaigns'));
+    }
+
+    public function test_account_info_and_lead_forms_follow_the_choice(): void
+    {
+        [$account, $assets] = $this->tenant();
+        $this->actingAs($this->user($account));
+
+        $this->getJson('/api/social/ads/account?ad_account_id='.$assets['ad2']->id)->assertOk();
+        $this->getJson('/api/social/ads/lead-forms?facebook_page_id='.$assets['page2']->id)->assertOk()->assertJsonCount(1, 'data');
+
+        $urls = collect(Http::recorded())->map(fn ($pair) => (string) parse_url($pair[0]->url(), PHP_URL_PATH))->all();
+        $this->assertTrue(collect($urls)->contains(fn ($u) => str_contains($u, '/act_SECOND-')), 'account info read from the chosen ad account');
+        $this->assertTrue(collect($urls)->contains(fn ($u) => str_contains($u, '/PAGE-PR-') && str_ends_with($u, '/leadgen_forms')), 'forms of the chosen Page');
+    }
+}

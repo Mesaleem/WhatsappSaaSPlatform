@@ -234,8 +234,9 @@ class MetaAdsService
             return $existing;
         }
 
-        $adAccount = $this->resolveAdAccount($account);
-        $page = $this->resolvePage($account);
+        // 2026-12-13 (owner): the client chooses the ad account and Page (it may have several connected).
+        $adAccount = $this->resolveAdAccount($account, self::chosenId($payload['ad_account_id'] ?? null));
+        $page = $this->resolvePage($account, self::chosenId($payload['facebook_page_id'] ?? null));
         $accessToken = $adAccount->access_token;
 
         if (! $accessToken) {
@@ -278,9 +279,9 @@ class MetaAdsService
         $this->assertBudgetFits($info, (float) ($lifetime ? $payload['lifetime_budget'] : $payload['daily_budget']), $lifetime ? 'total budget' : 'daily budget');
         $payload['_currency_offset'] = self::currencyOffset($info['currency'] ?? null);
         $payload['placements'] = self::placementsFor($payload['placements'] ?? []);
-        $payload['_instagram_actor_id'] = $this->instagramActorFor($account, $payload['placements']);
+        $payload['_instagram_actor_id'] = $this->instagramActorFor($account, $payload['placements'], $page);
 
-        $campaign = $this->recordLaunch($account, $adAccount, $payload + ['_currency' => $info['currency'] ?? null], $requestKey);
+        $campaign = $this->recordLaunch($account, $adAccount, $payload + ['_currency' => $info['currency'] ?? null, '_page_id' => $page?->id], $requestKey);
 
         if ($campaign->wasRecentlyCreated === false) {
             $replayed = true;
@@ -301,7 +302,13 @@ class MetaAdsService
             // itself is expired/revoked, that is persisted and reported as
             // SocialConnectionException; any other rejection is re-thrown as is.
             $this->settleLaunch($campaign, AdCampaign::STATUS_FAILED, self::safeProviderError('launch', $e));
-            $connections->escalate($adAccount, $e, 'ads.launch');
+            try {
+                $connections->escalate($adAccount, $e, 'ads.launch');
+            } catch (ProviderRequestFailed $rejected) {
+                // 2026-12-13: say WHY Meta refused (its text written for end users), not only "Invalid parameter".
+                $reason = self::metaUserMessage($rejected);
+                throw new RuntimeException($reason !== null ? 'Meta refused the launch: '.$reason : $rejected->getMessage(), 0, $rejected);
+            }
         } catch (Throwable $e) {
             $this->settleLaunch($campaign, AdCampaign::STATUS_FAILED, 'The launch stopped before Meta confirmed every step.');
 
@@ -363,6 +370,8 @@ class MetaAdsService
                     'cpl_threshold' => $payload['cpl_threshold'] ?? null,
                     'pixel_id' => $payload['pixel_id'] ?? null,
                     'conversion_event' => $payload['conversion_event'] ?? null,
+                    'ad_account_id' => $adAccount->id,
+                    'facebook_page_id' => $payload['_page_id'] ?? null,
                 ],
                 'currency' => $payload['_currency'] ?? null,
                 'cpl_threshold' => $payload['cpl_threshold'] ?? null,
@@ -623,9 +632,9 @@ class MetaAdsService
      *
      * @return array{name: ?string, currency: ?string, account_status: ?int, account_status_label: ?string, runnable: ?bool, amount_spent: ?float, spend_cap: ?float, remaining_spend_cap: ?float, balance: ?float}
      */
-    public function adAccountInfo(Account $account): array
+    public function adAccountInfo(Account $account, ?int $adAccountId = null): array
     {
-        $adAccount = $this->resolveAdAccount($account);
+        $adAccount = $this->resolveAdAccount($account, $adAccountId);
         $accessToken = $adAccount->access_token ?: throw new RuntimeException('The connected Meta Ad Account has no stored access token. Please reconnect it.');
         $connections = app(SocialConnectionService::class);
         $connections->assertUsable($adAccount, 'ads.account');
@@ -903,9 +912,9 @@ class MetaAdsService
      *
      * @return list<array{id: string, name: string, last_fired_time: string|null, is_unavailable: bool}>
      */
-    public function pixels(Account $account): array
+    public function pixels(Account $account, ?int $adAccountId = null): array
     {
-        $adAccount = $this->resolveAdAccount($account);
+        $adAccount = $this->resolveAdAccount($account, $adAccountId);
         $accessToken = $adAccount->access_token ?: throw new RuntimeException('The connected Meta Ad Account has no stored access token. Please reconnect it.');
         $connections = app(SocialConnectionService::class);
         $connections->assertUsable($adAccount, 'ads.pixels');
@@ -943,11 +952,11 @@ class MetaAdsService
      * @param  list<string>  $placements
      * @return array{daily_reach: int, daily_results: int, result_label: string, daily_budget: float}|null
      */
-    private function dailyEstimate(SocialAccount $adAccount, string $accessToken, Account $account, array $targeting, array $placements, string $objective, float $dailyBudget, array $tracking = []): ?array
+    private function dailyEstimate(SocialAccount $adAccount, string $accessToken, Account $account, array $targeting, array $placements, string $objective, float $dailyBudget, array $tracking = [], ?int $pageId = null): ?array
     {
         $promoted = match ($objective) {
             'SALES' => ! empty($tracking['pixel_id']) ? ['pixel_id' => (string) $tracking['pixel_id'], 'custom_event_type' => (string) ($tracking['conversion_event'] ?? 'PURCHASE')] : null,
-            'LEAD_GENERATION', 'MESSAGES', 'CLICK_TO_WHATSAPP' => ($page = $this->resolvePage($account)) ? ['page_id' => $page->provider_id] : null,
+            'LEAD_GENERATION', 'MESSAGES', 'CLICK_TO_WHATSAPP' => ($page = $this->resolvePage($account, $pageId)) ? ['page_id' => $page->provider_id] : null,
             default => null,
         };
         $info = $this->probeAdAccount($adAccount, $accessToken);
@@ -1021,9 +1030,9 @@ class MetaAdsService
      * @param list<string> $placements
      * @return array{users_lower_bound: int, users_upper_bound: int}|null
      */
-    public function reachEstimate(Account $account, array $targeting, array $placements = [], ?string $objective = null, ?float $dailyBudget = null, array $tracking = []): ?array
+    public function reachEstimate(Account $account, array $targeting, array $placements = [], ?string $objective = null, ?float $dailyBudget = null, array $tracking = [], ?int $adAccountId = null, ?int $pageId = null): ?array
     {
-        $adAccount = $this->resolveAdAccount($account);
+        $adAccount = $this->resolveAdAccount($account, $adAccountId);
         $accessToken = $adAccount->access_token ?: throw new RuntimeException('The connected Meta Ad Account has no stored access token. Please reconnect it.');
         $connections = app(SocialConnectionService::class);
         $connections->assertUsable($adAccount, 'ads.reach_estimate');
@@ -1054,7 +1063,7 @@ class MetaAdsService
         $audience = $lower >= 0 && $upper >= $lower ? ['users_lower_bound' => $lower, 'users_upper_bound' => $upper] : null;
         // 2026-12-02: with an objective and a daily budget, also the estimated daily reach and results.
         $wantsDaily = $objective !== null && $dailyBudget !== null && $dailyBudget > 0;
-        $daily = $wantsDaily ? $this->dailyEstimate($adAccount, $accessToken, $account, $targeting, $placements, $objective, $dailyBudget, $tracking) : null;
+        $daily = $wantsDaily ? $this->dailyEstimate($adAccount, $accessToken, $account, $targeting, $placements, $objective, $dailyBudget, $tracking, $pageId) : null;
 
         if ($audience === null && $daily === null) {
             return null;
@@ -1089,14 +1098,27 @@ class MetaAdsService
         return $targeting;
     }
 
-    /** The tenant's connected Instagram business account, when the ad may run on Instagram. */
-    private function instagramActorFor(Account $account, array $placements): ?string
+    /**
+     * The tenant's connected Instagram business account, when the ad may run on Instagram.
+     * 2026-12-13: the one linked to the ad's Page (metadata.linked_page_id); an Instagram linked to
+     * ANOTHER Page is never used (Meta refuses that pairing — the ad then runs on Instagram as the Page).
+     * A connection saved before the link was recorded (no linked_page_id) is used as before.
+     */
+    private function instagramActorFor(Account $account, array $placements, ?SocialAccount $page = null): ?string
     {
         $mayRunOnInstagram = $placements === [] || collect($placements)->contains(fn ($p) => str_starts_with((string) $p, 'instagram_'));
+        if (! $mayRunOnInstagram) {
+            return null;
+        }
 
-        return $mayRunOnInstagram
-            ? SocialAccount::query()->forAccount($account->id)->ofAssetType('instagram')->value('provider_id')
-            : null;
+        $accounts = SocialAccount::query()->forAccount($account->id)->ofAssetType('instagram')->orderBy('id')->get();
+        $linkedTo = fn (SocialAccount $ig) => is_array($ig->metadata) ? ($ig->metadata['linked_page_id'] ?? null) : null;
+
+        if ($page !== null && ($linked = $accounts->first(fn ($ig) => (string) $linkedTo($ig) === (string) $page->provider_id))) {
+            return $linked->provider_id;
+        }
+
+        return $accounts->first(fn ($ig) => $linkedTo($ig) === null)?->provider_id;
     }
 
     /**
@@ -1188,18 +1210,54 @@ class MetaAdsService
      * as-is; prefixing it with "act_" again would double it and 400 every
      * call.
      */
-    private function resolveAdAccount(Account $account): SocialAccount
+    /**
+     * The ad account a campaign uses: the one the client chose ($id = its social_accounts id, own account
+     * only), else the first connected one (as before 2026-12-13).
+     */
+    private function resolveAdAccount(Account $account, ?int $id = null): SocialAccount
     {
         $adAccount = SocialAccount::query()
             ->forAccount($account->id)
             ->ofAssetType('meta_ad_account')
+            ->when($id !== null, fn ($q) => $q->whereKey($id), fn ($q) => $q->orderBy('id'))
             ->first();
 
         if (! $adAccount) {
-            throw new RuntimeException('No Meta Ad Account is connected for this tenant. Connect one from the Social Hub first.');
+            throw new RuntimeException($id !== null
+                ? 'The chosen ad account is not connected to this client any more. Choose another one.'
+                : 'No Meta Ad Account is connected for this tenant. Connect one from the Social Hub first.');
         }
 
         return $adAccount;
+    }
+
+    /** A chosen asset id from the request (null = not chosen). */
+    private static function chosenId(mixed $value): ?int
+    {
+        return is_numeric($value) && (int) $value > 0 ? (int) $value : null;
+    }
+
+    /**
+     * 2026-12-13 — the connected ad accounts and Facebook Pages the launch form offers (no tokens).
+     *
+     * @return array{ad_accounts: list<array<string, mixed>>, pages: list<array<string, mixed>>}
+     */
+    public function adAssets(Account $account): array
+    {
+        $rows = SocialAccount::query()->forAccount($account->id)
+            ->whereIn('asset_type', ['meta_ad_account', 'facebook_page'])
+            ->orderBy('id')->get();
+        $present = fn (SocialAccount $s) => [
+            'id' => $s->id,
+            'name' => (string) ($s->name ?: $s->provider_id),
+            'provider_id' => (string) $s->provider_id,
+            'health_status' => $s->health_status,
+        ];
+
+        return [
+            'ad_accounts' => $rows->where('asset_type', 'meta_ad_account')->map($present)->values()->all(),
+            'pages' => $rows->where('asset_type', 'facebook_page')->map($present)->values()->all(),
+        ];
     }
 
     /**
@@ -1237,12 +1295,20 @@ class MetaAdsService
     }
 
     /** The tenant's connected Facebook Page, if any — used as promoted_object/creative page_id. */
-    private function resolvePage(Account $account): ?SocialAccount
+    /** The Facebook Page an ad uses: the chosen one (own account only), else the first connected. */
+    private function resolvePage(Account $account, ?int $id = null): ?SocialAccount
     {
-        return SocialAccount::query()
+        $page = SocialAccount::query()
             ->forAccount($account->id)
             ->ofAssetType('facebook_page')
+            ->when($id !== null, fn ($q) => $q->whereKey($id), fn ($q) => $q->orderBy('id'))
             ->first();
+
+        if ($page === null && $id !== null) {
+            throw new RuntimeException('The chosen Facebook Page is not connected to this client any more. Choose another one.');
+        }
+
+        return $page;
     }
 
     /**
@@ -1491,10 +1557,12 @@ class MetaAdsService
      *
      * @return list<array{id: string, name: string, status: string}>
      */
-    public function leadForms(\App\Models\Account $account): array
+    public function leadForms(\App\Models\Account $account, ?int $pageId = null): array
     {
+        // 2026-12-13: the chosen Page's forms (a form only works on the Page it belongs to).
         $page = SocialAccount::query()->where('account_id', $account->id)->where('provider', 'meta')
-            ->where('asset_type', 'facebook_page')->where('health_status', SocialAccount::HEALTH_CONNECTED)->first();
+            ->where('asset_type', 'facebook_page')->where('health_status', SocialAccount::HEALTH_CONNECTED)
+            ->when($pageId !== null, fn ($q) => $q->whereKey($pageId), fn ($q) => $q->orderBy('id'))->first();
         if ($page === null || ! $page->access_token) {
             return [];
         }
@@ -1753,8 +1821,29 @@ class MetaAdsService
     private static function safeProviderError(string $operation, ProviderRequestFailed $e): string
     {
         $code = $e->errorBody['error']['code'] ?? null;
+        $summary = sprintf('Meta rejected the %s (HTTP %d%s).', $operation, $e->httpStatus, is_numeric($code) ? ', code '.(int) $code : '');
+        $reason = self::metaUserMessage($e);
 
-        return sprintf('Meta rejected the %s (HTTP %d%s).', $operation, $e->httpStatus, is_numeric($code) ? ', code '.(int) $code : '');
+        return $reason !== null ? $summary.' '.$reason : $summary;
+    }
+
+    /**
+     * 2026-12-13 (owner: launches failed with only "HTTP 400, code 100"): Meta's own explanation for the
+     * person using the app (`error_user_title` / `error_user_msg`, e.g. "Locations overlap ..."). Only those
+     * two fields — never the technical `message` (it can carry fbtrace ids and request detail).
+     */
+    private static function metaUserMessage(ProviderRequestFailed $e): ?string
+    {
+        $error = $e->errorBody['error'] ?? [];
+        $parts = [];
+        foreach (['error_user_title', 'error_user_msg'] as $field) {
+            $text = is_string($error[$field] ?? null) ? trim((string) preg_replace('/\s+/', ' ', strip_tags($error[$field]))) : '';
+            if ($text !== '' && ! in_array($text, $parts, true)) {
+                $parts[] = rtrim($text, '.:');
+            }
+        }
+
+        return $parts === [] ? null : mb_substr(implode(': ', $parts), 0, 400).'.';
     }
 
     /** A 2xx without an id means Meta may or may not have created the object. */

@@ -60,6 +60,7 @@ use App\Http\Controllers\Api\NotificationBroadcastController;
 use App\Http\Controllers\Api\SocialAuthController;
 use App\Http\Controllers\Api\AdAttributionController;
 use App\Http\Controllers\Api\AdCampaignController;
+use App\Http\Controllers\Api\AdCampaignDraftController;
 use App\Http\Controllers\Api\AdConversionValueController;
 use App\Http\Controllers\Api\AdsDashboardController;
 use App\Http\Controllers\Api\OrganicPostController;
@@ -975,6 +976,8 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/dashboard', [AdsDashboardController::class, 'show']);
             // Owner request (2026-09-30): ad account currency / balance, and Meta location search for the launch form (reads).
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/account', [AdCampaignController::class, 'account']);
+            // 2026-12-13: the connected ad accounts and Pages the launch form lets the client choose from.
+            Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/assets', [AdCampaignController::class, 'assets']);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/locations', [AdCampaignController::class, 'locations'])->middleware('throttle:60,1');
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/reach-estimate', [AdCampaignController::class, 'reachEstimate'])->middleware('throttle:60,1');
             // 2026-12-02: detailed targeting search (interests, job titles, employers) and the ad account's pixels (reads).
@@ -983,10 +986,18 @@ Route::middleware('auth:sanctum')->group(function () {
             // QA fixes (2026-10-14): the Page's instant forms, for a lead-generation ad.
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/lead-forms', [AdCampaignController::class, 'leadForms']);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/launch', [AdCampaignController::class, 'launch']);
-            Route::middleware('permission:launch-meta-ads')->post('/{id}/pause', [AdCampaignController::class, 'pause'])->whereNumber('id');
-            Route::middleware('permission:launch-meta-ads')->post('/{id}/resume', [AdCampaignController::class, 'resume'])->whereNumber('id');
-            Route::middleware('permission:launch-meta-ads|social_ads.edit_budget')->patch('/{id}/cpl-threshold', [AdCampaignController::class, 'updateCplThreshold'])->whereNumber('id');
-            Route::middleware('permission:launch-meta-ads|social_ads.edit_budget')->patch('/{id}/budget', [AdCampaignController::class, 'updateBudget'])->whereNumber('id');
+            // 2026-12-13: drafts of the launch form, finished and launched later (same permission as launching).
+            Route::middleware('permission:launch-meta-ads|social_ads.launch')->group(function () {
+                Route::get('/drafts', [AdCampaignDraftController::class, 'index']);
+                Route::get('/drafts/{id}', [AdCampaignDraftController::class, 'show'])->where('id', '[0-9]{1,18}');
+                Route::post('/drafts', [AdCampaignDraftController::class, 'store'])->middleware('throttle:60,1');
+                Route::put('/drafts/{id}', [AdCampaignDraftController::class, 'update'])->where('id', '[0-9]{1,18}')->middleware('throttle:60,1');
+                Route::delete('/drafts/{id}', [AdCampaignDraftController::class, 'destroy'])->where('id', '[0-9]{1,18}');
+            });
+            Route::middleware('permission:launch-meta-ads')->post('/{id}/pause', [AdCampaignController::class, 'pause'])->where('id', '[0-9]{1,18}');
+            Route::middleware('permission:launch-meta-ads')->post('/{id}/resume', [AdCampaignController::class, 'resume'])->where('id', '[0-9]{1,18}');
+            Route::middleware('permission:launch-meta-ads|social_ads.edit_budget')->patch('/{id}/cpl-threshold', [AdCampaignController::class, 'updateCplThreshold'])->where('id', '[0-9]{1,18}');
+            Route::middleware('permission:launch-meta-ads|social_ads.edit_budget')->patch('/{id}/budget', [AdCampaignController::class, 'updateBudget'])->where('id', '[0-9]{1,18}');
         });
 
         // Social Media Marketing & Meta Ads Automation Expansion (Phase 4).

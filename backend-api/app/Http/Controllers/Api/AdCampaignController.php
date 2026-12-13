@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\ResolvesTenantAccount;
 use App\Http\Controllers\Controller;
+use App\Models\Account;
 use App\Models\AdCampaign;
+use App\Models\AdCampaignDraft;
 use App\Services\Ads\Exceptions\AdCampaignConflict;
 use App\Services\Ads\Exceptions\AdProviderOutcomeUnknown;
 use App\Services\Ads\MetaAdsService;
@@ -73,7 +75,23 @@ class AdCampaignController extends Controller
     {
         $account = $this->requireTargetAccount($request);
 
-        return response()->json(['data' => app(MetaAdsService::class)->leadForms($account)]);
+        return response()->json(['data' => app(MetaAdsService::class)->leadForms($account, $this->chosenAsset($request, 'facebook_page_id'))]);
+    }
+
+    /** GET /api/social/ads/assets — 2026-12-13: the connected ad accounts and Pages to choose from in the launch form. */
+    public function assets(Request $request, MetaAdsService $service): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+
+        return response()->json(['data' => $service->adAssets($account)]);
+    }
+
+    /** An optional ?ad_account_id= / ?facebook_page_id= (a social_accounts id; ownership checked in MetaAdsService). */
+    private function chosenAsset(Request $request, string $field): ?int
+    {
+        $value = $request->validate([$field => ['nullable', 'integer', 'min:1']])[$field] ?? null;
+
+        return $value !== null ? (int) $value : null;
     }
 
     /**
@@ -90,6 +108,22 @@ class AdCampaignController extends Controller
     {
         $account = $this->requireTargetAccount($request);
 
+        // 2026-12-13: launching a saved draft — deleted on success, keeps the reason on failure.
+        // An unknown or another account's id is ignored (the launch itself is unaffected).
+        $draftId = $request->validate(['draft_id' => ['nullable', 'integer', 'min:1']])['draft_id'] ?? null;
+        $draft = $draftId !== null ? AdCampaignDraft::query()->forAccount($account->id)->find($draftId) : null;
+
+        try {
+            return $this->launchCampaign($request, $service, $account, $draft);
+        } catch (ValidationException $e) {
+            $this->noteDraftFailure($draft, collect($e->errors())->flatten()->first() ?? $e->getMessage());
+
+            throw $e;
+        }
+    }
+
+    private function launchCampaign(Request $request, MetaAdsService $service, Account $account, ?AdCampaignDraft $draft): JsonResponse
+    {
         $data = $request->validate([
             'campaign_name' => ['required', 'string', 'max:255'],
             'objective' => ['required', 'string', Rule::in(AdCampaign::OBJECTIVES)],
@@ -136,16 +170,32 @@ class AdCampaignController extends Controller
             $campaign = $service->launch($account, $data, $requestKey, $replayed);
         } catch (SocialConnectionException $e) {
             // Phase 9 Task 2 — expired/revoked Meta connection: safe 409 with the reconnect path.
+            $this->noteDraftFailure($draft, 'The Meta connection needs to be reconnected.');
+
             return $e->render();
         } catch (AdProviderOutcomeUnknown $e) {
+            $this->noteDraftFailure($draft, 'Meta did not confirm the launch. Check Meta Ads Manager before launching again.');
+
             return $this->unconfirmed($e->campaign);
         } catch (\Illuminate\Database\QueryException $e) {
             throw $e; // a database error is a server error: never echoed to the client
         } catch (RuntimeException $e) {
+            $this->noteDraftFailure($draft, $e->getMessage());
+
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
+        // Only a launch that is live at Meta uses the draft up; a replayed failed / unconfirmed one keeps it.
+        if (in_array($campaign->status, [AdCampaign::STATUS_ACTIVE, AdCampaign::STATUS_PAUSED], true)) {
+            $draft?->delete();
+        }
+
         return $replayed ? $this->replay($campaign) : response()->json(['message' => 'Campaign launched.', 'data' => $this->present($campaign)], 201);
+    }
+
+    private function noteDraftFailure(?AdCampaignDraft $draft, string $reason): void
+    {
+        $draft?->update(['last_error' => mb_substr($reason, 0, 500), 'last_error_at' => now()]);
     }
 
     /** Targeting + placement rules shared by launch() and reachEstimate(). */
@@ -153,6 +203,9 @@ class AdCampaignController extends Controller
     {
         return [
             'targeting_specs' => ['required', 'array'],
+            // 2026-12-13: which connected ad account / Facebook Page (social_accounts ids; own account checked in MetaAdsService).
+            'ad_account_id' => ['nullable', 'integer', 'min:1'],
+            'facebook_page_id' => ['nullable', 'integer', 'min:1'],
             // Countries, Meta locations (country / region / city keys from GET /social/ads/locations)
             // and/or pinned points with a radius — at least one, see assertHasLocation().
             // Red-team 2026-12-05: bounded — each interest is one Graph search, made in sequence.
@@ -197,8 +250,8 @@ class AdCampaignController extends Controller
     private static function normalizeSchedule(array $data): array
     {
         $data['budget_type'] ??= AdCampaign::BUDGET_DAILY;
-        $start = isset($data['start_time']) ? Carbon::parse($data['start_time']) : null;
-        $end = isset($data['end_time']) ? Carbon::parse($data['end_time']) : null;
+        $start = isset($data['start_time']) ? self::moment($data['start_time']) : null;
+        $end = isset($data['end_time']) ? self::moment($data['end_time']) : null;
 
         if ($data['budget_type'] === AdCampaign::BUDGET_LIFETIME) {
             $data['daily_budget'] = 0;
@@ -213,6 +266,15 @@ class AdCampaignController extends Controller
         $data['end_time'] = $end;
 
         return $data;
+    }
+
+    /**
+     * 2026-12-13: the form sends local time with its offset (e.g. 2026-12-14T12:00:00+05:30). The same moment
+     * in the app's time zone, because Eloquent stores a date's wall-clock time without converting it.
+     */
+    private static function moment(string $value): Carbon
+    {
+        return Carbon::parse($value)->setTimezone(config('app.timezone'));
     }
 
     private static function assertHasLocation(array $data): void
@@ -254,6 +316,8 @@ class AdCampaignController extends Controller
                 $data['objective'] ?? null,
                 isset($data['daily_budget']) ? (float) $data['daily_budget'] : null,
                 array_filter(['pixel_id' => $data['pixel_id'] ?? null, 'conversion_event' => $data['conversion_event'] ?? null]),
+                isset($data['ad_account_id']) ? (int) $data['ad_account_id'] : null,
+                isset($data['facebook_page_id']) ? (int) $data['facebook_page_id'] : null,
             )]);
         } catch (SocialConnectionException $e) {
             return $e->render();
@@ -313,7 +377,7 @@ class AdCampaignController extends Controller
         $account = $this->requireTargetAccount($request);
 
         try {
-            return response()->json(['data' => $service->adAccountInfo($account)]);
+            return response()->json(['data' => $service->adAccountInfo($account, $this->chosenAsset($request, 'ad_account_id'))]);
         } catch (SocialConnectionException $e) {
             return $e->render();
         } catch (\Illuminate\Database\QueryException $e) {
@@ -366,7 +430,7 @@ class AdCampaignController extends Controller
         $account = $this->requireTargetAccount($request);
 
         try {
-            return response()->json(['data' => $service->pixels($account)]);
+            return response()->json(['data' => $service->pixels($account, $this->chosenAsset($request, 'ad_account_id'))]);
         } catch (SocialConnectionException $e) {
             return $e->render();
         } catch (\Illuminate\Database\QueryException $e) {
@@ -418,7 +482,7 @@ class AdCampaignController extends Controller
             'budget' => ['required', 'numeric', 'min:1', 'max:'.($campaign->budget_type === AdCampaign::BUDGET_LIFETIME ? self::MAX_LIFETIME_BUDGET : self::MAX_DAILY_BUDGET)],
             'end_time' => ['nullable', 'date', 'after:now'],
         ]);
-        $endTime = isset($data['end_time']) ? Carbon::parse($data['end_time']) : null;
+        $endTime = isset($data['end_time']) ? self::moment($data['end_time']) : null;
 
         if (! $campaign->isLifetimeBudget() && $endTime !== null && ($campaign->start_time ?? $campaign->created_at)->copy()->addDay()->gte($endTime)) {
             throw ValidationException::withMessages(['end_time' => 'With a daily budget the campaign must run for more than 24 hours.']);

@@ -1,5 +1,5 @@
 import axiosInstance from '../core/api/axiosInstance';
-import type { AdAccountInfo, AdCampaign, AdCampaignResponse, AdConversionEvent, AdLocation, AdObjective, AdPixel, AdPlacement, AdReachEstimate, AdTargetingCategory, AdTargetingOption, LaunchCampaignPayload, TargetingSpecs } from '../types/ads';
+import type { AdAccountInfo, AdAssets, AdCampaign, AdCampaignDraft, AdCampaignResponse, AdConversionEvent, AdLocation, AdObjective, AdPixel, AdPlacement, AdReachEstimate, AdTargetingCategory, AdTargetingOption, LaunchCampaignPayload, TargetingSpecs } from '../types/ads';
 
 const BASE = '/social/ads';
 
@@ -38,13 +38,22 @@ const adsService = {
   },
 
   /** The connected Meta ad account: currency, status, amount spent, spend cap, balance (read from Meta). */
-  account() {
-    return axiosInstance.get<{ data: AdAccountInfo }>(`${BASE}/account`).then((res) => res.data.data);
+  account(adAccountId?: number | null) {
+    return axiosInstance
+      .get<{ data: AdAccountInfo }>(`${BASE}/account`, { params: adAccountId ? { ad_account_id: adAccountId } : undefined })
+      .then((res) => res.data.data);
+  },
+
+  /** 2026-12-13 — the connected ad accounts and Facebook Pages to choose from. */
+  assets() {
+    return axiosInstance.get<{ data: AdAssets }>(`${BASE}/assets`).then((res) => res.data.data);
   },
 
   /** QA fixes (2026-10-14): the connected Page's instant (lead) forms. */
-  leadForms() {
-    return axiosInstance.get<{ data: import('../types/ads').AdLeadForm[] }>(`${BASE}/lead-forms`).then((res) => res.data.data);
+  leadForms(facebookPageId?: number | null) {
+    return axiosInstance
+      .get<{ data: import('../types/ads').AdLeadForm[] }>(`${BASE}/lead-forms`, { params: facebookPageId ? { facebook_page_id: facebookPageId } : undefined })
+      .then((res) => res.data.data);
   },
 
   /** Meta location search (countries, regions, cities) for the launch form. */
@@ -59,7 +68,7 @@ const adsService = {
   reachEstimate(
     targeting_specs: TargetingSpecs,
     placements: AdPlacement[] = [],
-    extra: { objective?: AdObjective; daily_budget?: number; pixel_id?: string; conversion_event?: AdConversionEvent } = {},
+    extra: { objective?: AdObjective; daily_budget?: number; pixel_id?: string; conversion_event?: AdConversionEvent; ad_account_id?: number; facebook_page_id?: number } = {},
   ) {
     const clean = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined && v !== '' && v !== null));
     return axiosInstance
@@ -75,14 +84,37 @@ const adsService = {
   },
 
   /** 2026-12-02 — the ad account's Meta pixels, for a Sales ad. */
-  pixels() {
-    return axiosInstance.get<{ data: AdPixel[] }>(`${BASE}/pixels`).then((res) => res.data.data);
+  pixels(adAccountId?: number | null) {
+    return axiosInstance
+      .get<{ data: AdPixel[] }>(`${BASE}/pixels`, { params: adAccountId ? { ad_account_id: adAccountId } : undefined })
+      .then((res) => res.data.data);
   },
 
   updateCplThreshold(id: number, cplThreshold: number | null) {
     return axiosInstance
       .patch<AdCampaignResponse>(`${BASE}/${id}/cpl-threshold`, { cpl_threshold: cplThreshold })
       .then((res) => res.data);
+  },
+
+  /** 2026-12-13 — saved launch forms, newest first. */
+  drafts() {
+    return axiosInstance.get<{ data: AdCampaignDraft[] }>(`${BASE}/drafts`).then((res) => res.data.data);
+  },
+
+  /** One draft with its form, to continue it. */
+  draft(id: number) {
+    return axiosInstance.get<{ data: AdCampaignDraft }>(`${BASE}/drafts/${id}`).then((res) => res.data.data);
+  },
+
+  /** Save the form as a new draft, or over draft `id`. */
+  saveDraft(name: string, form: object, id?: number | null) {
+    const body = { name, form };
+    const request = id ? axiosInstance.put<{ data: AdCampaignDraft }>(`${BASE}/drafts/${id}`, body) : axiosInstance.post<{ data: AdCampaignDraft }>(`${BASE}/drafts`, body);
+    return request.then((res) => res.data.data);
+  },
+
+  deleteDraft(id: number) {
+    return axiosInstance.delete(`${BASE}/drafts/${id}`).then(() => undefined);
   },
 
   /** Phase B — the campaign's daily or total budget (whichever it has), and optionally a new end date. */

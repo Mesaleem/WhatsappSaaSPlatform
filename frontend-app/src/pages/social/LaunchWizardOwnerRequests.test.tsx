@@ -210,7 +210,9 @@ describe('Launch form', () => {
     await waitFor(() => expect(ads.launch).toHaveBeenCalledTimes(1));
     const payload = ads.launch.mock.calls[0][0];
     expect(payload).toMatchObject({ budget_type: 'lifetime', lifetime_budget: 5000, daily_budget: null, start_time: null });
-    expect(payload.end_time).toBe(new Date(endLocal).toISOString());
+    // Sent as local time with its offset (e.g. …T10:00:00+05:30 in India) — the same moment.
+    expect(payload.end_time).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+    expect(new Date(payload.end_time as string).toISOString()).toBe(new Date(endLocal).toISOString());
   });
 
   it('click-to-WhatsApp always uses the WhatsApp button', async () => {

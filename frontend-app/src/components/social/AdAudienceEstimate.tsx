@@ -31,6 +31,8 @@ export default function AdAudienceEstimate({
   pixelId,
   conversionEvent,
   campaignDays = null,
+  adAccountId = null,
+  pageId = null,
 }: {
   targeting: TargetingSpecs | null;
   placements: AdPlacement[];
@@ -42,12 +44,15 @@ export default function AdAudienceEstimate({
   conversionEvent?: AdConversionEvent | null;
   /** 2026-12-05 — a total budget spread over this many days (dailyBudget is its per-day share). */
   campaignDays?: number | null;
+  /** 2026-12-13 — the chosen ad account / Page (null = the first connected). */
+  adAccountId?: number | null;
+  pageId?: number | null;
 }) {
   const [estimate, setEstimate] = useState<AdReachEstimate | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'ready' | 'none'>('idle');
   const seq = useRef(0);
   const budget = dailyBudget && dailyBudget > 0 ? dailyBudget : undefined;
-  const key = targeting ? JSON.stringify([targeting, placements, objective, budget, pixelId, conversionEvent]) : '';
+  const key = targeting ? JSON.stringify([targeting, placements, objective, budget, pixelId, conversionEvent, adAccountId, pageId]) : '';
 
   useEffect(() => {
     const mine = ++seq.current;
@@ -61,6 +66,8 @@ export default function AdAudienceEstimate({
             daily_budget: budget,
             pixel_id: pixelId ?? undefined,
             conversion_event: conversionEvent ?? undefined,
+            ad_account_id: adAccountId ?? undefined,
+            facebook_page_id: pageId ?? undefined,
           }),
         )
         .then((result) => {

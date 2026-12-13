@@ -310,6 +310,9 @@ export interface AdLaunchSpec {
   cpl_threshold?: number | null;
   pixel_id?: string | null;
   conversion_event?: AdConversionEvent | null;
+  /** 2026-12-13 — the ad account / Page it ran on (social account ids). */
+  ad_account_id?: number | null;
+  facebook_page_id?: number | null;
 }
 
 export interface LaunchCampaignPayload {
@@ -330,6 +333,37 @@ export interface LaunchCampaignPayload {
   /** 2026-12-02 — a Sales ad's pixel and the event it optimises for. */
   pixel_id?: string | null;
   conversion_event?: AdConversionEvent | null;
+  /** 2026-12-13 — launching a saved draft: deleted once live, else it keeps the reason. */
+  draft_id?: number | null;
+  /** 2026-12-13 — the connected ad account / Facebook Page to use (social account ids; omitted = the first connected). */
+  ad_account_id?: number | null;
+  facebook_page_id?: number | null;
+}
+
+/** 2026-12-13 — a connected ad account or Facebook Page the launch form can choose (GET /social/ads/assets). */
+export interface AdAssetOption {
+  id: number;
+  name: string;
+  provider_id: string;
+  health_status: string | null;
+}
+
+export interface AdAssets {
+  ad_accounts: AdAssetOption[];
+  pages: AdAssetOption[];
+}
+
+/** 2026-12-13 — the launch form saved to finish and launch later (`form` = the form as left). */
+export interface AdCampaignDraft {
+  id: number;
+  name: string;
+  /** Only on GET /drafts/{id} (the list leaves it out to stay small). */
+  form?: Record<string, unknown>;
+  /** Why the last launch from this draft failed. */
+  last_error: string | null;
+  last_error_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
 }
 
 export interface AdCampaign {

@@ -417,6 +417,24 @@ class AdCampaignLifecycleTest extends TestCase
         $this->assertCount(1, $this->writes());
     }
 
+    public function test_a_rejection_shows_metas_explanation_for_the_user_but_never_its_technical_message(): void
+    {
+        $account = $this->tenant();
+        $this->meta['#/campaigns$#'] = [400, ['error' => [
+            'message' => 'Invalid parameter fbtrace_id=XYZ', 'code' => 100, 'error_subcode' => 1487756,
+            'error_user_title' => 'Locations Overlap', 'error_user_msg' => 'Some of your <b>locations</b> overlap. Remove overlapping locations.',
+        ]]];
+
+        $response = $this->launch($this->user($account))->assertStatus(422);
+
+        $this->assertSame('Meta refused the launch: Locations Overlap: Some of your locations overlap. Remove overlapping locations.', $response->json('message'));
+        $this->assertStringNotContainsString('fbtrace', $response->getContent());
+        $this->assertSame(
+            'Meta rejected the launch (HTTP 400, code 100). Locations Overlap: Some of your locations overlap. Remove overlapping locations.',
+            AdCampaign::sole()->last_provider_error,
+        );
+    }
+
     public function test_a_rejection_after_the_campaign_exists_keeps_the_meta_objects_for_review(): void
     {
         $account = $this->tenant();

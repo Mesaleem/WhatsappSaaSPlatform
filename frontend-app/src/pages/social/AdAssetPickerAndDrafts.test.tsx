@@ -1,0 +1,154 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import MetaAdsPage from './MetaAdsPage';
+import socialService from '../../services/socialService';
+import adsService from '../../services/adsService';
+import type { AdAccountInfo, AdAssets, AdCampaignDraft } from '../../types/ads';
+
+/**
+ * 2026-12-13 (owner): choose the ad account and Facebook Page when several are connected,
+ * and save the launch form as a draft to launch later.
+ */
+
+vi.mock('../../services/socialService', () => ({
+  default: { listAccounts: vi.fn(), listProviders: vi.fn(), checkConnection: vi.fn(), getOAuthRedirectUrl: vi.fn(), bindAccounts: vi.fn(), disconnect: vi.fn() },
+}));
+vi.mock('../../services/adsService', () => ({
+  default: {
+    list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), account: vi.fn(), assets: vi.fn(), leadForms: vi.fn(), locations: vi.fn(),
+    reachEstimate: vi.fn(), updateBudget: vi.fn(), updateCplThreshold: vi.fn(), drafts: vi.fn(), draft: vi.fn(), saveDraft: vi.fn(), deleteDraft: vi.fn(),
+  },
+  newLaunchKey: () => 'adlaunch-test',
+}));
+vi.mock('../../services/aiService', () => ({ default: { generate: vi.fn() } }));
+vi.mock('../../services/mediaService', () => ({ default: { upload: vi.fn() } }));
+vi.mock('../../services/organicPostService', () => ({ default: { list: () => Promise.resolve([]), insightsSummary: () => Promise.reject(new Error('not mocked')), publish: vi.fn(), cancel: vi.fn(), retry: vi.fn() } }));
+vi.mock('../../core/context/AuthContext', () => ({
+  useAuth: () => ({
+    user: { id: 1, name: 'Admin', account: { id: 7 }, platform_crm_account: null, capabilities: { ads: true, social: true } },
+    isSuperAdmin: () => false,
+    hasPermission: () => true,
+    hasModule: () => true,
+  }),
+}));
+vi.mock('../../core/context/TenantContext', () => ({
+  useTenant: () => ({ selectedAccountId: null, selectedAccount: null, accounts: [], isLoadingAccounts: false, canSwitchClients: false, selectAccount: vi.fn() }),
+}));
+
+const social = socialService as unknown as Record<string, Mock>;
+const ads = adsService as unknown as Record<string, Mock>;
+
+const info = (name: string): AdAccountInfo => ({ name, currency: 'INR', account_status: 1, account_status_label: 'active', runnable: true, amount_spent: 0, spend_cap: null, remaining_spend_cap: null, balance: 0 });
+const assets: AdAssets = {
+  ad_accounts: [
+    { id: 11, name: 'Surendra Prajapati', provider_id: 'act_111', health_status: 'connected' },
+    { id: 12, name: 'KGF', provider_id: 'act_222', health_status: 'connected' },
+  ],
+  pages: [
+    { id: 21, name: 'Santosh Interior', provider_id: 'p1', health_status: 'connected' },
+    { id: 22, name: 'PR Property', provider_id: 'p2', health_status: 'connected' },
+  ],
+};
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={['/social/ads']}>
+      <Routes>
+        <Route path="/social/ads" element={<MetaAdsPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  ads.list.mockResolvedValue({ rows: [], page: 1, lastPage: 1, total: 0, perPage: 50 });
+  ads.account.mockImplementation((id?: number) => Promise.resolve(info(id === 12 ? 'KGF' : 'Surendra Prajapati')));
+  ads.assets.mockResolvedValue(assets);
+  ads.leadForms.mockImplementation((pageId?: number) => Promise.resolve(pageId === 22 ? [{ id: '900', name: 'PR form', status: 'ACTIVE' }] : [{ id: '800', name: 'Santosh form', status: 'ACTIVE' }]));
+  ads.locations.mockResolvedValue([]);
+  ads.reachEstimate.mockResolvedValue(null);
+  ads.launch.mockResolvedValue({ message: 'Campaign launched.', data: {} });
+  ads.drafts.mockResolvedValue([]);
+  social.listAccounts.mockResolvedValue([
+    { id: 11, asset_type: 'meta_ad_account', provider_id: 'act_111', name: 'Surendra Prajapati', avatar_url: null, health_status: 'connected', connection_status: 'connected' },
+    { id: 21, asset_type: 'facebook_page', provider_id: 'p1', name: 'Santosh Interior', avatar_url: null, health_status: 'connected', connection_status: 'connected' },
+  ]);
+});
+
+describe('Ad account and Page pickers', () => {
+  it('reads the chosen ad account, lists the chosen Page’s forms and launches on both', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByTestId('open-paid-campaign'));
+    await screen.findByTestId('ad-asset-pickers');
+
+    await user.selectOptions(screen.getByLabelText('Ad account'), '12');
+    await waitFor(() => expect(within(screen.getByTestId('ad-account-info')).getByText('KGF')).toBeTruthy());
+    expect(ads.account).toHaveBeenLastCalledWith(12);
+
+    await user.selectOptions(screen.getByLabelText('Facebook Page'), '22');
+
+    await user.type(screen.getByPlaceholderText('Spring Lead Gen Push'), 'Sai Crest');
+    await user.type(screen.getByLabelText(/Daily Budget/), '99');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.type(screen.getByPlaceholderText('Get a Free Quote Today'), 'Book a visit');
+    await user.type(screen.getByPlaceholderText('Tell people why they should tap your ad…'), 'Limited units');
+    await waitFor(() => expect(screen.getByRole('option', { name: 'PR form' })).toBeTruthy());
+    expect(ads.leadForms).toHaveBeenLastCalledWith(22);
+
+    await user.click(screen.getByRole('button', { name: /launch campaign/i }));
+    await waitFor(() => expect(ads.launch).toHaveBeenCalledTimes(1));
+    expect(ads.launch.mock.calls[0][0]).toMatchObject({ ad_account_id: 12, facebook_page_id: 22 });
+  });
+
+  it('shows no pickers when only one ad account and one Page are connected', async () => {
+    ads.assets.mockResolvedValue({ ad_accounts: [assets.ad_accounts[0]], pages: [assets.pages[0]] });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByTestId('open-paid-campaign'));
+    await screen.findByTestId('ad-account-info');
+    await waitFor(() => expect(ads.assets).toHaveBeenCalled());
+    expect(screen.queryByTestId('ad-asset-pickers')).toBeNull();
+  });
+});
+
+describe('Drafts', () => {
+  it('saves the form as a draft, then continues it from the Drafts list', async () => {
+    const saved: AdCampaignDraft = { id: 5, name: 'Sai Crest', form: {}, last_error: null, last_error_at: null, created_at: null, updated_at: '2026-12-13T10:00:00Z' };
+    ads.saveDraft.mockImplementation((name: string, form: object) => Promise.resolve({ ...saved, name, form }));
+    const user = userEvent.setup();
+    const first = renderPage();
+    await user.click(screen.getByTestId('open-paid-campaign'));
+    await screen.findByTestId('ad-asset-pickers');
+    await user.selectOptions(screen.getByLabelText('Facebook Page'), '22');
+    await user.type(screen.getByPlaceholderText('Spring Lead Gen Push'), 'Sai Crest');
+
+    await user.click(screen.getByTestId('save-ad-draft'));
+    await waitFor(() => expect(screen.getByTestId('draft-note')).toHaveTextContent('Draft saved'));
+    expect(ads.saveDraft).toHaveBeenCalledWith('Sai Crest', expect.objectContaining({ campaign_name: 'Sai Crest', facebook_page_id: 22 }), null);
+
+    // The page lists it (with the last failure) and Continue opens the form filled from it.
+    const form = ads.saveDraft.mock.calls[0][1];
+    ads.drafts.mockResolvedValue([{ ...saved, form: undefined, last_error: 'Meta refused the launch: Locations overlap.' }]);
+    ads.draft.mockResolvedValue({ ...saved, form: { ...form, unknown_field: 'x', headline: null } });
+    first.unmount();
+    renderPage();
+    const list = await screen.findByTestId('ad-drafts');
+    expect(within(list).getByTestId('draft-last-error')).toHaveTextContent('Locations overlap');
+    await user.click(within(list).getByRole('button', { name: 'Continue' }));
+
+    // Restored: the name and the chosen Page; an unknown field is dropped and a null falls back to the default.
+    expect(((await screen.findByPlaceholderText('Spring Lead Gen Push')) as HTMLInputElement).value).toBe('Sai Crest');
+    await waitFor(() => expect((screen.getByLabelText('Facebook Page') as HTMLSelectElement).value).toBe('22'));
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(ads.saveDraft).toHaveBeenCalledTimes(2));
+    const [, resaved, id] = ads.saveDraft.mock.calls[1];
+    expect(id).toBe(5);
+    expect(resaved).not.toHaveProperty('unknown_field');
+    expect(resaved.headline).toBe('');
+  });
+});

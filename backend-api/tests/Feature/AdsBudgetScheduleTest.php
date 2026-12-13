@@ -114,6 +114,21 @@ class AdsBudgetScheduleTest extends TestCase
 
     // ------------------------------------------------------------------ launch with a total budget / schedule
 
+    public function test_a_start_time_sent_in_india_time_is_the_same_moment_stored_and_sent_to_meta(): void
+    {
+        $account = $this->tenant();
+        $this->adAccountIs(['account_status' => 1, 'spend_cap' => '0', 'amount_spent' => '0']);
+        $utc = now('UTC')->addDay()->setTime(6, 30);
+        $india = $utc->copy()->setTimezone('Asia/Kolkata'); // 12:00 +05:30
+
+        $id = $this->actingAs($this->user($account))->postJson('/api/social/ads/launch', $this->payload([
+            'start_time' => $india->format('Y-m-d\TH:i:sP'),
+        ]))->assertCreated()->json('data.id');
+
+        $this->assertTrue(AdCampaign::find($id)->start_time->equalTo($utc), 'stored as the same moment');
+        $this->assertTrue(\Illuminate\Support\Carbon::parse($this->adsetBody()['start_time'])->equalTo($utc), 'sent to Meta as the same moment');
+    }
+
     public function test_a_total_budget_launch_sends_lifetime_budget_and_its_schedule_and_keeps_the_launch(): void
     {
         $account = $this->tenant();
