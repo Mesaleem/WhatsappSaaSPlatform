@@ -43,7 +43,7 @@ export function AccountScore({ asset }: { asset: AdAssetOption }) {
   </div>;
 }
 
-export default function MetaOpportunities() {
+export default function MetaOpportunities({ preferred }: { preferred?: number | null }) {
   const [accounts, setAccounts] = useState<AdAssetOption[]>([]);
   const [id, setId] = useState<number>();
   useEffect(() => {
@@ -53,12 +53,14 @@ export default function MetaOpportunities() {
     }).catch(() => { /* The campaign list reports connection failures. */ });
     return () => { active = false; };
   }, []);
-  const selected = accounts.find(a => a.id === id) ?? accounts[0];
+  const selected = accounts.find(a => a.id === (id ?? preferred)) ?? accounts[0];
   if (!selected) return null;
   return <section className="mb-4 flex flex-wrap items-start gap-4 rounded-xl border border-slate-200 bg-white p-3">
-    <select aria-label="Account for recommendations" className="max-w-full rounded-lg border border-slate-200 bg-white p-2 text-xs" value={selected.id} onChange={e => setId(Number(e.target.value))}>
+    <label className="max-w-full space-y-1 text-xs text-slate-600">Account for recommendations
+    <select aria-label="Account for recommendations" className="block max-w-full rounded-lg border border-slate-200 bg-white p-2 text-xs" value={selected.id} onChange={e => setId(Number(e.target.value))}>
       {accounts.map(a => <option key={a.id} value={a.id}>{a.name} ({a.provider_id})</option>)}
     </select>
+    </label>
     <AccountScore key={selected.id} asset={selected} />
   </section>;
 }

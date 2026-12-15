@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\AccountEntitlement;
 use App\Models\AdCampaign;
 use App\Models\Capability;
+use App\Models\Lead;
 use App\Models\SocialAccount;
 use App\Models\Subscription;
 use App\Models\User;
@@ -39,6 +40,20 @@ class AdAssetPickerTest extends TestCase
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
             $n = ++$this->seq;
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            if (str_ends_with($path, '/120252625572270544')) {
+                $this->assertSame('GET', $request->method());
+                $this->deliveryQueries[] = $query;
+                if ($this->deliveryError) {
+                    return Http::response(['error' => ['code' => 200, 'message' => 'EAA-token']], 403);
+                }
+                if (str_contains($query['fields'], 'issues_info')) {
+                    return Http::response(['error' => ['code' => 100]], 400);
+                }
+                return Http::response(['effective_status' => 'ACTIVE', 'insights' => ['data' => [[
+                    'spend' => '72.50', 'impressions' => '900', 'date_start' => '2026-12-15',
+                    'actions' => [['action_type' => 'lead', 'value' => '2'], ['action_type' => 'onsite_conversion.lead_grouped', 'value' => '2']],
+                ]]]]);
+            }
             if (($query['fields'] ?? '') === 'opportunity_score') {
                 return Http::response(['opportunity_score' => str_contains($path, 'SECOND') ? 52 : 0]);
             }
@@ -201,6 +216,41 @@ class AdAssetPickerTest extends TestCase
             ->assertJsonPath('data.pages.*.name', ['Santosh Interior', 'PR Property'])
             ->assertJsonPath('data.ad_accounts.1.id', $assets['ad2']->id);
         $this->assertStringNotContainsString('EAA-token', $response->getContent());
+    }
+
+    public function test_launcher_reports_only_matched_instant_leads_even_before_guard_sync_or_during_meta_failure(): void
+    {
+        [$account, $assets] = $this->tenant();
+        [$other] = $this->tenant();
+        $this->actingAs($this->user($account));
+        $base = '/api/social/ads';
+        $id = $this->postJson($base.'/launch', $this->payload(['ad_account_id' => $assets['ad2']->id]))->assertCreated()->json('data.id');
+        $ad = AdCampaign::findOrFail($id);
+        $metaId = '120252625572270544';
+        $ad->update(['meta_ad_id' => $metaId]);
+        foreach ([[$account, $metaId], [$other, $metaId], [$account, 'unrelated'], [$account, $metaId], [$account, null]] as $i => [$owner, $source]) {
+            Lead::create(['account_id' => $owner->id, 'provider' => 'meta', 'provider_lead_id' => "submission-$i",
+                'ad_id' => $source, 'form_id' => 'same-form']);
+        }
+        $this->getJson($base)->assertOk()->assertJsonPath('data.0.crm_leads', 2)
+            ->assertJsonPath('data.0.ad_account_id', $assets['ad2']->id)->assertJsonPath('data.0.last_checked_at', null);
+        $path = $base.'/delivery?ids='.$id;
+        $this->getJson($path)->assertOk()->assertJsonPath('data.0.crm_leads', 2)
+            ->assertJsonPath('data.0.snapshot.spend', 72.5)->assertJsonPath('data.0.snapshot.leads', 2)
+            ->assertJsonPath('data.0.snapshot.impressions', 900)->assertJsonPath('data.0.error', null);
+        $this->assertCount(2, $this->deliveryQueries);
+        Lead::create(['account_id' => $account->id, 'provider' => 'meta', 'provider_lead_id' => 'later', 'ad_id' => $metaId]);
+        $this->getJson($path)->assertJsonPath('data.0.crm_leads', 3);
+        $this->travel(61)->seconds();
+        $this->deliveryError = 403;
+        $this->getJson($path)->assertJsonPath('data.0.error', 'permission')->assertJsonPath('data.0.crm_leads', 3)
+            ->assertJsonPath('data.0.snapshot.spend', 72.5)->assertDontSee('EAA-token');
+        $this->assertNull($ad->fresh()->last_checked_at);
+        $this->assertSame('ACTIVE', $ad->fresh()->status);
+        $duplicate = $ad->replicate(['meta_campaign_id', 'launch_request_id']);
+        $duplicate->meta_campaign_id = 'another';
+        $duplicate->save();
+        $this->getJson($path)->assertJsonPath('data.0.crm_leads', null);
     }
 
     public function test_delivery_reads_only_own_ads_and_keeps_the_last_check_on_failure(): void

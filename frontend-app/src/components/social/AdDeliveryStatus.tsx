@@ -41,6 +41,9 @@ export function AdDeliveryStatus({ campaign, row, loading, failed, checked, canC
       {snap && Number.isFinite(time) && <p>Checked {checkedTime.format(time)} IST</p>}
       {row?.error === 'reconnect' ? <p>Reconnect the ad account in {canConnect ? <Link className="underline" to="/social/accounts">Social Accounts</Link> : 'Social Accounts'}.</p>
         : row?.error === 'no_ad' ? <p>No linked Meta ad ID.</p>
+        : row?.error === 'permission' ? <p>Meta denied access. Check ad account permissions in Social Accounts.</p>
+        : row?.error === 'ad_access' ? <p>Meta could not read this ad. Check the ad ID and account access below.</p>
+        : row?.error === 'rate_limit' ? <p>Meta is limiting requests. Wait before refreshing.</p>
         : stale ? <p>Could not verify current delivery. Refresh to retry.</p>
         : title === 'Processing' ? <p>Meta is processing the ad. Delivery is pending.</p>
         : title === 'In review' ? <p>Waiting for Meta approval.</p>
@@ -52,6 +55,7 @@ export function AdDeliveryStatus({ campaign, row, loading, failed, checked, canC
       {row?.ad_id && <details>
         <summary className="cursor-pointer font-medium text-emerald-800">Ad details</summary>
         <p>Ad ID {row.ad_id}</p>
+        {account && <p>Ad account {account}</p>}
         {status && <p>Meta status · {status}</p>}
         {account && /^\d+$/.test(account) && /^\d+$/.test(row.ad_id) &&
           <a className="underline" target="_blank" rel="noopener noreferrer" href={'https://adsmanager.facebook.com/adsmanager/manage/ads?act=' + account + '&selected_ad_ids=' + row.ad_id}>Open this ad in Meta</a>}

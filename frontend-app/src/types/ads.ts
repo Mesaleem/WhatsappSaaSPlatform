@@ -400,14 +400,17 @@ export interface AdAssets {
 
 export interface AdDelivery {
   campaign_id: number;
+  crm_leads?: number | null;
   ad_id: string | null;
   ad_account: string | null;
-  error: 'reconnect' | 'no_ad' | 'unavailable' | null;
+  error: 'reconnect' | 'no_ad' | 'unavailable' | 'ad_access' | 'permission' | 'rate_limit' | null;
   snapshot: {
     status: string;
     checked_at: string;
     issues: string[];
     impressions: number | null;
+    spend?: number | null;
+    leads?: number | null;
     report_date: string | null;
     start_time: string | null;
     end_time: string | null;
@@ -428,6 +431,8 @@ export interface AdCampaignDraft {
 }
 
 export interface AdCampaign {
+  ad_account_id?: number | null;
+  crm_leads?: number | null;
   objective_results?: number | null;
   id: number;
   /** Null until Meta returns the campaign id (a launch rejected/lost at the first step). */

@@ -8,6 +8,7 @@ use App\Models\Account;
 use App\Models\AdCampaign;
 use App\Models\AdCampaignDraft;
 use App\Models\AdLandingPage;
+use App\Models\Lead;
 use App\Models\SocialAccount;
 use App\Services\Ads\Exceptions\AdCampaignConflict;
 use App\Services\Ads\Exceptions\AdProviderOutcomeUnknown;
@@ -68,10 +69,32 @@ class AdCampaignController extends Controller
             ->when($data['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
             ->when(trim((string) ($data['search'] ?? '')), fn ($q, $term) => $q->where('name', 'like', '%'.addcslashes($term, '%_\\').'%'))
             ->latest()->orderByDesc('id')
-            ->paginate((int) ($data['per_page'] ?? 50))
-            ->through(fn (AdCampaign $c) => $this->present($c));
+            ->paginate((int) ($data['per_page'] ?? 50));
+        $counts = $this->capturedLeads($account->id, $page->getCollection());
+        $page->through(fn (AdCampaign $c) => $this->present($c) + ['crm_leads' => $counts[$c->id] ?? null]);
 
         return response()->json($page);
+    }
+
+    /** All-time Instant Lead submissions. Never use this for Meta CPL, billing or pause rules. */
+    private function capturedLeads(int $accountId, \Illuminate\Support\Collection $rows): array
+    {
+        $ids = $rows->pluck('meta_ad_id')->filter()->unique();
+        if ($ids->isEmpty()) {
+            return [];
+        }
+        // A duplicate match even outside this page is ambiguous, just as in Instant Lead CRM.
+        $unique = AdCampaign::forAccount($accountId)->whereIn('meta_ad_id', $ids)
+            ->groupBy('meta_ad_id')->havingRaw('COUNT(*) = 1')->pluck('meta_ad_id');
+        $totals = Lead::forAccount($accountId)->where('provider', 'meta')->whereIn('ad_id', $unique)
+            ->selectRaw('ad_id, COUNT(*) as submissions')->groupBy('ad_id')->pluck('submissions', 'ad_id');
+        $counts = [];
+        foreach ($rows as $campaign) {
+            if ($unique->containsStrict($campaign->meta_ad_id)) {
+                $counts[$campaign->id] = (int) ($totals[$campaign->meta_ad_id] ?? 0);
+            }
+        }
+        return $counts;
     }
 
     /** Only local campaign IDs are accepted. Resolve Meta IDs and tokens within the tenant. */
@@ -88,7 +111,12 @@ class AdCampaignController extends Controller
             ->with(['socialAccount' => fn ($q) => $q->forAccount($account->id)->ofAssetType('meta_ad_account')])
             ->get(['id', 'account_id', 'social_account_id', 'meta_ad_id', 'status']);
 
-        return response()->json(['data' => $delivery->read($rows, $request->boolean('refresh'))])
+        $counts = $this->capturedLeads($account->id, $rows);
+        $results = $delivery->read($rows, $request->boolean('refresh'));
+        foreach ($results as $i => $result) {
+            $results[$i]['crm_leads'] = $counts[$result['campaign_id']] ?? null;
+        }
+        return response()->json(['data' => $results])
             ->header('Cache-Control', 'private, no-store');
     }
 
@@ -651,6 +679,7 @@ class AdCampaignController extends Controller
         return [
             'id' => $campaign->id,
             'meta_campaign_id' => $campaign->meta_campaign_id,
+            'ad_account_id' => $campaign->social_account_id,
             'name' => $campaign->name,
             'objective' => $campaign->objective,
             'status' => $campaign->status,

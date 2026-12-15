@@ -51,7 +51,7 @@ import { LandingGenerator, PublishedPages } from '../../components/social/AdLand
 import InstantFormBuilder from '../../components/social/InstantFormBuilder';
 import CreativeFormatPicker from '../../components/social/CreativeFormatPicker';
 import { creativeOptions, formatError, isExperience, usesUpload, formats } from '../../components/social/creativeOptions';
-import type { CreativeOptions, InstantFormInput } from '../../types/ads';
+import type { AdDelivery, CreativeOptions, InstantFormInput } from '../../types/ads';
 import AdAudienceEstimate from '../../components/social/AdAudienceEstimate';
 import { AD_COPY_TONES, TARGET_GOAL_LABELS } from '../../types/ai';
 import type { AdCopyTone, AdCopyVariant, TargetGoal } from '../../types/ai';
@@ -284,14 +284,29 @@ const WIZARD_STEPS = ['Objective & Budget', 'Audience Targeting', 'Creative & Ho
 
 const goalUnits: Partial<Record<AdObjective, string>> = { APP_PROMOTION: 'install', VIDEO_VIEWS: 'ThruPlay', ENGAGEMENT: 'engagement' };
 
-function CampaignResults({ campaign }: { campaign: AdCampaign }) {
+function CampaignResults({ campaign, row, failed }: { campaign: AdCampaign; row?: AdDelivery; failed: boolean }) {
   const unit = goalUnits[campaign.objective];
-  const count = unit ? campaign.objective_results : campaign.leads;
-  const cost = unit ? (count ? campaign.spend / count : null) : campaign.cpl;
+  const leadAd = campaign.objective === 'LEAD_GENERATION';
+  const crm = row?.crm_leads === undefined ? campaign.crm_leads : row.crm_leads;
+  const hasGuardData = !!campaign.last_checked_at || campaign.spend > 0 || campaign.leads > 0 || campaign.impressions > 0;
+  // If the guard has never synced, use only paired figures from the linked ad's own daily report.
+  const ad = !hasGuardData && leadAd && row?.snapshot?.spend != null ? row.snapshot : null;
+  const spend = ad ? ad.spend : hasGuardData ? campaign.spend : null;
+  const count = ad ? ad.leads : unit ? campaign.objective_results : hasGuardData ? campaign.leads : null;
+  const cost = ad || unit ? (count && spend != null ? spend / count : null) : hasGuardData ? campaign.cpl : null;
+  const pending = !hasGuardData && !ad && (campaign.status === 'ACTIVE' || campaign.status === 'PAUSED');
   return <>
     <td className="px-4 py-3 text-slate-700">
-      {count ?? '—'}
-      <span className="block text-xs text-slate-500">{unit ? unit + (count === 1 ? '' : 's') : ['MESSAGES', 'CLICK_TO_WHATSAPP'].includes(campaign.objective) ? 'chats' : 'leads'}</span>
+      {spend != null ? formatMoney(spend, campaign.currency) : pending ? 'Sync pending' : '—'}
+      {ad && <span className="block text-xs text-slate-500">{failed || row?.error ? 'Last known ad' : 'Ad'} · {ad.report_date || formatDate(ad.checked_at)}</span>}
+    </td>
+    <td className="px-4 py-3 text-slate-700">
+      {leadAd && crm != null && <p className="whitespace-nowrap font-medium text-emerald-800">{crm} CRM {crm === 1 ? 'lead' : 'leads'} · all time</p>}
+      {leadAd && crm === null && row?.ad_id && <p className="text-xs text-slate-500">CRM match unavailable</p>}
+      {leadAd ? <span className="text-xs text-slate-600">{ad ? 'Meta ad' : 'Meta'} leads · {count ?? '—'}</span> : <>
+        {count ?? '—'}
+        <span className="block text-xs text-slate-500">{unit ? unit + (count === 1 ? '' : 's') : ['MESSAGES', 'CLICK_TO_WHATSAPP'].includes(campaign.objective) ? 'chats' : 'leads'}</span>
+      </>}
     </td>
     <td className="px-4 py-3 text-slate-700">{cost !== null ? formatMoney(cost, campaign.currency) : '—'}</td>
   </>;
@@ -2300,6 +2315,8 @@ export default function MetaAdsPage() {
   }, [campaigns, search, statusFilter]);
 
   const delivery = useAdDelivery(filteredCampaigns, selectedAccountId, !noTenantSelected && !isWizardOpen && !isLoading && !pageError);
+  const activeAccounts = new Set(filteredCampaigns.filter(c => c.status === 'ACTIVE' && c.ad_account_id).map(c => c.ad_account_id));
+  const preferredAccount = activeAccounts.size === 1 ? [...activeAccounts][0] : undefined;
 
   const hasActiveFilters = search !== '' || statusFilter !== '';
   const clearFilters = () => {
@@ -2410,7 +2427,7 @@ export default function MetaAdsPage() {
               </div>
             )}
 
-            {canLaunchAds && <MetaOpportunities key={`opportunities-${selectedAccountId ?? 'own'}`} />}
+            {canLaunchAds && <MetaOpportunities key={`opportunities-${selectedAccountId ?? 'own'}`} preferred={preferredAccount} />}
             {canLaunchAds && <PublishedPages key={`landing-${selectedAccountId ?? 'own'}`} />}
             {canLaunchAds && drafts.length > 0 && (
               <div className="mb-6" data-testid="ad-drafts">
@@ -2457,7 +2474,9 @@ export default function MetaAdsPage() {
 
             {hasCampaigns && (
               <p className="mb-2 text-xs" style={{ color: indigo.muted }}>
-                Metrics last refreshed by the Auto-Budget Guard: {formatDate(lastRefreshedAt)}
+                {lastRefreshedAt ? 'Metrics last refreshed by the Auto-Budget Guard: ' + formatDate(lastRefreshedAt)
+                  : 'No Auto-Budget Guard check recorded for these campaigns yet.'}
+                {' '}CRM totals count form submissions matched by ad ID. Cost per result uses Meta figures only.
               </p>
             )}
             {delivery.visible && (
@@ -2561,8 +2580,7 @@ export default function MetaAdsPage() {
                             </p>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-slate-700">{formatMoney(campaign.spend, campaign.currency)}</td>
-                        <CampaignResults campaign={campaign} />
+                        <CampaignResults campaign={campaign} row={delivery.rows[campaign.id]} failed={delivery.failed} />
                         <td className="px-4 py-3">
                           {canEditBudget ? (
                             <CplThresholdEditor campaign={campaign} onSaved={updateCampaignInPlace} />

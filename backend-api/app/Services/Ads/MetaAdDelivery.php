@@ -15,7 +15,8 @@ use Throwable;
  */
 final class MetaAdDelivery
 {
-    private const FIELDS = 'effective_status,issues_info,ad_review_feedback,adset{start_time,end_time},insights.date_preset(today){impressions,date_start}';
+    private const SUMMARY = 'effective_status,insights.date_preset(today){impressions,date_start,spend,actions}';
+    private const FIELDS = self::SUMMARY.',issues_info,ad_review_feedback,adset{start_time,end_time}';
 
     public function read(Collection $campaigns, bool $refresh): array
     {
@@ -52,22 +53,49 @@ final class MetaAdDelivery
                     $error = 'reconnect';
                 } else {
                     // Older/limited tokens may lack access to the optional insights or feedback fields.
-                    foreach ([self::FIELDS, 'effective_status'] as $fields) {
+                    $ids = array_column($group, 0);
+                    // A single ad can be read directly. Avoid depending on a multi-ID response
+                    // for an account with only one ad. Never use an arbitrary ID as a URL path.
+                    $single = count($ids) === 1 && ctype_digit($ids[0]);
+                    $url = MetaGraph::BASE_URL.'/'.($single ? $ids[0] : '');
+                    foreach ([self::FIELDS, self::SUMMARY, 'effective_status'] as $fields) {
                         $seconds = min(6, (int) ($deadline - microtime(true)));
                         if ($seconds < 1) {
                             break;
                         }
-                        $response = Http::withToken($token)->timeout($seconds)->get(MetaGraph::BASE_URL.'/', [
-                            'ids' => implode(',', array_column($group, 0)), 'fields' => $fields,
-                        ]);
-                        if ((int) $response->json('error.code') === 190) {
+                        $params = ['fields' => $fields];
+                        if (!$single) {
+                            $params['ids'] = implode(',', $ids);
+                        }
+                        $response = Http::withToken($token)->timeout($seconds)->get($url, $params);
+                        $code = (int) $response->json('error.code');
+                        if ($code === 190 || $response->status() === 401) {
                             $error = 'reconnect';
                             break;
                         }
-                        if ($response->successful() && is_array($response->json())) {
-                            $data = $response->json();
+                        if ($response->status() === 429 || in_array($code, [4, 17, 32, 613], true)) {
+                            $error = 'rate_limit';
                             break;
                         }
+                        if ($response->successful() && is_array($response->json())) {
+                            $payload = $single ? [$ids[0] => $response->json()] : $response->json();
+                            foreach ($ids as $id) {
+                                $item = $payload[$id] ?? null;
+                                if (is_string($item['effective_status'] ?? null) && ($item['effective_status'] !== '')
+                                    && (string) ($item['id'] ?? $id) === $id) {
+                                    $data[$id] ??= $item;
+                                }
+                            }
+                            if (count($data) === count(array_unique($ids))) {
+                                break;
+                            }
+                            continue;
+                        }
+                        $error = match (true) {
+                            $code === 10, $code === 200, $response->status() === 403 => 'permission',
+                            $code === 100, $response->status() === 404 => 'ad_access',
+                            default => 'unavailable',
+                        };
                         if ($response->status() !== 400 && $response->status() !== 403) {
                             break;
                         }
@@ -109,6 +137,14 @@ final class MetaAdDelivery
         }
 
         $today = $node['insights']['data'][0] ?? [];
+        // Meta can return multiple representations of the same lead. Prefer its aggregate
+        // count and never sum overlapping actions or add CRM submissions to it.
+        $actions = [];
+        foreach ((array) ($today['actions'] ?? []) as $action) {
+            if (is_string($action['action_type'] ?? null) && is_numeric($action['value'] ?? null)) {
+                $actions[$action['action_type']] = (int) $action['value'];
+            }
+        }
         $now = now();
         return [
             'status' => $node['effective_status'],
@@ -116,6 +152,8 @@ final class MetaAdDelivery
             'timestamp' => $now->timestamp,
             'issues' => array_slice(array_values(array_unique($issues)), 0, 3),
             'impressions' => is_numeric($today['impressions'] ?? null) ? (int) $today['impressions'] : null,
+            'spend' => is_numeric($today['spend'] ?? null) ? (float) $today['spend'] : null,
+            'leads' => $actions['lead'] ?? $actions['onsite_conversion.lead_grouped'] ?? $actions['leadgen.other'] ?? null,
             'report_date' => $today['date_start'] ?? null,
             'start_time' => $node['adset']['start_time'] ?? null,
             'end_time' => $node['adset']['end_time'] ?? null,

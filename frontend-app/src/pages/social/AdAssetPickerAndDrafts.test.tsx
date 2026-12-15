@@ -18,7 +18,7 @@ vi.mock('../../services/socialService', () => ({
 }));
 vi.mock('../../services/adsService', () => ({
   default: {
-    list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), account: vi.fn(), assets: vi.fn(), leadForms: vi.fn(), locations: vi.fn(), opportunities: vi.fn(),
+    list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), account: vi.fn(), assets: vi.fn(), leadForms: vi.fn(), locations: vi.fn(), opportunities: vi.fn(), delivery: vi.fn(),
     publishLanding: vi.fn(), landingPages: vi.fn(), unpublishLanding: vi.fn(), pageSetup: vi.fn(), publishForm: vi.fn(),
     reachEstimate: vi.fn(), updateBudget: vi.fn(), updateCplThreshold: vi.fn(), drafts: vi.fn(), draft: vi.fn(), saveDraft: vi.fn(), deleteDraft: vi.fn(),
   },
@@ -82,6 +82,33 @@ beforeEach(() => {
 });
 
 describe('Ad account and Page pickers', () => {
+  it('shows matched CRM leads during delivery failure and calculates cost from Meta results alone', async () => {
+    const user = userEvent.setup();
+    ads.list.mockResolvedValue({ rows: [{
+      id: 8, name: 'Local launch', status: 'ACTIVE', objective: 'LEAD_GENERATION', ad_account_id: 12,
+      currency: 'INR', daily_budget: 100, cpl_threshold: 99, last_checked_at: null, spend: 0,
+      leads: 0, crm_leads: 5, impressions: 0, cpl: null,
+    }], page: 1, lastPage: 1, total: 1, perPage: 50 });
+    ads.opportunities.mockResolvedValue({ score: 52, suggestions: [], checked_at: new Date().toISOString() });
+    const row = { campaign_id: 8, ad_id: '123', ad_account: 'act_222', crm_leads: 5 };
+    ads.delivery.mockResolvedValueOnce([{ ...row, error: 'permission', snapshot: null }])
+      .mockResolvedValueOnce([{ ...row, crm_leads: 6, error: null, snapshot: {
+        status: 'ACTIVE', checked_at: new Date().toISOString(), report_date: '2026-12-15',
+        issues: [], impressions: 900, spend: 72.5, leads: 2,
+      } }]);
+    renderPage();
+    await screen.findByText(/Meta denied access/);
+    expect(screen.getByText('5 CRM leads · all time')).toBeTruthy();
+    expect(screen.getByText('Sync pending')).toBeTruthy();
+    expect(screen.getByLabelText('Account for recommendations')).toHaveValue('12');
+    await user.click(screen.getByText('Refresh delivery'));
+    await screen.findByText('6 CRM leads · all time');
+    expect(screen.getByText('Meta ad leads · 2')).toBeTruthy();
+    expect(screen.getByText('₹36.25')).toBeTruthy();
+    expect(ads.launch).not.toHaveBeenCalled();
+    expect(ads.pause).not.toHaveBeenCalled();
+  });
+
   it('restores an unfinished form and intent with the client Page after saving', async () => {
     const user = userEvent.setup();
     const draft = { id: 5, name: 'Demo', updated_at: '2026-12-15T08:00:00Z' };
