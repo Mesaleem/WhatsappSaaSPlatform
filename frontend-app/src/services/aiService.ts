@@ -1,6 +1,8 @@
 import axiosInstance from '../core/api/axiosInstance';
 import { AI_CREDITS_CHANGED_EVENT } from './aiCreditService';
 import type {
+  AdBrief,
+  AiAdDraft,
   GenerateAdCopyPayload,
   GenerateAdCopyResult,
   GenerateJourneyDraftPayload,
@@ -19,6 +21,12 @@ const BASE = '/social/ai';
  * LaunchWizardModal — "✨ Generate with AI").
  */
 const aiService = {
+  autofill(payload: AdBrief, idempotencyKey = newIdempotencyKey('autofill')) {
+    return axiosInstance
+      .post<{ data: { provider: string; draft: AiAdDraft } }>(`${BASE}/generate`, { ...payload, mode: 'autofill' },
+        { headers: { 'Idempotency-Key': idempotencyKey } })
+      .then(res => creditsChanged(res.data.data));
+  },
   /**
    * Phase 8 Task 6 — generation is metered AI (it consumes the account's AI
    * credits). One Idempotency-Key per generation: a retry of THIS request

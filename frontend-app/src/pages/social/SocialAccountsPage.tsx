@@ -460,6 +460,14 @@ export default function SocialAccountsPage() {
           </div>
         ) : (
           <>
+            <section className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+              <div className="min-w-0 flex-1 basis-72">
+                <h2 className="font-semibold text-slate-900">Add a Facebook Page</h2>
+                <p className="mt-1 text-xs text-slate-600">Already have a Page? Connect it directly. For a new Page, create it on Facebook first, then return and select it in Meta’s access screen. Keep access to any Pages you still use.</p>
+              </div>
+              <a href="https://www.facebook.com/pages/create/" target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-300 px-3 py-2 font-medium text-slate-800">Create Page on Facebook ↗</a>
+              <button type="button" onClick={startConnect} disabled={isConnecting} className="rounded-lg bg-emerald-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Connect existing or new Page</button>
+            </section>
             {pageError && (
               <DismissibleAlert className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                 <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />

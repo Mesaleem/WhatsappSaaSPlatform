@@ -27,6 +27,7 @@ import { GateNoticeModal, SelectClientNotice, type GateNoticeAction } from '../.
 import { useClientGate } from '../../components/common/actionGateHooks';
 import { connectionStatusOf, type SocialAccount } from '../../types/social';
 import aiService from '../../services/aiService';
+import AdAutofill from '../../components/social/AdAutofill';
 import mediaService from '../../services/mediaService';
 import { TableCard, inputClass } from '../../components/common/Card';
 import { ClearFiltersButton, Pagination, SearchInput, StatusFilterSelect } from '../../components/common/DataTableControls';
@@ -39,6 +40,7 @@ import { socialConnectionError, type SocialConnectionErrorInfo } from '../../uti
 import SocialReconnectNotice from '../../components/social/SocialReconnectNotice';
 import { META_SETUP_ITEMS } from '../../components/social/MetaSetupGuide';
 import MetaPaymentSteps from '../../components/social/MetaPaymentSteps';
+import MetaOpportunities, { AccountScore } from '../../components/social/MetaOpportunities';
 import { indigo, activeGradient } from '../../theme/signalIndigo';
 import { AD_CONVERSION_EVENT_LABELS, AD_CTA_LABELS, AD_CTAS_BY_OBJECTIVE, AD_GENDER_LABELS, AD_OBJECTIVE_HELP, AD_OBJECTIVE_LABELS, AD_PLACEMENT_GROUPS, AD_PLACEMENT_LABELS, WEBSITE_OBJECTIVES, formatAdMoney } from '../../types/ads';
 import type { AdAccountInfo, AdAssets, AdBudgetType, AdCallToAction, AdCampaign, AdCampaignDraft,AdConversionEvent, AdCustomLocation, AdDetailedTargeting, AdGender, AdLocation, AdObjective, AdPixel, AdPlacement, LaunchCampaignPayload, TargetingSpecs } from '../../types/ads';
@@ -152,6 +154,10 @@ interface WizardState {
   /** Social/Ads Launcher Overhaul — Step 1. Separate from campaign_name on purpose: the AI prompt needs the actual business/product being advertised, not the campaign's internal label (the two were previously conflated — see the module audit). */
   business_name: string;
   target_industry: string;
+  ai_language: string;
+  ai_intent: string;
+  ai_custom: string;
+  ai_audience: string;
   /** Free text, e.g. "50% off", "New 2BHK flat batch opening" — optional AI-prompt token. */
   offer_details: string;
   /** Shapes AI copy style only (organic engagement vs paid conversion framing) — launching from THIS wizard always creates a paid Meta campaign regardless of this value; see the Target Goal field's inline note. */
@@ -249,6 +255,10 @@ const WIZARD_DEFAULTS: WizardState = {
   conversion_event: 'PURCHASE',
   campaign_name: '',
   business_name: '',
+  ai_language: 'English',
+  ai_intent: 'Qualified enquiry',
+  ai_custom: '',
+  ai_audience: '',
   target_industry: '',
   offer_details: '',
   target_goal: 'PAID_LEAD_AD',
@@ -367,6 +377,7 @@ function LaunchWizardModal({
   // The connected ad account: its currency (INR for an Indian ad account), status and spend cap.
   const [accountInfo, setAccountInfo] = useState<AdAccountInfo | null>(null);
   const [accountInfoError, setAccountInfoError] = useState<string | null>(null);
+  const [billingRefresh, setBillingRefresh] = useState(0);
   useEffect(() => {
     let cancelled = false;
     Promise.resolve()
@@ -380,7 +391,7 @@ function LaunchWizardModal({
     return () => {
       cancelled = true;
     };
-  }, [form.ad_account_id]);
+  }, [form.ad_account_id, billingRefresh]);
   const currency = accountInfo?.currency ?? 'INR';
 
   // 2026-12-13 (owner): a client may have several ad accounts / Pages connected — the form lets them choose.
@@ -399,17 +410,14 @@ function LaunchWizardModal({
     };
   }, []);
   const selectedAdAccountId = form.ad_account_id ?? assets?.ad_accounts[0]?.id ?? null;
+  const selectedAdAccount = assets?.ad_accounts.find(a => a.id === selectedAdAccountId);
   const selectedPageId = form.facebook_page_id ?? assets?.pages[0]?.id ?? null;
   const selectedPage = assets?.pages.find(p => p.id === selectedPageId);
   const usesInstagram = form.placement_mode === 'automatic' || form.placements.some(p =>
     p.startsWith('instagram_') || (p === 'whatsapp_status' && form.objective === 'CLICK_TO_WHATSAPP'));
   const profiles = assets?.instagram?.filter(ig => ig.linked_page_id === selectedPage?.provider_id && ig.connected) ?? [];
 
-  // AI Ad Copywriter — Social/Ads Launcher Overhaul (Step 1: Gemini Pro
-  // Engine & Multi-Token Prompt Refactor). Suggestions only: the tenant
-  // must explicitly click a variant to apply it to Headline/Primary
-  // Text; nothing is auto-filled or auto-submitted.
-  const [tone, setTone] = useState<AdCopyTone>('High-Converting');
+  const [tone, setTone] = useState<AdCopyTone>('Professional');
   const [aiVariants, setAiVariants] = useState<AdCopyVariant[]>([]);
   const [aiProvider, setAiProvider] = useState<string | null>(null);
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
@@ -917,7 +925,10 @@ function LaunchWizardModal({
                   <p>{accountInfoError ? `${accountInfoError} Amounts are assumed to be in INR.` : 'Reading the Meta ad account…'}</p>
                 )}
                 <p className="mt-2 text-[11px] text-slate-500">Meta bills this ad account directly in its own currency.</p>
-                <MetaPaymentSteps startOpen={accountInfo?.runnable === false || (accountInfo?.remaining_spend_cap != null && accountInfo.remaining_spend_cap <= 0)} />
+                <MetaPaymentSteps adAccountId={selectedAdAccount?.provider_id} onRefresh={() => {
+                  setAccountInfo(null); setAccountInfoError(null); setBillingRefresh(n => n + 1);
+                }} startOpen={accountInfo?.runnable === false || (accountInfo?.remaining_spend_cap != null && accountInfo.remaining_spend_cap <= 0)} />
+                {selectedAdAccount && <div className="mt-3 border-t pt-3"><AccountScore key={selectedAdAccount.id} asset={selectedAdAccount} /></div>}
               </div>
               <fieldset className="text-sm text-slate-700" data-testid="ad-budget-type">
                 <legend className="font-medium">How much do you want to spend?</legend>
@@ -1151,7 +1162,7 @@ function LaunchWizardModal({
                     Generate with AI
                   </div>
                   <p className="mt-1 text-xs" style={{ color: indigo.muted }}>
-                    Suggestions only — pick a variant below to fill Headline &amp; Primary Text, or write your own.
+                    Describe this business and what makes its offer useful. Use public details only.
                   </p>
                   <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <label className="block text-xs font-medium text-slate-700">
@@ -1161,7 +1172,7 @@ function LaunchWizardModal({
                         className={inputClass}
                         value={form.business_name}
                         onChange={(e) => update({ business_name: e.target.value })}
-                        placeholder="e.g. Sunrise Homes"
+                        placeholder={selectedPage?.name || 'Your brand or product'}
                       />
                     </label>
                     <label className="block text-xs font-medium text-slate-700">
@@ -1171,7 +1182,7 @@ function LaunchWizardModal({
                         className={inputClass}
                         value={form.target_industry}
                         onChange={(e) => update({ target_industry: e.target.value })}
-                        placeholder="e.g. Real Estate, Gym, Coaching…"
+                        placeholder="e.g. Retail, beauty, education, travel, B2B services"
                       />
                     </label>
                     <label className="block text-xs font-medium text-slate-700 sm:col-span-2">
@@ -1181,22 +1192,9 @@ function LaunchWizardModal({
                         className={inputClass}
                         value={form.offer_details}
                         onChange={(e) => update({ offer_details: e.target.value })}
-                        placeholder="e.g. 50% off, New 2BHK flat batch opening"
+                        maxLength={500}
+                        placeholder="Product or service, benefit, price, service area and next step"
                       />
-                    </label>
-                    <label className="block text-xs font-medium text-slate-700">
-                      Target Goal
-                      <select
-                        className={inputClass}
-                        value={form.target_goal}
-                        onChange={(e) => update({ target_goal: e.target.value as TargetGoal })}
-                      >
-                        {(Object.keys(TARGET_GOAL_LABELS) as TargetGoal[]).map((g) => (
-                          <option key={g} value={g}>
-                            {TARGET_GOAL_LABELS[g]}
-                          </option>
-                        ))}
-                      </select>
                     </label>
                     <label className="block text-xs font-medium text-slate-700">
                       Tone
@@ -1209,6 +1207,36 @@ function LaunchWizardModal({
                       </select>
                     </label>
                   </div>
+                  <AdAutofill
+                    key={String(selectedPageId) + form.objective}
+                    disabled={publishing || isSubmitting || isGeneratingAi}
+                    name={form.business_name.trim() || selectedPage?.name || ''}
+                    industry={form.target_industry} offer={form.offer_details} tone={tone}
+                    settings={form} edit={update}
+                    objective={form.objective} locations={form.locations.map(l => l.name)}
+                    format={form.options.format ?? 'single'} cards={form.options.cards?.length}
+                    includeForm={leadAd && !!selectedPage && (!!form.instant_draft || !form.lead_gen_form_id)}
+                    apply={(draft, language) => {
+                      update({
+                        headline: draft.headline, primary_text: draft.primary_text, call_to_action: draft.button,
+                        ...(draft.greeting ? { welcome_message: draft.greeting, autofill_message: draft.customer_message ?? '' } : {}),
+                        ...(draft.card_headlines ? { options: { ...form.options, cards: form.options.cards?.map((card, i) =>
+                          ({ ...card, headline: draft.card_headlines![i] })) } } : {}),
+                        ...(draft.form ? { facebook_page_id: selectedPageId, instant_draft: {
+                          locale: language === 'Hindi' ? 'HI_IN' : 'EN_GB', mode: 'volume', privacy_url: '',
+                          email: 'personal', city: false, otp: 'NOT_ENABLED', follow_up: '',
+                          ...form.instant_draft, ...draft.form,
+                        } } : {}),
+                      });
+                    }}
+                  />
+                  <details className="text-xs text-slate-700">
+                    <summary className="cursor-pointer font-semibold">More copy ideas · generate headline and caption variants</summary>
+                    <label className="mt-3 block font-medium">Copy style for extra variants
+                      <select className={inputClass} value={form.target_goal} onChange={e => update({ target_goal: e.target.value as TargetGoal })}>
+                        {(Object.keys(TARGET_GOAL_LABELS) as TargetGoal[]).map(g => <option key={g} value={g}>{TARGET_GOAL_LABELS[g]}</option>)}
+                      </select>
+                    </label>
                   {form.target_goal === 'ORGANIC_POST' && (
                     <p className="mt-2 text-[11px] italic" style={{ color: indigo.muted }}>
                       Note: launching from this wizard always creates a paid Meta campaign — "Organic Post" here only
@@ -1256,6 +1284,7 @@ function LaunchWizardModal({
                       ))}
                     </div>
                   )}
+                  </details>
                 </div>
 
                 <CreativeFormatPicker key={String(selectedPageId) + '-' + selectedAdAccountId} options={form.options}
@@ -1431,7 +1460,7 @@ function LaunchWizardModal({
                   </label>
                   <button type="button" disabled={publishing || leadForms === null} className="text-xs font-medium text-emerald-800 underline" onClick={() => setLeadForms(null)}>Refresh forms</button>
                   {selectedPage && <InstantFormBuilder key={selectedPage.id} page={selectedPage} campaign={form.campaign_name} headline={form.headline}
-                    website={form.link_url} draft={form.instant_draft} change={instant_draft => update({ instant_draft })}
+                    website={form.link_url} draft={form.instant_draft} change={instant_draft => update({ instant_draft, facebook_page_id: selectedPage.id })}
                     busy={publishing || isSubmitting} setBusy={setPublishing} created={created => {
                       setLeadForms(rows => [created, ...(rows ?? []).filter(row => row.id !== created.id)]);
                       setFormListError(false);
@@ -1659,7 +1688,28 @@ function wizardFromDraft(saved: Record<string, unknown>): Partial<WizardState> {
     if (fallback !== null && typeof fallback !== typeof value) continue;
     (result as Record<string, unknown>)[key] = value;
   }
+  // Instant forms are optional nested drafts, absent from the scalar defaults above.
+  // The draft API stores partial input and normalizes empty strings to null.
+  if (result.facebook_page_id && saved.instant_draft) result.instant_draft = restoreInstantForm(saved.instant_draft);
   return result;
+}
+
+function restoreInstantForm(value: unknown): InstantFormInput | undefined {
+  if (!value || typeof value !== 'object') return;
+  const raw = value as Partial<InstantFormInput>;
+  const text = (v: unknown) => typeof v === 'string' ? v : '';
+  if (!Array.isArray(raw.questions) || !raw.locale || !raw.mode || !raw.email || !raw.otp) return;
+  if (![raw.locale, raw.mode, raw.email, raw.otp].every(v => typeof v === 'string')) return;
+  return {
+    name: text(raw.name), locale: raw.locale, mode: raw.mode, email: raw.email, otp: raw.otp,
+    intro: text(raw.intro), description: text(raw.description), thanks: text(raw.thanks),
+    privacy_url: text(raw.privacy_url), follow_up: text(raw.follow_up), city: raw.city === true,
+    completion: typeof raw.completion === 'string' ? raw.completion : undefined,
+    business_phone: text(raw.business_phone),
+    extra_fields: Array.isArray(raw.extra_fields) ? raw.extra_fields.map(text) : [],
+    consent: raw.consent ? { notice: text(raw.consent.notice), checkbox: text(raw.consent.checkbox), required: raw.consent.required === true } : undefined,
+    questions: raw.questions.map(q => ({ label: text(q?.label), options: Array.isArray(q?.options) ? q.options.map(text) : undefined })),
+  };
 }
 
 /** Phase B "Run again": a new launch form filled from what the campaign was launched with (dates left empty). */
@@ -2360,6 +2410,7 @@ export default function MetaAdsPage() {
               </div>
             )}
 
+            {canLaunchAds && <MetaOpportunities key={`opportunities-${selectedAccountId ?? 'own'}`} />}
             {canLaunchAds && <PublishedPages key={`landing-${selectedAccountId ?? 'own'}`} />}
             {canLaunchAds && drafts.length > 0 && (
               <div className="mb-6" data-testid="ad-drafts">

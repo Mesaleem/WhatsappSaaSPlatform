@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import MetaAdsPage from './MetaAdsPage';
 import socialService from '../../services/socialService';
 import adsService from '../../services/adsService';
+import aiService from '../../services/aiService';
 import type { AdAccountInfo, AdAssets, AdCampaignDraft } from '../../types/ads';
 
 /**
@@ -17,13 +18,13 @@ vi.mock('../../services/socialService', () => ({
 }));
 vi.mock('../../services/adsService', () => ({
   default: {
-    list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), account: vi.fn(), assets: vi.fn(), leadForms: vi.fn(), locations: vi.fn(),
+    list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), account: vi.fn(), assets: vi.fn(), leadForms: vi.fn(), locations: vi.fn(), opportunities: vi.fn(),
     publishLanding: vi.fn(), landingPages: vi.fn(), unpublishLanding: vi.fn(), pageSetup: vi.fn(), publishForm: vi.fn(),
     reachEstimate: vi.fn(), updateBudget: vi.fn(), updateCplThreshold: vi.fn(), drafts: vi.fn(), draft: vi.fn(), saveDraft: vi.fn(), deleteDraft: vi.fn(),
   },
   newLaunchKey: () => 'adlaunch-test',
 }));
-vi.mock('../../services/aiService', () => ({ default: { generate: vi.fn() } }));
+vi.mock('../../services/aiService', () => ({ default: { generate: vi.fn(), autofill: vi.fn() } }));
 vi.mock('../../services/mediaService', () => ({ default: { upload: vi.fn() } }));
 vi.mock('../../services/organicPostService', () => ({ default: { list: () => Promise.resolve([]), insightsSummary: () => Promise.reject(new Error('not mocked')), publish: vi.fn(), cancel: vi.fn(), retry: vi.fn() } }));
 vi.mock('../../core/context/AuthContext', () => ({
@@ -81,6 +82,80 @@ beforeEach(() => {
 });
 
 describe('Ad account and Page pickers', () => {
+  it('restores an unfinished form and intent with the client Page after saving', async () => {
+    const user = userEvent.setup();
+    const draft = { id: 5, name: 'Demo', updated_at: '2026-12-15T08:00:00Z' };
+    ads.drafts.mockResolvedValue([draft]);
+    ads.draft.mockResolvedValue({ ...draft, form: {
+      campaign_name: draft.name, daily_budget: '100', facebook_page_id: 22, ai_intent: 'Schedule a demo or trial',
+      instant_draft: { name: 'Trial', locale: 'EN_GB', mode: 'volume', otp: 'NOT_ENABLED', email: 'personal',
+        privacy_url: null, questions: [{ label: 'Which day?', options: ['Monday', 'Tuesday'] }] },
+    } });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('ad-asset-pickers');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByDisplayValue('Which day?')).toBeTruthy();
+    expect(screen.getByDisplayValue('Schedule a demo or trial')).toBeTruthy();
+    expect(ads.publishForm).not.toHaveBeenCalled();
+  });
+
+  it('shows account-specific recommendations and uses the provider ID for funding', async () => {
+    const user = userEvent.setup();
+    ads.opportunities.mockImplementation(async (id: number) => ({ score: id === 12 ? 52 : 0,
+      checked_at: '2026-12-15T07:00:00Z', suggestions: [{ title: 'Try music', points: 2 }] }));
+    renderPage();
+    await screen.findByText('0 / 100');
+    await user.selectOptions(screen.getByLabelText('Account for recommendations'), '12');
+    await screen.findByText('52 / 100');
+    await user.click(screen.getByText(/View recommendations/));
+    expect(screen.getByText('Try music')).toBeTruthy();
+    await user.click(screen.getByText('Refresh score'));
+    await waitFor(() => expect(ads.opportunities).toHaveBeenCalledWith(12, true));
+    await user.click(screen.getByTestId('open-paid-campaign'));
+    await screen.findByTestId('ad-asset-pickers');
+    await user.selectOptions(screen.getByLabelText('Ad account'), '12');
+    expect(screen.getByText('Add funds in Meta').getAttribute('href')).toContain('asset_id=222');
+    expect(ads.launch).not.toHaveBeenCalled();
+  });
+
+  it('applies an appointment draft only on approval and keeps the selected fields and policy', async () => {
+    const user = userEvent.setup();
+    vi.mocked(aiService.autofill).mockResolvedValue({ provider: 'openai', draft: {
+      headline: 'Book a haircut', primary_text: 'Get in touch to request a slot.', button: 'CONTACT_US',
+      form: { name: 'Salon appointment', intro: 'Plan a haircut', description: 'We will call to arrange a time.',
+        thanks: 'Thank you', questions: [{ label: 'Preferred time?', options: ['Morning', 'Evening'] }] },
+    } });
+    renderPage();
+    await user.click(screen.getByTestId('open-paid-campaign'));
+    await screen.findByTestId('ad-asset-pickers');
+    await user.type(screen.getByPlaceholderText('Spring Lead Gen Push'), 'Haircuts');
+    await user.type(screen.getByLabelText(/Daily Budget/), '100');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByText('+ Create instant form'));
+    await user.click(screen.getByText(/More contact and business fields/));
+    await user.click(screen.getByLabelText('Company name'));
+    await user.type(screen.getByPlaceholderText('https://yourbusiness.com/privacy'), 'https://example.org/privacy');
+    await user.type(screen.getByLabelText(/Business \/ Product Name/), 'Cuts');
+    await user.type(screen.getByLabelText(/Target Industry/), 'Salon');
+    await user.selectOptions(screen.getByLabelText(/Desired action/), 'Request an appointment');
+    await user.click(screen.getByText('Draft ad & instant form with AI'));
+    expect(aiService.autofill).toHaveBeenCalledWith(expect.objectContaining({
+      business_name: 'Cuts', target_industry: 'Salon', intent: 'Request an appointment', include_form: true,
+    }));
+    expect(screen.queryByDisplayValue('Salon appointment')).toBeNull();
+    await user.click(await screen.findByText('Autofill ad & form'));
+    expect(screen.getByDisplayValue('Salon appointment')).toBeTruthy();
+    expect(screen.getByDisplayValue('Book a haircut')).toBeTruthy();
+    expect(screen.getByDisplayValue('Preferred time?')).toBeTruthy();
+    expect(screen.getByDisplayValue('https://example.org/privacy')).toBeTruthy();
+    expect((screen.getByLabelText('Company name') as HTMLInputElement).checked).toBe(true);
+    expect(ads.publishForm).not.toHaveBeenCalled();
+    expect(ads.launch).not.toHaveBeenCalled();
+  });
+
   it('previews a Hindi instant form and publishes only to the chosen Page without launching the ad', async () => {
     const user = userEvent.setup();
     ads.publishForm.mockResolvedValue({ id: '123456', name: 'Sai Crest Lead Form', status: 'CREATED' });

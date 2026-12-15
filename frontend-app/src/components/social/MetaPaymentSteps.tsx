@@ -11,11 +11,9 @@ function metaBillingUrl(adAccountId?: string | null): string {
 
 const STEPS: { title: string; detail: string }[] = [
   { title: 'Open Meta billing', detail: 'Use the button below and log in with the same Facebook account you connected to WapHub.' },
-  { title: 'Pick the right ad account', detail: 'At the top left, choose the ad account WapHub uses (the name shown here, e.g. “Shana Trends Ads”).' },
-  { title: 'Add a payment method', detail: 'Payment settings → Add payment method. In India you can use UPI, a debit / credit card (RuPay, Visa, Mastercard) or net banking.' },
-  { title: 'Add money (prepaid accounts)', detail: 'If you see “Add funds”, click it, enter the amount in ₹ (for example ₹1,000) and pay by UPI or card. It shows as available funds within a few minutes.' },
-  { title: 'Fill business details if asked', detail: 'Meta may ask for your business name and address (GSTIN is optional) before taking the first payment.' },
-  { title: 'Come back to WapHub', detail: 'Launch your campaign, or press Resume on a paused one. WapHub checks the ad account before every launch and resume.' },
+  { title: 'Confirm the ad account number', detail: 'Check it matches the account selected in WapHub before paying.' },
+  { title: 'Add money (prepaid accounts)', detail: 'Choose Add funds if offered. Otherwise manage payment methods. Use the options Meta offers for this account.' },
+  { title: 'Check payment activity', detail: 'Verify the payment and available funds in Meta, then return here to refresh the account status.' },
 ];
 
 /**
@@ -23,11 +21,20 @@ const STEPS: { title: string; detail: string }[] = [
  * any app add a card or funds, so this is the one step done on Meta; WapHub
  * never sees the card. Collapsible so it fits inside banners and forms.
  */
-export default function MetaPaymentSteps({ adAccountId = null, startOpen = false }: { adAccountId?: string | null; startOpen?: boolean }) {
+export default function MetaPaymentSteps({ adAccountId = null, startOpen = false, onRefresh }: { adAccountId?: string | null; startOpen?: boolean; onRefresh?: () => void }) {
   const [open, setOpen] = useState(startOpen);
 
   return (
     <div className="mt-2 text-left" data-testid="meta-payment-steps">
+      {adAccountId && <div className="mb-2 space-y-2 text-xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <a href={metaBillingUrl(adAccountId)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 font-semibold text-white">
+            Add funds in Meta <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+          {onRefresh && <button type="button" onClick={onRefresh} className="font-semibold text-emerald-800 underline">Refresh account status</button>}
+        </div>
+        <p>Check available funds in Meta for account {adAccountId.replace(/^act_/, '')}. Spend cap left is a spending limit. WapHub credits are separate.</p>
+      </div>}
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}

@@ -991,6 +991,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/targeting-search', [AdCampaignController::class, 'targetingSearch'])->middleware('throttle:60,1');
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/pixels', [AdCampaignController::class, 'pixels']);
             // QA fixes (2026-10-14): the Page's instant forms, for a lead-generation ad.
+            Route::middleware(['permission:launch-meta-ads|social_ads.launch', 'throttle:20,1'])->get('/opportunities', \App\Http\Controllers\Api\AdOpportunitiesController::class);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/lead-forms', [AdCampaignController::class, 'leadForms']);
             Route::middleware(['permission:launch-meta-ads|social_ads.launch', 'throttle:10,1'])->post('/lead-forms', \App\Http\Controllers\Api\AdInstantFormController::class);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/launch', [AdCampaignController::class, 'launch']);

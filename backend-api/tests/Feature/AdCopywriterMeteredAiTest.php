@@ -92,16 +92,64 @@ class AdCopywriterMeteredAiTest extends TestCase
     }
 
     /** @param list<array<string, string>>|null $variants */
-    private function openAiAnswers(?array $variants = null, int $status = 200, int $in = 700, int $out = 600): void
+    private function openAiAnswers(?array $variants = null, int $status = 200, int $in = 700, int $out = 600, ?array $answer = null): void
     {
         $variants ??= array_map(fn ($i) => ['hook' => "Hook {$i}", 'caption' => "Caption {$i}", 'cta' => "CTA {$i}"], range(1, 5));
 
         Http::fake([
             'api.openai.com/*' => $status === 200
-                ? Http::response(['model' => 'gpt-test', 'choices' => [['message' => ['content' => json_encode(['variants' => $variants])], 'finish_reason' => 'stop']], 'usage' => ['prompt_tokens' => $in, 'completion_tokens' => $out]], 200)
+                ? Http::response(['model' => 'gpt-test', 'choices' => [['message' => ['content' => json_encode($answer ?? ['variants' => $variants])], 'finish_reason' => 'stop']], 'usage' => ['prompt_tokens' => $in, 'completion_tokens' => $out]], 200)
                 : Http::response(['error' => ['message' => 'upstream exploded: sk-test-copywriter']], $status),
             '*' => Http::response(['unexpected' => true], 500),
         ]);
+    }
+
+    private const BRIEF = [
+        'mode' => 'autofill', 'objective' => 'LEAD_GENERATION', 'language' => 'English',
+        'intent' => 'Request an appointment', 'format' => 'single', 'include_form' => true,
+    ];
+
+    public function test_autofill_gives_an_industry_specific_editable_form_and_only_charges_once(): void
+    {
+        $draft = ['headline' => 'Request a dental appointment', 'primary_text' => 'Ask about your first check-up.',
+            'button' => 'CONTACT_US', 'form' => [
+                'name' => 'Sunrise appointments', 'intro' => 'Request a visit', 'description' => 'We will call to arrange your visit.',
+                'thanks' => 'Thanks for your request', 'questions' => [['label' => 'Preferred time?', 'options' => ['Morning', 'Evening']]],
+            ]];
+        $this->openAiAnswers(answer: $draft + ['budget' => 500]);
+        $account = $this->tenant();
+        $user = $this->user($account);
+        $headers = ['Idempotency-Key' => 'autofill-appointment-123'];
+        $this->generate($user, [], $headers, self::BRIEF)
+            ->assertOk()->assertExactJson(['data' => ['provider' => 'openai', 'draft' => $draft]]);
+        $this->generate($user, [], $headers, self::BRIEF)->assertStatus(409);
+        Http::assertSent(fn ($r) => str_contains(json_encode($r['messages']), 'Healthcare') &&
+            str_contains(json_encode($r['messages']), 'Request an appointment'));
+        $this->assertSame([98, 0], $this->balance($account));
+        $this->assertSame([self::OPENAI], $this->vendorCalls());
+    }
+
+    public function test_traffic_autofill_respects_client_and_does_not_create_a_form(): void
+    {
+        $draft = ['headline' => 'Find your next course', 'primary_text' => 'Browse our courses online.', 'button' => 'LEARN_MORE'];
+        $this->openAiAnswers(answer: $draft + ['form' => ['name' => 'unwanted']]);
+        $this->generate($this->user($this->tenant()), [], [], array_replace(self::BRIEF, [
+            'business_name' => 'Sky Learning', 'target_industry' => 'Education', 'offer_details' => 'Online classes',
+            'objective' => 'TRAFFIC', 'intent' => 'Website visits', 'include_form' => false,
+        ]))->assertOk()->assertJsonPath('data.draft', $draft);
+        Http::assertSent(fn ($r) => str_contains(json_encode($r['messages']), 'Sky Learning') &&
+            str_contains(json_encode($r['messages']), 'visit the website') && !str_contains(json_encode($r['messages']), 'Dental'));
+    }
+
+    public function test_autofill_rejects_unusable_output_without_charging(): void
+    {
+        $this->openAiAnswers(answer: ['headline' => 'Click', 'primary_text' => 'https://example.org', 'button' => 'SHOP_NOW']);
+        $account = $this->tenant();
+        $user = $this->user($account);
+        $this->generate($user, [], [], ['objective' => 'BAD'] + self::BRIEF)->assertUnprocessable();
+        $this->assertEmpty($this->vendorCalls());
+        $this->assertFalse($this->generate($user, [], [], self::BRIEF)->isSuccessful());
+        $this->assertSame([100, 0], $this->balance($account));
     }
 
     private function vendorCalls(): array

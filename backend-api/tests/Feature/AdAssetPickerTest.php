@@ -39,6 +39,14 @@ class AdAssetPickerTest extends TestCase
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
             $n = ++$this->seq;
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            if (($query['fields'] ?? '') === 'opportunity_score') {
+                return Http::response(['opportunity_score' => str_contains($path, 'SECOND') ? 52 : 0]);
+            }
+            if (str_ends_with($path, '/recommendations')) {
+                return str_contains($path, 'SECOND') ? Http::response(['data' => [['recommendations' => [
+                    ['content' => ['title' => 'Try music', 'description' => 'Preview the creative', 'opportunity_score_lift' => 2], 'url' => 'secret'],
+                ]]]]) : Http::response(['error' => ['message' => 'secret']], 403);
+            }
             if (isset($query['ids'])) {
                 $this->assertSame('GET', $request->method());
                 $this->deliveryQueries[] = $query;
@@ -250,6 +258,46 @@ class AdAssetPickerTest extends TestCase
             'leadgen_tos_accepted' => true, 'has_whatsapp_business_number' => false,
         ]]);
         $this->getJson($path.$assets['page1']->id)->assertOk()->assertJsonPath('data.leadgen_tos_accepted', null);
+    }
+
+    public function test_opportunities_are_account_scoped_read_only_cached_and_allow_partial_access(): void
+    {
+        [$account, $assets] = $this->tenant();
+        [, $other] = $this->tenant();
+        $this->actingAs($this->user($account));
+        $path = '/api/social/ads/opportunities?ad_account_id=';
+        $this->getJson($path.$other['ad2']->id)->assertNotFound();
+        $this->getJson($path.$assets['page2']->id)->assertNotFound();
+        Http::assertNothingSent();
+        $this->getJson($path.$assets['ad2']->id)->assertOk()->assertJsonPath('data.score', 52)
+            ->assertJsonPath('data.suggestions.0.points', 2)->assertJsonPath('data.suggestions.0.title', 'Try music')->assertDontSee('secret');
+        $this->getJson($path.$assets['ad2']->id)->assertOk();
+        Http::assertSentCount(2);
+        $this->getJson($path.$assets['ad2']->id.'&refresh=1')->assertOk();
+        Http::assertSentCount(4);
+        $this->getJson($path.$assets['ad1']->id)->assertOk()->assertJsonPath('data.score', 0)
+            ->assertJsonPath('data.suggestions', null)->assertDontSee('secret');
+        Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+    }
+
+    public function test_business_form_fields_consent_and_completion_actions_are_validated(): void
+    {
+        [$account, $assets] = $this->tenant();
+        $this->actingAs($this->user($account));
+        $path = '/api/social/ads/lead-forms';
+        $input = ['name' => 'Consultation', 'locale' => 'EN_GB', 'mode' => 'volume', 'email' => 'none', 'otp' => 'NOT_ENABLED',
+            'publish' => true, 'privacy_url' => 'https://example.org/privacy', 'facebook_page_id' => $assets['page1']->id,
+            'consent' => ['notice' => 'Call about my request.', 'checkbox' => 'Call me', 'required' => false]];
+        $this->postJson($path, $input + ['extra_fields' => ['DOB']])->assertUnprocessable();
+        $this->postJson($path, $input + ['completion' => 'BOOK_ON_WEBSITE'])->assertUnprocessable();
+        $this->postJson($path, $input + ['completion' => 'CALL_BUSINESS'])->assertUnprocessable();
+        Http::assertNothingSent();
+        $this->postJson($path, $input + ['extra_fields' => ['COMPANY_NAME', 'JOB_TITLE'], 'completion' => 'CALL_BUSINESS',
+            'business_phone' => '+12025550123'])->assertCreated();
+        $body = $this->posts('/leadgen_forms')[0]->data();
+        $this->assertSame('COMPANY_NAME', $body['questions'][2]['type']);
+        $this->assertFalse($body['custom_disclaimer']['checkboxes'][0]['is_checked_by_default']);
+        $this->assertSame('+12025550123', $body['thank_you_page']['business_phone_number']);
     }
 
     public function test_form_publication_requires_confirmation_one_owned_page_and_does_not_launch(): void

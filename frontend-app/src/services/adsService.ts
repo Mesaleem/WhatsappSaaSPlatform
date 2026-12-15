@@ -3,6 +3,12 @@ import type { AdAccountInfo, AdAssets, AdCampaign, AdCampaignDraft, AdCampaignRe
 
 const BASE = '/social/ads';
 
+export interface OpportunitySnapshot {
+  score: number | null;
+  checked_at: string;
+  suggestions: { title: string; description: string; points: number | null }[] | null;
+}
+
 export interface LandingCreative {
   kind?: 'privacy';
   facebook_page_id: number | null;
@@ -24,6 +30,11 @@ export interface AdLandingPage {
  * Axios service for the Meta Ads Launcher + Auto-Budget Guard.
  */
 const adsService = {
+  opportunities(adAccountId: number, refresh: boolean) {
+    return axiosInstance.get<{ data: OpportunitySnapshot }>(`${BASE}/opportunities`, {
+      params: { ad_account_id: adAccountId, refresh: refresh ? 1 : 0 },
+    }).then(res => res.data.data);
+  },
   publishLanding(input: LandingCreative & { whatsapp: string | null }) {
     return axiosInstance.post<{ data: AdLandingPage }>(`${BASE}/landing-pages`, input).then((r) => r.data.data);
   },

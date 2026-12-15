@@ -320,6 +320,10 @@ export interface AdLeadForm {
 }
 
 export interface InstantFormInput {
+  extra_fields?: string[];
+  consent?: { notice: string; checkbox: string; required: boolean };
+  completion?: 'NONE' | 'CALL_BUSINESS' | 'VIEW_WEBSITE' | 'BOOK_ON_WEBSITE';
+  business_phone?: string;
   name: string;
   locale: 'EN_GB' | 'EN_US' | 'HI_IN';
   mode: 'volume' | 'quality';

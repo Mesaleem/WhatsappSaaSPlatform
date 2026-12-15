@@ -6,6 +6,27 @@
 
 export type AdCopyTone = 'Urgent' | 'High-Converting' | 'Professional';
 
+export interface AdBrief extends GenerateAdCopyPayload {
+  objective: import('./ads').AdObjective;
+  format: import('./ads').AdFormat;
+  card_count?: number;
+  include_form: boolean;
+  intent: string;
+  language: string;
+  audience: string;
+  locations: string[];
+}
+
+export interface AiAdDraft {
+  headline: string;
+  primary_text: string;
+  button: import('./ads').AdCallToAction;
+  form?: Pick<import('./ads').InstantFormInput, 'name' | 'intro' | 'description' | 'thanks' | 'questions'>;
+  greeting?: string;
+  customer_message?: string;
+  card_headlines?: string[];
+}
+
 export const AD_COPY_TONES: AdCopyTone[] = ['Urgent', 'High-Converting', 'Professional'];
 
 /**

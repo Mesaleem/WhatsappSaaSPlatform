@@ -33,6 +33,12 @@ final class AdInstantFormController extends Controller
             'description' => ['nullable', 'string', 'required_with:intro', 'max:300'],
             'email' => ['required', 'in:none,personal,work'],
             'city' => ['boolean'],
+            'extra_fields' => ['sometimes', 'array', 'list', 'max:9'],
+            'extra_fields.*' => ['required', 'distinct', 'in:COMPANY_NAME,JOB_TITLE,WEBSITE,WORK_PHONE_NUMBER,WHATSAPP_NUMBER,POST_CODE,STATE,COUNTRY,STREET_ADDRESS'],
+            'consent' => ['sometimes', 'array:notice,checkbox,required'],
+            'consent.notice' => ['required_with:consent', 'string', 'max:500'],
+            'consent.checkbox' => ['required_with:consent', 'string', 'max:150'],
+            'consent.required' => ['required_with:consent', 'boolean'],
             'otp' => ['required', 'in:NOT_ENABLED,OTP_REQUIRED,OTP_OPTIONAL'],
             'questions' => ['sometimes', 'array', 'list', 'max:5'],
             'questions.*' => ['array:label,options'],
@@ -40,7 +46,9 @@ final class AdInstantFormController extends Controller
             'questions.*.options' => ['sometimes', 'array', 'list', 'min:2', 'max:10'],
             'questions.*.options.*' => ['required', 'string', 'max:80'],
             'thanks' => ['nullable', 'string', 'max:60'],
-            'follow_up' => ['nullable', 'string', 'url:https', 'max:2048'],
+            'completion' => ['sometimes', 'in:VIEW_WEBSITE,CALL_BUSINESS,BOOK_ON_WEBSITE,NONE'],
+            'business_phone' => ['nullable', 'required_if:completion,CALL_BUSINESS', 'string', 'regex:/^\+[1-9]\d{6,14}$/D'],
+            'follow_up' => ['nullable', 'required_if:completion,VIEW_WEBSITE,BOOK_ON_WEBSITE', 'string', 'url:https', 'max:2048'],
         ]);
         $page = SocialAccount::query()->forAccount($account->id)->ofAssetType('facebook_page')
             ->where('provider', 'meta')->findOrFail($data['facebook_page_id']);
@@ -60,6 +68,9 @@ final class AdInstantFormController extends Controller
         }
         if ($data['city'] ?? false) {
             $questions[] = ['type' => 'CITY', 'key' => 'city'];
+        }
+        foreach ($data['extra_fields'] ?? [] as $field) {
+            $questions[] = ['type' => $field, 'key' => strtolower($field)];
         }
         foreach ($data['questions'] ?? [] as $i => $question) {
             $item = ['type' => 'CUSTOM', 'key' => "custom_$i", 'label' => $question['label']];
@@ -88,11 +99,26 @@ final class AdInstantFormController extends Controller
         if (!empty($data['intro'])) {
             $body['context_card'] = ['title' => $data['intro'], 'style' => 'PARAGRAPH_STYLE', 'content' => [$data['description']]];
         }
-        if (!empty($data['thanks']) || !empty($data['follow_up'])) {
-            $body['thank_you_page'] = ['title' => $data['thanks'] ?? 'Thank you', 'button_type' => 'NONE'];
-            if (!empty($data['follow_up'])) {
-                $body['thank_you_page'] = ['title' => $data['thanks'] ?? 'Thank you', 'button_type' => 'VIEW_WEBSITE',
-                    'website_url' => $data['follow_up'], 'button_text' => 'View website'];
+        if (isset($data['consent'])) {
+            $consent = $data['consent'];
+            if (empty($consent)) {
+                throw ValidationException::withMessages(['consent' => 'Complete the consent section.']);
+            }
+            $body['custom_disclaimer'] = [
+                'title' => $data['locale'] === 'HI_IN' ? 'सहमति' : 'Consent',
+                'body' => ['text' => $consent['notice']],
+                'checkboxes' => [['key' => 'follow_up', 'text' => $consent['checkbox'],
+                    'is_required' => (bool) $consent['required'], 'is_checked_by_default' => false]],
+            ];
+        }
+        $action = $data['completion'] ?? (empty($data['follow_up']) ? 'NONE' : 'VIEW_WEBSITE');
+        if (!empty($data['thanks']) || $action !== 'NONE') {
+            $body['thank_you_page'] = ['title' => $data['thanks'] ?? 'Thank you', 'button_type' => $action];
+            if ($action === 'CALL_BUSINESS') {
+                $body['thank_you_page'] += ['business_phone_number' => $data['business_phone'], 'button_text' => 'Call now'];
+            } elseif ($action !== 'NONE') {
+                $body['thank_you_page'] += ['website_url' => $data['follow_up'],
+                    'button_text' => $action === 'BOOK_ON_WEBSITE' ? 'Book now' : 'View website'];
             }
         }
 

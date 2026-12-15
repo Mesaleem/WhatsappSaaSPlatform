@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Concerns\ResolvesTenantAccount;
 use App\Http\Controllers\Controller;
 use App\Services\Ai\AiAuthorizer;
+use App\Services\Ai\AdDraftWriter;
 use App\Services\Ai\CopywriterService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -74,6 +75,8 @@ class AICopywriterController extends Controller
             // lead ad's conversion push) — see CopywriterService::TARGET_GOALS.
             'target_goal' => ['required', 'string', Rule::in(CopywriterService::TARGET_GOALS)],
             'tone' => ['required', 'string', 'max:100'],
+            'mode' => ['sometimes', 'in:autofill'],
+            ...($request->input('mode') === 'autofill' ? AdDraftWriter::rules() : []),
         ]);
 
         // 2026-12-05 (owner: "daily ka 10 de rahe hain to heading, text generate ho; image ke liye permission wala
@@ -85,6 +88,11 @@ class AICopywriterController extends Controller
         // client must not get ad copy just because the module list is open.
         if (! app(\App\Services\Access\AccessControlService::class)->canTenant($authorization->account, self::CAPABILITY)) {
             throw \App\Services\Ai\AiException::featureNotInPlan();
+        }
+
+        if (isset($data['mode'])) {
+            $key = $this->operationKey($request, $data);
+            return response()->json(['data' => app(AdDraftWriter::class)->generate($authorization, $key, $data)]);
         }
 
         $result = $service->generate(
@@ -125,7 +133,7 @@ class AICopywriterController extends Controller
             return "adcopy:u{$userId}:{$header}";
         }
 
-        $fingerprint = sha1(json_encode([
+        $fingerprint = sha1(json_encode(isset($data['mode']) ? $data : [
             $data['business_name'], $data['target_industry'], $data['offer_details'] ?? '', $data['target_goal'], $data['tone'],
         ]));
 
