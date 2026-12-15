@@ -53,6 +53,10 @@ describe('AdLocationPicker — km around an area', () => {
     fireEvent.click(screen.getByTestId('ad-add-typed-area'));
     expect(latest.custom).toEqual([{ address: 'Vikhroli, Mumbai', name: 'Vikhroli, Mumbai', radius_km: 5 }]);
     expect(screen.getByTestId('ad-custom-locations')).toHaveTextContent('Vikhroli, Mumbai');
+    fireEvent.click(screen.getByRole('button', { name: 'Use coordinates for Vikhroli, Mumbai' }));
+    fireEvent.change(screen.getByLabelText(/Paste latitude/), { target: { value: '-12.5, 0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Replace with 5 km pin' }));
+    expect(latest.custom).toEqual([{ name: 'Vikhroli, Mumbai', latitude: -12.5, longitude: 0, radius_km: 5 }]);
     vi.useRealTimers();
   });
 });

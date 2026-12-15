@@ -258,6 +258,8 @@ function stepOfField(field: string): number {
 
 const WIZARD_STEPS = ['Objective & Budget', 'Audience Targeting', 'Creative & Hook Copy'] as const;
 
+const GEOCODE_HELP = 'In Audience Targeting, choose “Use coordinates” on the affected area to keep its radius, or select “Area only” to target the neighborhood without a radius.';
+
 /**
  * Social Media Marketing & Meta Ads Automation Expansion — Phase 3.
  * 3-step campaign creation wizard (spec item 3). All three steps' fields
@@ -639,7 +641,13 @@ function LaunchWizardModal({
           setStep(Math.min(...Object.keys(fields).map(stepOfField)));
           setSubmitError('Some details need attention — see the highlighted fields.');
         } else {
-          setSubmitError(extractErrorMessage(err, 'Failed to launch the campaign.'));
+          const message = extractErrorMessage(err, 'Failed to launch the campaign.');
+          if (status === 422 && /geocode/i.test(message)) {
+            setStep(1);
+            setSubmitError(`${message} ${GEOCODE_HELP}`);
+          } else {
+            setSubmitError(message);
+          }
         }
         showTop();
       })
@@ -2207,6 +2215,7 @@ export default function MetaAdsPage() {
                           {draft.last_error && (
                             <p className="mt-1 text-xs text-red-600" data-testid="draft-last-error">
                               Last launch failed: {draft.last_error}
+                              {/geocode/i.test(draft.last_error) && <span className="block">{GEOCODE_HELP}</span>}
                             </p>
                           )}
                         </div>

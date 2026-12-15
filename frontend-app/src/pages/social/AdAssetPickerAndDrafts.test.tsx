@@ -117,6 +117,48 @@ describe('Ad account and Page pickers', () => {
 });
 
 describe('Drafts', () => {
+  it('recovers from a geocoding refusal by replacing only the neighborhood with a same-radius pin', async () => {
+    const cities = [
+      { key: '1038461', type: 'city', name: 'Panvel' },
+      { key: '1045272', type: 'city', name: 'Thane' },
+      { key: '1035921', type: 'city', name: 'Mumbai', radius_km: 17 },
+    ];
+    const area = { key: '2677293', type: 'neighborhood', name: 'Kamothe', region: 'Maharashtra', country_name: 'India', radius_km: 5 };
+    const message = 'Meta refused the launch: Could Not Geocode Address';
+    const draft = { id: 1, name: 'Sai Crest', last_error: message, updated_at: '2026-12-13T10:00:00Z' };
+    ads.drafts.mockResolvedValue([draft]);
+    ads.draft.mockResolvedValue({ ...draft, form: {
+      campaign_name: draft.name, daily_budget: '99', locations: [...cities, area], headline: 'Visit', primary_text: 'Book now',
+    } });
+    ads.saveDraft.mockResolvedValue(draft);
+    ads.launch.mockRejectedValueOnce({ response: { status: 422, data: { message } } });
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByTestId('draft-last-error')).toHaveTextContent('Use coordinates');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    const next = () => user.click(screen.getByRole('button', { name: 'Next' }));
+    const launch = () => user.click(screen.getByRole('button', { name: /launch campaign/i }));
+    await screen.findByTestId('ad-asset-pickers');
+    await next();
+    await next();
+    await launch();
+    await user.click(await screen.findByRole('button', { name: 'Use coordinates for Kamothe' }));
+    const input = screen.getByLabelText(/Paste latitude/);
+    const replace = screen.getByRole('button', { name: 'Replace with 5 km pin' });
+    await user.type(input, '91, 181');
+    expect(replace).toBeDisabled();
+    await user.clear(input);
+    await user.paste('19.01, 73.10');
+    await user.click(replace);
+    expect(ads.launch).toHaveBeenCalledTimes(1);
+    await next();
+    await launch();
+    expect(ads.launch.mock.calls[1][0].targeting_specs).toMatchObject({
+      locations: cities,
+      custom_locations: [{ latitude: 19.01, longitude: 73.1, radius_km: 5, name: 'Kamothe' }],
+    });
+  });
+
   it('saves the form as a draft, then continues it from the Drafts list', async () => {
     const saved: AdCampaignDraft = { id: 5, name: 'Sai Crest', form: {}, last_error: null, last_error_at: null, created_at: null, updated_at: '2026-12-13T10:00:00Z' };
     ads.saveDraft.mockImplementation((name: string, form: object) => Promise.resolve({ ...saved, name, form }));

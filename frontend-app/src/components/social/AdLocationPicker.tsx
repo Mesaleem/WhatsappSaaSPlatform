@@ -23,6 +23,53 @@ function describe(location: AdLocation): string {
   return [location.name, location.type !== 'region' ? location.region : null, location.country_name].filter(Boolean).join(', ');
 }
 
+function PinEditor({ name, radius, onApply }: {
+  name: string;
+  radius: number;
+  onApply: (pin: AdCustomLocation) => void;
+}) {
+  const [input, setInput] = useState<string | null>(null);
+  if (input === null) {
+    return (
+      <button type="button" className="ml-1 underline" aria-label={`Use coordinates for ${name}`} onClick={() => setInput('')}>
+        Use coordinates
+      </button>
+    );
+  }
+
+  const pair = input.trim().match(/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/);
+  const latitude = Number(pair?.[1]);
+  const longitude = Number(pair?.[2]);
+  const valid = Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
+  const apply = () => {
+    if (valid) onApply({ latitude, longitude, radius_km: radius, name });
+  };
+
+  return (
+    <span className="flex w-full flex-wrap items-center gap-2 p-1">
+      <label>
+        Paste latitude, longitude from your map
+        <input
+          type="text"
+          className={inputClass}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              apply();
+            }
+          }}
+          aria-invalid={Boolean(input && !valid)}
+        />
+      </label>
+      {input && !valid && <span role="alert">Enter latitude (−90 to 90), then a comma and longitude (−180 to 180).</span>}
+      <button type="button" className="underline disabled:opacity-50" disabled={!valid} onClick={apply}>Replace with {radius} km pin</button>
+      <button type="button" className="underline" onClick={() => setInput(null)}>Cancel</button>
+    </span>
+  );
+}
+
 function clampPinRadius(value: number): number {
   return Math.min(PIN_RADIUS_KM.max, Math.max(PIN_RADIUS_KM.min, Math.round(value) || PIN_RADIUS_KM.min));
 }
@@ -158,7 +205,7 @@ export default function AdLocationPicker({
       {value.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-2" data-testid="ad-locations-selected">
           {value.map((location) => (
-            <span key={`${location.type}:${location.key}`} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-900">
+            <span key={`${location.type}:${location.key}`} className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-900">
               <MapPin className="h-3 w-3" />
               {describe(location)}
               <span className="text-emerald-600">· {TYPE_LABEL[location.type]}</span>
@@ -176,6 +223,12 @@ export default function AdLocationPicker({
                     </option>
                   ))}
                 </select>
+              )}
+              {onCustomChange && location.radius_km && ['zip', 'neighborhood', 'subcity'].includes(location.type) && (
+                <PinEditor name={location.name} radius={location.radius_km} onApply={(pin) => {
+                  onChange(value.filter((v) => v !== location));
+                  onCustomChange([...customLocations, pin]);
+                }} />
               )}
               {location.type === 'city' && (
                 <select
@@ -207,9 +260,9 @@ export default function AdLocationPicker({
       {customLocations.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-2" data-testid="ad-custom-locations">
           {customLocations.map((pin, index) => (
-            <span key={`${pin.latitude},${pin.longitude},${index}`} className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-900">
+            <span key={`${pin.address},${pin.latitude},${pin.longitude},${index}`} className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-900">
               <Crosshair className="h-3 w-3" />
-              {pin.name || pin.address || `${pin.latitude}, ${pin.longitude}`}
+              {pin.address || [pin.name, pin.latitude, pin.longitude].filter((part) => part != null).join(', ')}
               <span className="text-teal-700">· within</span>
               <input
                 type="number"
@@ -222,6 +275,11 @@ export default function AdLocationPicker({
                 className="w-14 rounded border border-teal-200 bg-white px-1 py-0.5 text-xs text-teal-900"
               />
               <span className="text-teal-700">km</span>
+              {onCustomChange && pin.address && (
+                <PinEditor name={pin.name || pin.address} radius={pin.radius_km} onApply={(replacement) =>
+                  onCustomChange(customLocations.map((p, i) => i === index ? replacement : p))
+                } />
+              )}
               <button
                 type="button"
                 aria-label={`Remove ${pin.name || 'pinned location'}`}
