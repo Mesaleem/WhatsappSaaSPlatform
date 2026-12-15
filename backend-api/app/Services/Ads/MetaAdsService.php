@@ -280,7 +280,7 @@ class MetaAdsService
         $this->assertBudgetFits($info, (float) ($lifetime ? $payload['lifetime_budget'] : $payload['daily_budget']), $lifetime ? 'total budget' : 'daily budget');
         $payload['_currency_offset'] = self::currencyOffset($info['currency'] ?? null);
         $payload['placements'] = self::placementsFor($payload['placements'] ?? []);
-        $payload['_instagram_actor_id'] = $this->instagramActorFor($account, $payload['placements'], $page);
+        $payload['_instagram_actor_id'] = $this->instagramActorFor($account, $payload['placements'], $page, self::chosenId($payload['instagram_account_id'] ?? null));
 
         $campaign = $this->recordLaunch($account, $adAccount, $payload + ['_currency' => $info['currency'] ?? null, '_page_id' => $page?->id], $requestKey);
 
@@ -373,6 +373,7 @@ class MetaAdsService
                     'conversion_event' => $payload['conversion_event'] ?? null,
                     'ad_account_id' => $adAccount->id,
                     'facebook_page_id' => $payload['_page_id'] ?? null,
+                    'instagram_account_id' => $payload['instagram_account_id'] ?? null,
                 ],
                 'currency' => $payload['_currency'] ?? null,
                 'cpl_threshold' => $payload['cpl_threshold'] ?? null,
@@ -1105,7 +1106,7 @@ class MetaAdsService
      * ANOTHER Page is never used (Meta refuses that pairing — the ad then runs on Instagram as the Page).
      * A connection saved before the link was recorded (no linked_page_id) is used as before.
      */
-    private function instagramActorFor(Account $account, array $placements, ?SocialAccount $page = null): ?string
+    private function instagramActorFor(Account $account, array $placements, ?SocialAccount $page = null, ?int $selected = null): ?string
     {
         $mayRunOnInstagram = $placements === [] || collect($placements)->contains(fn ($p) => str_starts_with((string) $p, 'instagram_'));
         if (! $mayRunOnInstagram) {
@@ -1115,6 +1116,14 @@ class MetaAdsService
         $accounts = SocialAccount::query()->forAccount($account->id)->ofAssetType('instagram')->orderBy('id')->get();
         $linkedTo = fn (SocialAccount $ig) => is_array($ig->metadata) ? ($ig->metadata['linked_page_id'] ?? null) : null;
 
+        if ($selected !== null) {
+            $ig = $accounts->firstWhere('id', $selected);
+            if (!$ig || !$page || (string) $linkedTo($ig) !== (string) $page->provider_id || $ig->connectionStatus() !== 'connected') {
+                throw new RuntimeException('Choose a connected Instagram profile linked to this Facebook Page in Social Accounts.');
+            }
+
+            return $ig->provider_id;
+        }
         if ($page !== null && ($linked = $accounts->first(fn ($ig) => (string) $linkedTo($ig) === (string) $page->provider_id))) {
             return $linked->provider_id;
         }
@@ -1246,7 +1255,7 @@ class MetaAdsService
     public function adAssets(Account $account): array
     {
         $rows = SocialAccount::query()->forAccount($account->id)
-            ->whereIn('asset_type', ['meta_ad_account', 'facebook_page'])
+            ->whereIn('asset_type', ['meta_ad_account', 'facebook_page', 'instagram'])
             ->orderBy('id')->get();
         $present = fn (SocialAccount $s) => [
             'id' => $s->id,
@@ -1257,7 +1266,15 @@ class MetaAdsService
 
         return [
             'ad_accounts' => $rows->where('asset_type', 'meta_ad_account')->map($present)->values()->all(),
-            'pages' => $rows->where('asset_type', 'facebook_page')->map($present)->values()->all(),
+            'pages' => $rows->where('asset_type', 'facebook_page')->map(fn ($page) => $present($page) + (isset($page->metadata['webhooks_subscribed'])
+                ? ['webhooks_subscribed' => (bool) $page->metadata['webhooks_subscribed']] : []))->values()->all(),
+            'instagram' => $rows->where('asset_type', 'instagram')->map(fn ($ig) => [
+                'id' => $ig->id,
+                'name' => (string) ($ig->name ?: $ig->provider_id),
+                'linked_page_id' => isset($ig->metadata['linked_page_id']) ? (string) $ig->metadata['linked_page_id'] : null,
+                'connected' => $ig->connectionStatus() === 'connected',
+            ])->values()->all(),
+            'whatsapp_configured' => (bool) WhatsAppSession::where('account_id', $account->id)->first()?->meta_phone_number_id,
         ];
     }
 
@@ -1310,6 +1327,34 @@ class MetaAdsService
         }
 
         return $page;
+    }
+
+    /** A missing field or denied read is unknown, never evidence that setup failed. */
+    public function pageSetup(SocialAccount $page): array
+    {
+        $checks = ['leadgen_tos_accepted' => null, 'has_whatsapp_business_number' => null];
+        try {
+            if ($page->connectionStatus() !== 'connected' || !$page->access_token) {
+                return $checks;
+            }
+            $read = fn ($fields) => Http::withToken($page->access_token)->timeout(4)
+                ->get(MetaGraph::BASE_URL.'/'.rawurlencode($page->provider_id), ['fields' => $fields]);
+            $response = $read(implode(',', array_keys($checks)));
+            if ($response->status() === 400 && (int) $response->json('error.code') !== 190) {
+                $response = $read('leadgen_tos_accepted');
+            }
+            if ($response->successful()) {
+                foreach (array_keys($checks) as $field) {
+                    if (is_bool($response->json($field))) {
+                        $checks[$field] = $response->json($field);
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // A setup probe must not block the form or expose provider credentials.
+        }
+
+        return $checks;
     }
 
     /**

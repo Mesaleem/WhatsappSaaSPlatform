@@ -76,6 +76,18 @@ const adsService = {
     return axiosInstance.get<{ data: AdAssets }>(`${BASE}/assets`).then((res) => res.data.data);
   },
 
+  pageSetup(pageId: number) {
+    return axiosInstance.get<{ data: { leadgen_tos_accepted: boolean | null; has_whatsapp_business_number: boolean | null } }>(
+      `${BASE}/page-setup`, { params: { facebook_page_id: pageId } },
+    ).then(res => res.data.data);
+  },
+
+  delivery(ids: number[], refresh = false) {
+    return axiosInstance.get<{ data: import('../types/ads').AdDelivery[] }>(`${BASE}/delivery`, {
+      params: { ids: ids.join(','), refresh: refresh ? 1 : 0 },
+    }).then((res) => res.data.data);
+  },
+
   /** QA fixes (2026-10-14): the connected Page's instant (lead) forms. */
   leadForms(facebookPageId?: number | null) {
     return axiosInstance

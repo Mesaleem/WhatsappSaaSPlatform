@@ -26,6 +26,8 @@ class AdAssetPickerTest extends TestCase
     use RefreshDatabase;
 
     private int $seq = 0;
+    private int $deliveryError = 0;
+    private array $deliveryQueries = [];
 
     protected function setUp(): void
     {
@@ -36,8 +38,24 @@ class AdAssetPickerTest extends TestCase
         Http::fake(function (HttpRequest $request) {
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
             $n = ++$this->seq;
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            if (isset($query['ids'])) {
+                $this->assertSame('GET', $request->method());
+                $this->deliveryQueries[] = $query;
+                if ($this->deliveryError && ($this->deliveryError !== 400 || $query['fields'] !== 'effective_status')) {
+                    return Http::response(['error' => ['message' => 'EAA-token']], $this->deliveryError);
+                }
+                return Http::response(array_fill_keys(explode(',', $query['ids']), [
+                    'effective_status' => 'PENDING_REVIEW',
+                    'issues_info' => [['error_message' => 'Verify your phone'], ['error_message' => 'access_token=secret']],
+                    'ad_review_feedback' => ['global' => ['policy' => 'Check creative']],
+                    'insights' => ['data' => [['impressions' => '18', 'date_start' => '2026-12-15']]],
+                ]));
+            }
 
             return match (true) {
+                str_contains($path, '/PAGE-PR-') && isset($query['fields']) && str_contains($query['fields'], 'leadgen_tos_accepted')
+                    => Http::response(['leadgen_tos_accepted' => true, 'has_whatsapp_business_number' => false, 'access_token' => 'secret']),
                 str_ends_with($path, '/campaigns') => Http::response(['id' => "CMP-{$n}"]),
                 str_ends_with($path, '/adsets') => Http::response(['id' => "SET-{$n}"]),
                 str_ends_with($path, '/advideos') => Http::response(['id' => "VID-{$n}"]),
@@ -167,9 +185,69 @@ class AdAssetPickerTest extends TestCase
         $response = $this->actingAs($this->user($account))->getJson('/api/social/ads/assets')->assertOk();
 
         $response->assertJsonPath('data.ad_accounts.*.name', ['Surendra Prajapati', 'KGF'])
+            ->assertJsonPath('data.instagram.1.linked_page_id', $assets['page2']->provider_id)
+            ->assertJsonPath('data.instagram.1.connected', true)
+            ->assertJsonPath('data.whatsapp_configured', false)
             ->assertJsonPath('data.pages.*.name', ['Santosh Interior', 'PR Property'])
             ->assertJsonPath('data.ad_accounts.1.id', $assets['ad2']->id);
         $this->assertStringNotContainsString('EAA-token', $response->getContent());
+    }
+
+    public function test_delivery_reads_only_own_ads_and_keeps_the_last_check_on_failure(): void
+    {
+        [$account] = $this->tenant();
+        [$other] = $this->tenant();
+        $otherId = $this->actingAs($this->user($other))->postJson('/api/social/ads/launch', $this->payload())->assertCreated()->json('data.id');
+        $id = $this->actingAs($this->user($account))->postJson('/api/social/ads/launch', $this->payload())->assertCreated()->json('data.id');
+        $ad = AdCampaign::findOrFail($id);
+        $path = "/api/social/ads/delivery?ids=$id,$otherId";
+        $this->getJson('/api/social/ads/delivery?ids=act_1')->assertUnprocessable();
+        $first = $this->getJson($path)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.snapshot.status', 'PENDING_REVIEW')
+            ->assertJsonPath('data.0.snapshot.issues', ['Verify your phone', 'Check creative'])
+            ->assertJsonPath('data.0.snapshot.impressions', 18)
+            ->assertJsonPath('data.0.error', null);
+        $this->assertSame($ad->meta_ad_id, $this->deliveryQueries[0]['ids']);
+        $this->getJson($path)->assertOk();
+        $this->assertCount(1, $this->deliveryQueries);
+        $this->travel(61)->seconds();
+        $this->deliveryError = 500;
+        $failed = $this->getJson($path)->assertOk()->assertJsonPath('data.0.error', 'unavailable')
+            ->assertJsonPath('data.0.snapshot', $first->json('data.0.snapshot'));
+        $this->assertStringNotContainsString('EAA-token', $failed->getContent());
+        $this->deliveryError = 400;
+        $this->getJson($path)->assertOk()->assertJsonPath('data.0.error', null);
+        $this->assertSame('effective_status', end($this->deliveryQueries)['fields']);
+        $this->assertSame('ACTIVE', $ad->fresh()->status);
+        $this->assertCount(2, $this->posts('/ads'));
+    }
+
+    public function test_an_explicit_instagram_identity_must_match_the_page_and_tenant(): void
+    {
+        [$account, $assets] = $this->tenant();
+        [, $other] = $this->tenant();
+        $this->actingAs($this->user($account));
+        foreach ([$assets['ig2'], $other['ig1']] as $ig) {
+            $this->postJson('/api/social/ads/launch', $this->payload(['instagram_account_id' => $ig->id]))->assertStatus(422);
+        }
+        $this->assertCount(0, $this->posts('/campaigns'));
+        $this->postJson('/api/social/ads/launch', $this->payload(['instagram_account_id' => $assets['ig1']->id]))->assertCreated();
+        $this->assertSame($assets['ig1']->id, AdCampaign::first()->launch_spec['instagram_account_id']);
+    }
+
+    public function test_page_setup_only_exposes_boolean_checks_for_the_selected_tenant_page(): void
+    {
+        [$account, $assets] = $this->tenant();
+        [, $other] = $this->tenant();
+        $this->actingAs($this->user($account));
+        $path = '/api/social/ads/page-setup?facebook_page_id=';
+        $this->getJson($path.$other['page2']->id)->assertNotFound();
+        $this->getJson($path.$assets['ad1']->id)->assertNotFound();
+        Http::assertNothingSent();
+        $this->getJson($path.$assets['page2']->id)->assertOk()->assertExactJson(['data' => [
+            'leadgen_tos_accepted' => true, 'has_whatsapp_business_number' => false,
+        ]]);
+        $this->getJson($path.$assets['page1']->id)->assertOk()->assertJsonPath('data.leadgen_tos_accepted', null);
     }
 
     public function test_a_lead_ad_requires_an_external_url_before_any_meta_write(): void

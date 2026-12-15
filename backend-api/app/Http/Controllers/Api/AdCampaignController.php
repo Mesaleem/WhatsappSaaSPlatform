@@ -8,9 +8,11 @@ use App\Models\Account;
 use App\Models\AdCampaign;
 use App\Models\AdCampaignDraft;
 use App\Models\AdLandingPage;
+use App\Models\SocialAccount;
 use App\Services\Ads\Exceptions\AdCampaignConflict;
 use App\Services\Ads\Exceptions\AdProviderOutcomeUnknown;
 use App\Services\Ads\MetaAdsService;
+use App\Services\Ads\MetaAdDelivery;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -71,6 +73,24 @@ class AdCampaignController extends Controller
         return response()->json($page);
     }
 
+    /** Only local campaign IDs are accepted. Resolve Meta IDs and tokens within the tenant. */
+    public function delivery(Request $request, MetaAdDelivery $delivery): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+        $input = $request->validate([
+            'ids' => ['required', 'string', 'max:950', 'regex:/^[1-9][0-9]{0,17}(,[1-9][0-9]{0,17}){0,49}$/D'],
+            'refresh' => ['sometimes', 'boolean'],
+        ]);
+        $rows = AdCampaign::forAccount($account->id)
+            ->whereIn('id', explode(',', $input['ids']))
+            ->whereIn('status', [AdCampaign::STATUS_ACTIVE, AdCampaign::STATUS_PAUSED])
+            ->with(['socialAccount' => fn ($q) => $q->forAccount($account->id)->ofAssetType('meta_ad_account')])
+            ->get(['id', 'account_id', 'social_account_id', 'meta_ad_id', 'status']);
+
+        return response()->json(['data' => $delivery->read($rows, $request->boolean('refresh'))])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
     /** GET /api/social/ads/lead-forms — QA fixes (2026-10-14): the connected Page's instant forms. */
     public function leadForms(Request $request): JsonResponse
     {
@@ -85,6 +105,15 @@ class AdCampaignController extends Controller
         $account = $this->requireTargetAccount($request);
 
         return response()->json(['data' => $service->adAssets($account)]);
+    }
+
+    public function pageSetup(Request $request, MetaAdsService $service): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+        $input = $request->validate(['facebook_page_id' => ['required', 'integer', 'min:1']]);
+        $page = SocialAccount::query()->forAccount($account->id)->ofAssetType('facebook_page')->findOrFail($input['facebook_page_id']);
+
+        return response()->json(['data' => $service->pageSetup($page)])->header('Cache-Control', 'private, no-store');
     }
 
     /** An optional ?ad_account_id= / ?facebook_page_id= (a social_accounts id; ownership checked in MetaAdsService). */
@@ -224,6 +253,7 @@ class AdCampaignController extends Controller
             // 2026-12-13: which connected ad account / Facebook Page (social_accounts ids; own account checked in MetaAdsService).
             'ad_account_id' => ['nullable', 'integer', 'min:1'],
             'facebook_page_id' => ['nullable', 'integer', 'min:1'],
+            'instagram_account_id' => ['nullable', 'integer', 'min:1'],
             // Countries, Meta locations (country / region / city keys from GET /social/ads/locations)
             // and/or pinned points with a radius — at least one, see assertHasLocation().
             // Red-team 2026-12-05: bounded — each interest is one Graph search, made in sequence.

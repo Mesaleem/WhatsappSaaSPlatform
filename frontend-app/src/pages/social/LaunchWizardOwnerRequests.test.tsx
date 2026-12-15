@@ -312,7 +312,8 @@ describe('Running campaigns (Phase B)', () => {
     const row = (await screen.findByText('Diwali')).closest('tr')!;
     expect(row).toHaveTextContent(/Scheduled start: 15 Dec 2026,? 11:30 am IST/i);
     expect(row).toHaveTextContent(/Scheduled end: 17 Dec 2026,? 1:00 am IST/i);
-    expect(row).toHaveTextContent('Check delivery in Meta Ads Manager');
+    expect(row).toHaveTextContent('Campaign enabled');
+    expect(row).not.toHaveTextContent('ACTIVE');
   });
 
   it('labels immediate launches without inventing the first impression time', async () => {

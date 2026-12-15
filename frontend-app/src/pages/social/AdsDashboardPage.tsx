@@ -40,7 +40,7 @@ const STATUS_TEXT: Record<Exclude<AdsMetricStatus, 'available'>, string> = {
 
 const CAMPAIGN_STATUS_LABEL: Record<string, string> = {
   LAUNCHING: 'Launching',
-  ACTIVE: 'Active',
+  ACTIVE: 'Campaign enabled',
   PAUSED: 'Paused',
   FAILED: 'Failed',
   UNCONFIRMED: 'Unconfirmed',
@@ -223,7 +223,7 @@ export default function AdsDashboardPage() {
                   <Card label="Total spend" testId="card-spend" sub={`${data.spend.campaigns_with_spend} campaign(s) with stored insights`}>
                     <MetricValue metric={data.spend.total} format={money} />
                   </Card>
-                  <Card label="Campaigns" testId="card-campaigns" sub={`${s.active} active · ${s.paused} paused`}>
+                  <Card label="Campaigns" testId="card-campaigns" sub={`${s.active} enabled · ${s.paused} paused`}>
                     {s.total.toLocaleString()}
                   </Card>
                   <Card label="Needs attention" testId="card-attention" sub={`${s.failed} failed · ${s.unconfirmed} unconfirmed · ${s.unavailable} unavailable`}>

@@ -214,7 +214,7 @@ describe('Ads Dashboard', () => {
 
     expect(await screen.findByTestId('ads-summary')).toBeTruthy();
     expect(within(screen.getByTestId('card-spend')).getByText('₹45.00')).toBeTruthy();
-    expect(within(screen.getByTestId('card-campaigns')).getByText('1 active · 1 paused')).toBeTruthy();
+    expect(within(screen.getByTestId('card-campaigns')).getByText('1 enabled · 1 paused')).toBeTruthy();
     expect(within(screen.getByTestId('card-conversions')).getByText('Rate: 20.0%')).toBeTruthy();
     expect(within(screen.getByTestId('card-cpl')).getByText('₹20.00')).toBeTruthy();
     expect(screen.getByTestId('ads-spend-trend')).toBeTruthy();

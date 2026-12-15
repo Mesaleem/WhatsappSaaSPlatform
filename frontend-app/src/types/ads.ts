@@ -313,6 +313,7 @@ export interface AdLaunchSpec {
   /** 2026-12-13 — the ad account / Page it ran on (social account ids). */
   ad_account_id?: number | null;
   facebook_page_id?: number | null;
+  instagram_account_id?: number | null;
 }
 
 export interface LaunchCampaignPayload {
@@ -338,6 +339,7 @@ export interface LaunchCampaignPayload {
   /** 2026-12-13 — the connected ad account / Facebook Page to use (social account ids; omitted = the first connected). */
   ad_account_id?: number | null;
   facebook_page_id?: number | null;
+  instagram_account_id?: number | null;
 }
 
 /** 2026-12-13 — a connected ad account or Facebook Page the launch form can choose (GET /social/ads/assets). */
@@ -350,7 +352,25 @@ export interface AdAssetOption {
 
 export interface AdAssets {
   ad_accounts: AdAssetOption[];
-  pages: AdAssetOption[];
+  pages: (AdAssetOption & { webhooks_subscribed?: boolean | null })[];
+  instagram?: { id: number; name: string; linked_page_id: string | null; connected: boolean }[];
+  whatsapp_configured?: boolean;
+}
+
+export interface AdDelivery {
+  campaign_id: number;
+  ad_id: string | null;
+  ad_account: string | null;
+  error: 'reconnect' | 'no_ad' | 'unavailable' | null;
+  snapshot: {
+    status: string;
+    checked_at: string;
+    issues: string[];
+    impressions: number | null;
+    report_date: string | null;
+    start_time: string | null;
+    end_time: string | null;
+  } | null;
 }
 
 /** 2026-12-13 — the launch form saved to finish and launch later (`form` = the form as left). */

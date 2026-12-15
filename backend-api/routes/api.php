@@ -978,10 +978,12 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/', [AdCampaignController::class, 'index']);
             // Phase 10 Task 3 — Ads dashboard: stored campaign / spend / attribution data only, same read gates as the list.
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/dashboard', [AdsDashboardController::class, 'show']);
+            Route::middleware(['permission:launch-meta-ads|social_ads.view', 'throttle:60,1'])->get('/delivery', [AdCampaignController::class, 'delivery']);
             // Owner request (2026-09-30): ad account currency / balance, and Meta location search for the launch form (reads).
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/account', [AdCampaignController::class, 'account']);
             // 2026-12-13: the connected ad accounts and Pages the launch form lets the client choose from.
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/assets', [AdCampaignController::class, 'assets']);
+            Route::middleware(['permission:launch-meta-ads|social_ads.launch', 'throttle:30,1'])->get('/page-setup', [AdCampaignController::class, 'pageSetup']);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/locations', [AdCampaignController::class, 'locations'])->middleware('throttle:60,1');
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/reach-estimate', [AdCampaignController::class, 'reachEstimate'])->middleware('throttle:60,1');
             // 2026-12-02: detailed targeting search (interests, job titles, employers) and the ad account's pixels (reads).

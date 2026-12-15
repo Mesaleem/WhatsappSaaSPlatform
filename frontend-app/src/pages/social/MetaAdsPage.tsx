@@ -19,6 +19,9 @@ import {
 import { useAuth } from '../../core/context/AuthContext';
 import { useTenant } from '../../core/context/TenantContext';
 import adsService, { newLaunchKey } from '../../services/adsService';
+import { AdDeliveryStatus } from '../../components/social/AdDeliveryStatus';
+import { setupHint, useAdDelivery } from '../../components/social/useAdDelivery';
+import { AdPageSetup } from '../../components/social/AdPageSetup';
 import socialService from '../../services/socialService';
 import { GateNoticeModal, SelectClientNotice, type GateNoticeAction } from '../../components/common/ActionGate';
 import { useClientGate } from '../../components/common/actionGateHooks';
@@ -60,7 +63,7 @@ const STATUS_BADGE: Record<AdCampaign['status'], string> = {
 
 /** Global Table Filters refactor — Meta Ads had no filter controls at all before this. */
 const CAMPAIGN_STATUS_OPTIONS = [
-  { value: 'ACTIVE', label: 'Active' },
+  { value: 'ACTIVE', label: 'Campaign enabled' },
   { value: 'PAUSED', label: 'Paused' },
   { value: 'LAUNCHING', label: 'Launching' },
   { value: 'FAILED', label: 'Failed' },
@@ -164,6 +167,7 @@ interface WizardState {
   /** 2026-12-13 — the connected ad account / Facebook Page to use (null = the first connected). */
   ad_account_id: number | null;
   facebook_page_id: number | null;
+  instagram_account_id: number | null;
 }
 
 function targetingFromForm(form: WizardState): TargetingSpecs {
@@ -248,6 +252,7 @@ const WIZARD_DEFAULTS: WizardState = {
   call_to_action: 'SIGN_UP',
   ad_account_id: null,
   facebook_page_id: null,
+  instagram_account_id: null,
 };
 
 /** Which wizard step owns a backend validation field (422 `errors` keys). */
@@ -368,6 +373,10 @@ function LaunchWizardModal({
   }, []);
   const selectedAdAccountId = form.ad_account_id ?? assets?.ad_accounts[0]?.id ?? null;
   const selectedPageId = form.facebook_page_id ?? assets?.pages[0]?.id ?? null;
+  const selectedPage = assets?.pages.find(p => p.id === selectedPageId);
+  const usesInstagram = form.placement_mode === 'automatic' || form.placements.some(p =>
+    p.startsWith('instagram_') || (p === 'whatsapp_status' && form.objective === 'CLICK_TO_WHATSAPP'));
+  const profiles = assets?.instagram?.filter(ig => ig.linked_page_id === selectedPage?.provider_id && ig.connected) ?? [];
 
   // AI Ad Copywriter — Social/Ads Launcher Overhaul (Step 1: Gemini Pro
   // Engine & Multi-Token Prompt Refactor). Suggestions only: the tenant
@@ -426,7 +435,7 @@ function LaunchWizardModal({
   };
   const choosePage = (id: number) => {
     if (id === selectedPageId) return;
-    update({ facebook_page_id: id, lead_gen_form_id: '' });
+    update({ facebook_page_id: id, lead_gen_form_id: '', instagram_account_id: null });
     setLeadForms(null);
   };
 
@@ -528,6 +537,8 @@ function LaunchWizardModal({
       if (form.cpl_threshold && Number.isNaN(Number(form.cpl_threshold))) return 'CPL threshold must be a number.';
       if (form.objective === 'SALES' && !form.pixel_id) return 'Choose the Meta pixel installed on your website (Sales ads count purchases with it).';
       if (accountInfo?.runnable === false) return `The connected Meta ad account is ${accountInfo.account_status_label ?? 'not active'}, so campaigns cannot run. Resolve it in Meta Ads Manager first.`;
+      if (form.objective === 'CLICK_TO_WHATSAPP' && assets?.whatsapp_configured === false) return 'Configure a WhatsApp Business number in WhatsApp Setup first.';
+      if (usesInstagram && form.instagram_account_id && assets?.instagram && !profiles.some(ig => ig.id === form.instagram_account_id)) return 'Choose an available Instagram profile for this Page or select Automatic.';
       if (accountInfo?.remaining_spend_cap != null && budget > accountInfo.remaining_spend_cap) {
         return `The ${lifetime ? 'total' : 'daily'} budget is more than the ${formatMoney(accountInfo.remaining_spend_cap, currency)} left before the ad account's spend cap.`;
       }
@@ -619,6 +630,7 @@ function LaunchWizardModal({
       ...(draftId ? { draft_id: draftId } : {}),
       ...(form.ad_account_id ? { ad_account_id: form.ad_account_id } : {}),
       ...(form.facebook_page_id ? { facebook_page_id: form.facebook_page_id } : {}),
+      ...(usesInstagram && form.instagram_account_id ? { instagram_account_id: form.instagram_account_id } : {}),
     };
 
     setSubmitError(null);
@@ -721,6 +733,7 @@ function LaunchWizardModal({
               <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
               <div>
                 <p>{submitError}</p>
+                {setupHint(submitError) && <p className="mt-1 font-medium">{setupHint(submitError)}</p>}
                 {Object.keys(fieldErrors).length > 0 && (
                   <ul className="mt-1 list-disc pl-4 text-xs">
                     {Object.entries(fieldErrors).map(([k, m]) => (
@@ -833,6 +846,11 @@ function LaunchWizardModal({
                     </label>
                   )}
                 </div>
+              )}
+              {selectedPage && assets && (
+                <AdPageSetup key={selectedPage.id} page={selectedPage} assets={assets} objective={form.objective}
+                  canConnect={canManageSocialAccounts} usesInstagram={usesInstagram} profiles={profiles}
+                  selected={form.instagram_account_id} choose={id => update({ instagram_account_id: id })} />
               )}
               <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600" data-testid="ad-account-info">
                 {accountInfo ? (
@@ -1617,6 +1635,7 @@ function wizardFromCampaign(campaign: AdCampaign): Partial<WizardState> {
     ...(spec.conversion_event ? { conversion_event: spec.conversion_event } : {}),
     ad_account_id: spec.ad_account_id ?? null,
     facebook_page_id: spec.facebook_page_id ?? null,
+    instagram_account_id: spec.instagram_account_id ?? null,
     headline: spec.creative.headline,
     primary_text: spec.creative.primary_text,
     ...(spec.creative.call_to_action ? { call_to_action: spec.creative.call_to_action } : {}),
@@ -2118,7 +2137,7 @@ export default function MetaAdsPage() {
     setIsWizardOpen(false);
     setWizardInitial(null);
     setWizardDraftId(null);
-    showToast('Campaign launched.');
+    showToast('Submitted to Meta. Delivery is not yet confirmed.');
     loadCampaigns();
     loadDrafts();
   };
@@ -2163,6 +2182,8 @@ export default function MetaAdsPage() {
       return true;
     });
   }, [campaigns, search, statusFilter]);
+
+  const delivery = useAdDelivery(filteredCampaigns, selectedAccountId, !noTenantSelected && !isWizardOpen && !isLoading && !pageError);
 
   const hasActiveFilters = search !== '' || statusFilter !== '';
   const clearFilters = () => {
@@ -2322,10 +2343,19 @@ export default function MetaAdsPage() {
                 Metrics last refreshed by the Auto-Budget Guard: {formatDate(lastRefreshedAt)}
               </p>
             )}
+            {delivery.visible && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                Meta delivery updates every minute while this list is open.
+                <button type="button" className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 font-medium text-emerald-800 disabled:opacity-60"
+                  onClick={delivery.refresh} disabled={delivery.loading}>
+                  {delivery.loading ? 'Checking Meta…' : 'Refresh delivery'}
+                </button>
+              </div>
+            )}
 
             <div className="mb-4 flex flex-wrap items-center gap-3">
               <SearchInput value={search} onChange={(v) => { setSearch(v); setCampaignPage(1); }} placeholder="Search campaigns…" />
-              <StatusFilterSelect value={statusFilter} onChange={(v) => { setStatusFilter(v); setCampaignPage(1); }} options={CAMPAIGN_STATUS_OPTIONS} allLabel="All statuses" />
+              <StatusFilterSelect value={statusFilter} onChange={(v) => { setStatusFilter(v); setCampaignPage(1); }} options={CAMPAIGN_STATUS_OPTIONS} allLabel="All campaign states" />
               <ClearFiltersButton active={hasActiveFilters} onClear={clearFilters} />
             </div>
 
@@ -2334,7 +2364,7 @@ export default function MetaAdsPage() {
                 <thead className="bg-slate-50">
                   <tr>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Campaign</th>
-                    <th className="px-4 py-3 text-left font-medium text-slate-600">Status</th>
+                    <th className="px-4 py-3 text-left font-medium text-slate-600">Meta delivery</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Spend</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Leads</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">CPL</th>
@@ -2381,19 +2411,21 @@ export default function MetaAdsPage() {
                             {AD_OBJECTIVE_LABELS[campaign.objective]} · {budgetSummary(campaign)}
                           </p>
                           <CampaignSchedule campaign={campaign} />
+                          {(campaign.status === 'ACTIVE' || campaign.status === 'PAUSED') && (
+                            <p className="mt-1 text-xs text-slate-500">
+                              WapHub · {campaign.status === 'ACTIVE' ? 'Campaign enabled' : 'Campaign paused'}
+                              {campaign.impressions > 0 && ` · ${campaign.impressions.toLocaleString('en-IN')} impressions recorded to date`}
+                            </p>
+                          )}
                         </td>
                         <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_BADGE[campaign.status]}`}
-                          >
-                            {campaign.status}
-                          </span>
-                          {campaign.status === 'ACTIVE' && (
-                            <p className="mt-1 max-w-[190px] text-xs text-slate-500">
-                              {campaign.impressions > 0
-                                ? `${campaign.impressions.toLocaleString('en-IN')} impressions recorded`
-                                : 'Campaign enabled. Check delivery in Meta Ads Manager.'}
-                            </p>
+                          {campaign.status === 'ACTIVE' || campaign.status === 'PAUSED' ? (
+                            <AdDeliveryStatus campaign={campaign} row={delivery.rows[campaign.id]} loading={delivery.loading}
+                              failed={delivery.failed} checked={delivery.checked} canConnect={canManageSocialAccounts} />
+                          ) : (
+                            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_BADGE[campaign.status]}`}>
+                              {campaign.status}
+                            </span>
                           )}
                           {campaign.auto_paused_at && (
                             <p className="mt-1 max-w-[180px] text-xs text-amber-600" title={campaign.auto_pause_reason ?? undefined}>
@@ -2408,6 +2440,7 @@ export default function MetaAdsPage() {
                           {campaign.last_provider_error && (
                             <p className="mt-1 max-w-[220px] text-xs text-red-600" title={campaign.last_provider_error}>
                               {campaign.last_provider_error}
+                              {setupHint(campaign.last_provider_error) && <span className="mt-1 block">{setupHint(campaign.last_provider_error)}</span>}
                             </p>
                           )}
                         </td>

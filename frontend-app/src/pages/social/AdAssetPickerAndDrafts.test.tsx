@@ -18,7 +18,7 @@ vi.mock('../../services/socialService', () => ({
 vi.mock('../../services/adsService', () => ({
   default: {
     list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), account: vi.fn(), assets: vi.fn(), leadForms: vi.fn(), locations: vi.fn(),
-    publishLanding: vi.fn(), landingPages: vi.fn(), unpublishLanding: vi.fn(),
+    publishLanding: vi.fn(), landingPages: vi.fn(), unpublishLanding: vi.fn(), pageSetup: vi.fn(),
     reachEstimate: vi.fn(), updateBudget: vi.fn(), updateCplThreshold: vi.fn(), drafts: vi.fn(), draft: vi.fn(), saveDraft: vi.fn(), deleteDraft: vi.fn(),
   },
   newLaunchKey: () => 'adlaunch-test',
@@ -68,6 +68,7 @@ beforeEach(() => {
   ads.list.mockResolvedValue({ rows: [], page: 1, lastPage: 1, total: 0, perPage: 50 });
   ads.account.mockImplementation((id?: number) => Promise.resolve(info(id === 12 ? 'KGF' : 'Surendra Prajapati')));
   ads.assets.mockResolvedValue(assets);
+  ads.pageSetup.mockResolvedValue({ leadgen_tos_accepted: true, has_whatsapp_business_number: false });
   ads.leadForms.mockImplementation((pageId?: number) => Promise.resolve(pageId === 22 ? [{ id: '900', name: 'PR form', status: 'ACTIVE' }] : [{ id: '800', name: 'Santosh form', status: 'ACTIVE' }]));
   ads.locations.mockResolvedValue([]);
   ads.reachEstimate.mockResolvedValue(null);
@@ -80,7 +81,25 @@ beforeEach(() => {
 });
 
 describe('Ad account and Page pickers', () => {
+  it('only shows the WhatsApp Business requirement for chat ads and rechecks the Page', async () => {
+    const user = userEvent.setup();
+    ads.assets.mockResolvedValue({ ...assets, whatsapp_configured: true });
+    renderPage();
+    await user.click(screen.getByTestId('open-paid-campaign'));
+    await screen.findByText('Lead Ads Terms accepted.');
+    await user.click(screen.getByText('Click to WhatsApp'));
+    expect(await screen.findByText(/no linked WhatsApp Business number/)).toBeVisible();
+    ads.pageSetup.mockResolvedValue({ leadgen_tos_accepted: true, has_whatsapp_business_number: true });
+    await user.click(screen.getByText('Recheck Page'));
+    expect(await screen.findByText(/Meta reports a Business number/)).toBeVisible();
+    expect(ads.launch).not.toHaveBeenCalled();
+  });
+
   it('reads the chosen ad account, lists the chosen Page’s forms and launches on both', async () => {
+    ads.assets.mockResolvedValue({ ...assets, instagram: [
+      { id: 31, name: 'Other profile', linked_page_id: 'p1', connected: true },
+      { id: 32, name: 'Property profile', linked_page_id: 'p2', connected: true },
+    ] });
     const user = userEvent.setup();
     renderPage();
     await user.click(screen.getByTestId('open-paid-campaign'));
@@ -91,6 +110,11 @@ describe('Ad account and Page pickers', () => {
     expect(ads.account).toHaveBeenLastCalledWith(12);
 
     await user.selectOptions(screen.getByLabelText('Facebook Page'), '22');
+    expect(await screen.findByText('Lead Ads Terms accepted.')).toBeVisible();
+    expect(ads.pageSetup).toHaveBeenLastCalledWith(22);
+    expect(screen.queryByText(/no linked WhatsApp Business number/)).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Other profile' })).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Instagram profile' }), '32');
 
     await user.type(screen.getByPlaceholderText('Spring Lead Gen Push'), 'Sai Crest');
     await user.type(screen.getByLabelText(/Daily Budget/), '99');
@@ -114,7 +138,7 @@ describe('Ad account and Page pickers', () => {
 
     await user.click(screen.getByRole('button', { name: /launch campaign/i }));
     await waitFor(() => expect(ads.launch).toHaveBeenCalledTimes(1));
-    expect(ads.launch.mock.calls[0][0]).toMatchObject({ ad_account_id: 12, facebook_page_id: 22 });
+    expect(ads.launch.mock.calls[0][0]).toMatchObject({ ad_account_id: 12, facebook_page_id: 22, instagram_account_id: 32 });
     expect(ads.launch.mock.calls[0][0].creative).toMatchObject({
       link_url: 'https://property.example.test/sai-crest', lead_gen_form_id: '900',
     });
