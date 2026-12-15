@@ -41,6 +41,7 @@ import type { AdAccountInfo, AdAssets, AdBudgetType, AdCallToAction, AdCampaign,
 import AdDetailedTargetingPicker from '../../components/social/AdDetailedTargetingPicker';
 import AdCreativeSpecs from '../../components/social/AdCreativeSpecs';
 import AdLocationPicker from '../../components/social/AdLocationPicker';
+import { LandingGenerator, PublishedPages } from '../../components/social/AdLandingPages';
 import AdAudienceEstimate from '../../components/social/AdAudienceEstimate';
 import { AD_COPY_TONES, TARGET_GOAL_LABELS } from '../../types/ai';
 import type { AdCopyTone, AdCopyVariant, TargetGoal } from '../../types/ai';
@@ -315,6 +316,7 @@ function LaunchWizardModal({
   };
   const [stepError, setStepError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Phase 9 Task 2 — the Ad Account connection expired/was revoked: shown
   // with a reconnect link; the wizard (and everything typed) stays open.
@@ -548,7 +550,7 @@ function LaunchWizardModal({
         try {
           host = new URL(link).hostname.replace(/\.+$/, '');
         } catch {
-          return 'Enter the advertiser’s website address or landing page URL, including https://.';
+          return 'Enter the advertiser’s website address or generate a landing page below the primary text.';
         }
         if (/(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com)$/i.test(host)) {
           return 'Use an external website or landing page for this lead ad, not a Facebook or Instagram link.';
@@ -1294,6 +1296,7 @@ function LaunchWizardModal({
                     <input
                       type="url"
                       aria-label="Website address"
+                      disabled={publishing}
                       className={inputClass}
                       value={form.link_url}
                       onChange={(e) => update({ link_url: e.target.value })}
@@ -1301,7 +1304,7 @@ function LaunchWizardModal({
                     />
                     <span className="mt-1 block text-xs font-normal text-slate-500">
                       {leadAd
-                        ? 'Enter your external website or project landing page. The ad button still opens your selected instant form.'
+                        ? 'Enter your external website or generate a landing page below Primary Text. The ad button still opens your selected instant form.'
                         : form.objective === 'AWARENESS' ? 'Where the button goes. Empty = your Facebook Page.' : 'People who tap the ad land here (your website or landing page).'}
                     </span>
                     {fieldError('creative.link_url') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('creative.link_url')}</p>}
@@ -1371,6 +1374,31 @@ function LaunchWizardModal({
                   />
                   {fieldError('creative.primary_text') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('creative.primary_text')}</p>}
                 </label>
+                {leadAd && (
+                  <LandingGenerator
+                    key={selectedPageId ?? 'none'}
+                    creative={{
+                      facebook_page_id: selectedPageId,
+                      headline: form.headline.trim(),
+                      primary_text: form.primary_text.trim(),
+                      media_url: form.media_url,
+                      cover_url: form.cover_url,
+                    }}
+                    url={form.link_url}
+                    busy={publishing}
+                    onBusy={setPublishing}
+                    disabled={isSubmitting || isSavingDraft || isUploadingMedia || isUploadingCover || isGeneratingAi}
+                    onLink={(link_url) => {
+                      update({ link_url });
+                      setStepError(null);
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next['creative.link_url'];
+                        return next;
+                      });
+                    }}
+                  />
+                )}
                 {form.objective === 'CLICK_TO_WHATSAPP' && (
                   <div className="space-y-3 rounded-xl border border-emerald-100 bg-emerald-50/40 p-3">
                     <p className="text-xs font-semibold text-emerald-800">When someone taps the ad, WhatsApp opens with:</p>
@@ -1433,7 +1461,7 @@ function LaunchWizardModal({
           <button
             type="button"
             onClick={goBack}
-            disabled={step === 0 || isSubmitting}
+            disabled={step === 0 || isSubmitting || publishing}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
           >
             Back
@@ -1442,7 +1470,7 @@ function LaunchWizardModal({
           <button
             type="button"
             onClick={() => void saveDraft()}
-            disabled={isSavingDraft || isSubmitting}
+            disabled={isSavingDraft || isSubmitting || publishing}
             data-testid="save-ad-draft"
             title="Save everything filled in so far and launch it later"
             className="flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
@@ -1463,7 +1491,7 @@ function LaunchWizardModal({
             <button
               type="button"
               onClick={handleLaunch}
-              disabled={isSubmitting}
+              disabled={isSubmitting || publishing}
               className="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
               style={{ background: activeGradient }}
             >
@@ -2218,6 +2246,7 @@ export default function MetaAdsPage() {
               </div>
             )}
 
+            {canLaunchAds && <PublishedPages key={`landing-${selectedAccountId ?? 'own'}`} />}
             {canLaunchAds && drafts.length > 0 && (
               <div className="mb-6" data-testid="ad-drafts">
                 <h2 className="mb-2 text-sm font-semibold text-slate-900">Drafts ({drafts.length})</h2>

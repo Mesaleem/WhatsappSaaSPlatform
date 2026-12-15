@@ -3,11 +3,38 @@ import type { AdAccountInfo, AdAssets, AdCampaign, AdCampaignDraft, AdCampaignRe
 
 const BASE = '/social/ads';
 
+export interface LandingCreative {
+  facebook_page_id: number | null;
+  headline: string;
+  primary_text: string;
+  media_url: string | null;
+  cover_url: string | null;
+}
+
+export interface AdLandingPage {
+  id: number;
+  headline: string;
+  brand: string;
+  url: string;
+}
+
 /**
  * Social Media Marketing & Meta Ads Automation Expansion — Phase 3.
  * Axios service for the Meta Ads Launcher + Auto-Budget Guard.
  */
 const adsService = {
+  publishLanding(input: LandingCreative & { whatsapp: string | null }) {
+    return axiosInstance.post<{ data: AdLandingPage }>(`${BASE}/landing-pages`, input).then((r) => r.data.data);
+  },
+
+  landingPages(page: number) {
+    return axiosInstance.get<{ data: AdLandingPage[]; more: boolean }>(`${BASE}/landing-pages`, { params: { page } }).then((r) => r.data);
+  },
+
+  unpublishLanding(id: number) {
+    return axiosInstance.delete(`${BASE}/landing-pages/${id}`);
+  },
+
   /** 2026-12-05: one page of campaigns (the server filters by name and status). */
   list(params: { page?: number; perPage?: number; search?: string; status?: string } = {}) {
     return axiosInstance

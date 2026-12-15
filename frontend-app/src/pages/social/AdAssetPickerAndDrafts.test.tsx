@@ -18,6 +18,7 @@ vi.mock('../../services/socialService', () => ({
 vi.mock('../../services/adsService', () => ({
   default: {
     list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), account: vi.fn(), assets: vi.fn(), leadForms: vi.fn(), locations: vi.fn(),
+    publishLanding: vi.fn(), landingPages: vi.fn(), unpublishLanding: vi.fn(),
     reachEstimate: vi.fn(), updateBudget: vi.fn(), updateCplThreshold: vi.fn(), drafts: vi.fn(), draft: vi.fn(), saveDraft: vi.fn(), deleteDraft: vi.fn(),
   },
   newLaunchKey: () => 'adlaunch-test',
@@ -131,6 +132,84 @@ describe('Ad account and Page pickers', () => {
 });
 
 describe('Drafts', () => {
+  it('retains a manual site if generation fails and never auto-publishes on a different objective', async () => {
+    const user = userEvent.setup();
+    const draft = { id: 2, name: 'Offer', updated_at: '2026-12-13T10:00:00Z' };
+    ads.drafts.mockResolvedValue([draft]);
+    ads.draft.mockResolvedValue({ ...draft, form: {
+      campaign_name: draft.name, daily_budget: '100', headline: 'Visit today', primary_text: 'Ask for a quote',
+      link_url: 'https://business.example.test', facebook_page_id: 22,
+    } });
+    ads.publishLanding.mockRejectedValueOnce(new Error('unavailable'));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('ad-asset-pickers');
+    const next = () => user.click(screen.getByRole('button', { name: 'Next' }));
+    await next();
+    await next();
+    await user.click(screen.getByRole('button', { name: 'Generate landing page' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('unchanged');
+    expect(screen.getByLabelText('Website address')).toHaveValue('https://business.example.test');
+    const back = () => user.click(screen.getByRole('button', { name: 'Back' }));
+    await back();
+    await back();
+    await user.click(screen.getByText(/Awareness \(reach\)/));
+    await next();
+    await next();
+    expect(screen.queryByRole('button', { name: 'Generate landing page' })).toBeNull();
+    expect(ads.publishLanding).toHaveBeenCalledTimes(1);
+    expect(ads.launch).not.toHaveBeenCalled();
+  });
+
+  it('only unpublishes after confirmation and refreshes the page list', async () => {
+    const user = userEvent.setup();
+    const item = { id: 4, headline: 'Sai Crest', brand: 'PR Property', url: 'https://example.test/landing/sai' };
+    ads.landingPages.mockResolvedValueOnce({ data: [item], more: false }).mockResolvedValueOnce({ data: [], more: false });
+    ads.unpublishLanding.mockResolvedValue({});
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /Published landing pages/ }));
+    const remove = await screen.findByRole('button', { name: 'Unpublish' });
+    await user.click(remove);
+    expect(ads.unpublishLanding).not.toHaveBeenCalled();
+    await user.click(remove);
+    expect(ads.unpublishLanding).toHaveBeenCalledWith(4);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Unpublish' })).toBeNull());
+  });
+
+  it('publishes only on demand, fills the draft URL and keeps the chosen Page and instant form', async () => {
+    const user = userEvent.setup();
+    const url = 'https://test.example/WebHubs/api/landing/sai-crest-123456789012345678901234';
+    const draft = { id: 1, name: 'Private name', updated_at: '2026-12-13T10:00:00Z' };
+    ads.drafts.mockResolvedValue([draft]);
+    ads.draft.mockResolvedValue({ ...draft, form: {
+      campaign_name: draft.name, daily_budget: '100', headline: 'Sai Crest', primary_text: 'WhatsApp: 9999999999',
+      facebook_page_id: 22, lead_gen_form_id: '900', ad_account_id: 12,
+    } });
+    ads.publishLanding.mockResolvedValue({ url });
+    ads.saveDraft.mockResolvedValue(draft);
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('ad-asset-pickers');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(ads.publishLanding).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Generate landing page' }));
+    expect(ads.publishLanding).toHaveBeenCalledWith({
+      facebook_page_id: 22, headline: 'Sai Crest', primary_text: 'WhatsApp: 9999999999',
+      media_url: null, cover_url: null, whatsapp: '919999999999',
+    });
+    expect(ads.launch).not.toHaveBeenCalled();
+    expect(await screen.findByRole('link', { name: 'Preview page' })).toHaveAttribute('href', url);
+    expect(screen.getByLabelText('Website address')).toHaveValue(url);
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(ads.saveDraft).toHaveBeenCalledWith(draft.name, expect.objectContaining({ link_url: url }), draft.id);
+    await user.click(screen.getByRole('button', { name: /launch campaign/i }));
+    expect(ads.launch.mock.calls[0][0]).toMatchObject({
+      ad_account_id: 12, facebook_page_id: 22, creative: { link_url: url, lead_gen_form_id: '900' },
+    });
+  });
+
   it('recovers from a geocoding refusal by replacing only the neighborhood with a same-radius pin', async () => {
     const cities = [
       { key: '1038461', type: 'city', name: 'Panvel' },

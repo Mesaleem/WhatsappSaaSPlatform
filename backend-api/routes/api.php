@@ -61,6 +61,7 @@ use App\Http\Controllers\Api\SocialAuthController;
 use App\Http\Controllers\Api\AdAttributionController;
 use App\Http\Controllers\Api\AdCampaignController;
 use App\Http\Controllers\Api\AdCampaignDraftController;
+use App\Http\Controllers\Api\AdLandingPageController;
 use App\Http\Controllers\Api\AdConversionValueController;
 use App\Http\Controllers\Api\AdsDashboardController;
 use App\Http\Controllers\Api\OrganicPostController;
@@ -134,6 +135,9 @@ Route::prefix('public')->group(function () {
 Route::get('/media/social/{path}', [SocialMediaController::class, 'show'])
     ->where('path', '.*')
     ->name('social.media.show');
+
+Route::get('/landing/{slug}', [AdLandingPageController::class, 'show'])
+    ->where('slug', '[a-z0-9-]{20,100}')->middleware('throttle:120,1')->name('ads.landing');
 
 // Service-to-service webhook from qr-engine-service. Deliberately NOT under
 // auth:sanctum — there is no user, only a shared secret (VerifyInternalSecret).
@@ -989,6 +993,9 @@ Route::middleware('auth:sanctum')->group(function () {
             // 2026-12-13: drafts of the launch form, finished and launched later (same permission as launching).
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->group(function () {
                 Route::get('/drafts', [AdCampaignDraftController::class, 'index']);
+                Route::get('/landing-pages', [AdLandingPageController::class, 'index']);
+                Route::post('/landing-pages', [AdLandingPageController::class, 'store'])->middleware('throttle:20,1');
+                Route::delete('/landing-pages/{id}', [AdLandingPageController::class, 'destroy'])->whereNumber('id')->middleware('throttle:30,1');
                 Route::get('/drafts/{id}', [AdCampaignDraftController::class, 'show'])->where('id', '[0-9]{1,18}');
                 Route::post('/drafts', [AdCampaignDraftController::class, 'store'])->middleware('throttle:60,1');
                 Route::put('/drafts/{id}', [AdCampaignDraftController::class, 'update'])->where('id', '[0-9]{1,18}')->middleware('throttle:60,1');

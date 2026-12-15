@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\AdCampaign;
 use App\Models\AdCampaignDraft;
+use App\Models\AdLandingPage;
 use App\Services\Ads\Exceptions\AdCampaignConflict;
 use App\Services\Ads\Exceptions\AdProviderOutcomeUnknown;
 use App\Services\Ads\MetaAdsService;
@@ -161,6 +162,15 @@ class AdCampaignController extends Controller
 
         if ($data['objective'] === 'LEAD_GENERATION') {
             $host = rtrim((string) parse_url($data['creative']['link_url'], PHP_URL_HOST), '.');
+            $prefix = url('/api/landing').'/';
+            if (str_starts_with($data['creative']['link_url'], $prefix)) {
+                $slug = substr($data['creative']['link_url'], strlen($prefix));
+                if (!AdLandingPage::where('account_id', $account->id)->where('slug', $slug)->exists()) {
+                    throw ValidationException::withMessages([
+                        'creative.link_url' => 'This landing page is no longer published for this client. Generate a new page or enter your website.',
+                    ]);
+                }
+            }
             if (preg_match('/(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com)$/i', $host)) {
                 throw ValidationException::withMessages([
                     'creative.link_url' => 'Use an external website or landing page for this lead ad, not a Facebook or Instagram link.',

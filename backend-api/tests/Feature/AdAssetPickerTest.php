@@ -14,6 +14,7 @@ use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -80,6 +81,66 @@ class AdAssetPickerTest extends TestCase
         $user->assignRole('social_marketer');
 
         return $user;
+    }
+
+    public function test_landing_publication_is_idempotent_public_escaped_and_independent_of_launch(): void
+    {
+        [$account, $assets] = $this->tenant();
+        $user = $this->user($account);
+        $path = 'social-media/'.$account->id.'/cover.jpg';
+        Storage::fake(config('social.media.disk', 'public'))->put($path, 'image');
+        $data = [
+            'facebook_page_id' => $assets['page2']->id,
+            'headline' => 'Sai Crest <script>alert(1)</script>',
+            'primary_text' => 'Visit Kamothe',
+            'whatsapp' => '919999999999',
+            'media_url' => url('/api/media/social/'.$path),
+            'campaign_name' => 'PRIVATE-CAMPAIGN',
+            'daily_budget' => 100,
+        ];
+        $base = '/api/social/ads/landing-pages';
+        $this->postJson($base, $data)->assertUnauthorized();
+        $landing = $this->actingAs($user)->postJson($base, $data)->assertCreated()->json('data');
+        $this->postJson($base, $data)->assertOk()->assertJsonPath('data.url', $landing['url']);
+        $this->postJson($base, ['headline' => 'Edited headline'] + $data)->assertCreated();
+        $this->assertDatabaseCount('ad_landing_pages', 2);
+        $this->assertDatabaseCount('ad_campaigns', 0);
+        Http::assertNothingSent();
+        $this->app['auth']->forgetGuards();
+        $this->get($landing['url'])->assertOk()->assertSee('PR Property')->assertSee('Visit Kamothe')
+            ->assertSee($data['media_url'])->assertSee('wa.me/919999999999')->assertSee('&lt;script&gt;', false)
+            ->assertDontSee('<script>', false)->assertDontSee('PRIVATE-CAMPAIGN')->assertDontSee('EAA-token')
+            ->assertDontSee('Edited headline');
+
+        $this->actingAs($user)->postJson('/api/social/ads/launch', $this->payload([
+            'facebook_page_id' => $assets['page2']->id, 'creative' => ['link_url' => $landing['url']],
+        ]))->assertCreated();
+        $story = json_decode($this->posts('/adcreatives')[0]->data()['object_story_spec'], true);
+        $this->assertSame($landing['url'], $story['link_data']['link']);
+        $this->assertSame('555', $story['link_data']['call_to_action']['value']['lead_gen_form_id']);
+    }
+
+    public function test_landing_pages_and_media_are_tenant_scoped_and_can_be_unpublished(): void
+    {
+        [$account, $assets] = $this->tenant();
+        [$other, $otherAssets] = $this->tenant();
+        $user = $this->user($account);
+        $base = '/api/social/ads/landing-pages';
+        $data = ['facebook_page_id' => $assets['page2']->id, 'headline' => 'Hello', 'primary_text' => 'More information'];
+        $this->actingAs($user)->postJson($base, ['facebook_page_id' => $otherAssets['page1']->id] + $data)->assertNotFound();
+        $this->postJson($base, ['media_url' => url('/api/media/social/social-media/'.$other->id.'/test.jpg')] + $data)
+            ->assertJsonValidationErrors('media_url');
+        $this->postJson($base, ['media_url' => 'https://example.test/tracking.png'] + $data)->assertJsonValidationErrors('media_url');
+        $landing = $this->postJson($base, $data)->assertCreated()->json('data');
+        $this->get($landing['url'])->assertOk()->assertSee('facebook.com/PAGE-PR')->assertDontSee('wa.me');
+        $this->actingAs($this->user($other))->getJson($base)->assertJsonCount(0, 'data');
+        $this->deleteJson($base.'/'.$landing['id'])->assertNotFound();
+        $this->actingAs($user)->getJson($base)->assertJsonPath('data.0.url', $landing['url']);
+        $this->deleteJson($base.'/'.$landing['id'])->assertNoContent();
+        $this->get($landing['url'])->assertNotFound();
+        $this->postJson('/api/social/ads/launch', $this->payload(['creative' => ['link_url' => $landing['url']]]))
+            ->assertJsonValidationErrors('creative.link_url');
+        Http::assertNothingSent();
     }
 
     private function payload(array $overrides = []): array
