@@ -28,7 +28,7 @@ class AdCampaign extends Model
      * [Hypothesis] status of the exact promoted_object shape.
      */
     // 2026-12-02 (owner: "lead, visit, sell" like Facebook): SALES (website purchases etc. with a pixel) and AWARENESS added.
-    public const OBJECTIVES = ['LEAD_GENERATION', 'MESSAGES', 'TRAFFIC', 'CLICK_TO_WHATSAPP', 'SALES', 'AWARENESS'];
+    public const OBJECTIVES = ['LEAD_GENERATION', 'MESSAGES', 'TRAFFIC', 'CLICK_TO_WHATSAPP', 'SALES', 'AWARENESS', 'ENGAGEMENT', 'VIDEO_VIEWS', 'APP_PROMOTION'];
 
     public const STATUS_ACTIVE = 'ACTIVE';
     public const STATUS_PAUSED = 'PAUSED';
@@ -76,6 +76,7 @@ class AdCampaign extends Model
         'last_impressions',
         'last_clicks',
         'last_leads',
+        'last_objective_results',
         'last_cpl',
         'last_checked_at',
         'auto_paused_at',
@@ -98,6 +99,7 @@ class AdCampaign extends Model
             'last_impressions' => 'integer',
             'last_clicks' => 'integer',
             'last_leads' => 'integer',
+            'last_objective_results' => 'integer',
             'last_checked_at' => 'datetime',
             'auto_paused_at' => 'datetime',
             'last_provider_error_at' => 'datetime',

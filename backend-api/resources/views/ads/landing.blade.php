@@ -65,6 +65,12 @@ img,video{max-height:60vh}}
     <a class="visit" rel="noopener noreferrer" href="{{ $facebook }}">Facebook ↗</a>
 </header>
 <main>
+    @if(($kind ?? null) === 'privacy')
+        <article style="max-width:760px;margin:32px auto;padding:clamp(20px,5vw,48px);background:white;border-radius:20px;overflow-wrap:anywhere">
+            <h1>{{ $headline }}</h1>
+            <div style="white-space:pre-wrap;line-height:1.75;margin-top:24px">{{ $body }}</div>
+        </article>
+    @else
     <section class="hero {{ !$image && !$video ? 'text' : '' }}">
         @if($image || $video)
         <figure>
@@ -109,6 +115,7 @@ img,video{max-height:60vh}}
         </div>
         <div class="actions end"><a class="button" rel="noopener noreferrer" href="{{ $contact }}">{{ $label }} ↗</a></div>
     </section>
+    @endif
 </main>
 <footer>
     <span>© {{ now()->year }} {{ $brand }}</span>

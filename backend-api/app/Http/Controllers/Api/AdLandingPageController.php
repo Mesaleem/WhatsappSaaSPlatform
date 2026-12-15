@@ -23,7 +23,8 @@ class AdLandingPageController extends Controller
         $input = $request->validate([
             'facebook_page_id' => ['required', 'integer', 'min:1'],
             'headline' => ['required', 'string', 'max:255'],
-            'primary_text' => ['required', 'string', 'max:2000'],
+            'kind' => ['sometimes', 'in:privacy'],
+            'primary_text' => ['required', 'string', $request->input('kind') === 'privacy' ? 'max:12000' : 'max:2000'],
             'media_url' => ['nullable', 'string', 'max:2048'],
             'cover_url' => ['nullable', 'string', 'max:2048'],
             'whatsapp' => ['nullable', 'string', 'regex:/^[1-9][0-9]{7,14}$/D'],
@@ -45,6 +46,11 @@ class AdLandingPageController extends Controller
         ];
 
         // Immutable snapshots: editing a draft must never change an already running ad's page.
+        if (($input['kind'] ?? null) === 'privacy') {
+            $content['kind'] = 'privacy';
+            $content['headline'] = 'Privacy policy';
+            $content['image'] = $content['video'] = $content['whatsapp'] = null;
+        }
         $landing = AdLandingPage::firstOrCreate([
             'account_id' => $account->id,
             'fingerprint' => hash('sha256', json_encode($content, JSON_THROW_ON_ERROR)),

@@ -5,7 +5,7 @@
  */
 
 /** Social/Ads Launcher Overhaul — Step 4 (Click-to-WhatsApp Ads). See backend AdCampaign::OBJECTIVES. */
-export type AdObjective = 'LEAD_GENERATION' | 'MESSAGES' | 'TRAFFIC' | 'CLICK_TO_WHATSAPP' | 'SALES' | 'AWARENESS';
+export type AdObjective = 'LEAD_GENERATION' | 'MESSAGES' | 'TRAFFIC' | 'CLICK_TO_WHATSAPP' | 'SALES' | 'AWARENESS' | 'APP_PROMOTION' | 'ENGAGEMENT' | 'VIDEO_VIEWS';
 
 /**
  * Phase 10 Task 2 — lifecycle states (backend AdCampaign::STATUSES). Only ACTIVE
@@ -22,6 +22,9 @@ export const AD_OBJECTIVE_LABELS: Record<AdObjective, string> = {
   CLICK_TO_WHATSAPP: 'Click to WhatsApp',
   SALES: 'Sales (website purchases)',
   AWARENESS: 'Awareness (reach)',
+  ENGAGEMENT: 'Post engagement',
+  VIDEO_VIEWS: 'Video views',
+  APP_PROMOTION: 'App promotion',
 };
 
 /** 2026-12-02 — what each objective is for, shown on the objective cards (like Facebook's "Choose a campaign objective"). */
@@ -32,6 +35,9 @@ export const AD_OBJECTIVE_HELP: Record<AdObjective, string> = {
   TRAFFIC: 'Send people to your website or landing page (site visits).',
   SALES: 'Get purchases or sign-ups on your website, counted by your Meta pixel.',
   AWARENESS: 'Show the ad to as many people as possible in your area.',
+  ENGAGEMENT: 'Get more reactions, comments and shares on a post.',
+  VIDEO_VIEWS: 'Optimise a video or slideshow for ThruPlay views.',
+  APP_PROMOTION: 'Get app installs from Google Play or the Apple App Store.',
 };
 
 /** What a website ad needs: Traffic and Sales send people to the advertiser's site (creative.link_url). */
@@ -204,6 +210,7 @@ export const AD_FILE_LIMITS = {
 
 /** The ad's button (Meta call_to_action.type). */
 export type AdCallToAction =
+  | 'INSTALL_MOBILE_APP'
   | 'SIGN_UP' | 'LEARN_MORE' | 'APPLY_NOW' | 'GET_QUOTE' | 'SUBSCRIBE' | 'DOWNLOAD' | 'GET_OFFER' | 'BOOK_TRAVEL'
   | 'CONTACT_US' | 'SHOP_NOW' | 'MESSAGE_PAGE' | 'WHATSAPP_MESSAGE' | 'BUY_NOW' | 'ORDER_NOW';
 
@@ -222,6 +229,7 @@ export const AD_CTA_LABELS: Record<AdCallToAction, string> = {
   WHATSAPP_MESSAGE: 'Send WhatsApp Message',
   BUY_NOW: 'Buy Now',
   ORDER_NOW: 'Order Now',
+  INSTALL_MOBILE_APP: 'Install Now',
 };
 
 /** Buttons available per objective — mirrors backend MetaAdsService::CALL_TO_ACTIONS (first = default). */
@@ -232,6 +240,9 @@ export const AD_CTAS_BY_OBJECTIVE: Record<AdObjective, AdCallToAction[]> = {
   CLICK_TO_WHATSAPP: ['WHATSAPP_MESSAGE'],
   SALES: ['SHOP_NOW', 'BUY_NOW', 'ORDER_NOW', 'GET_OFFER', 'LEARN_MORE', 'SIGN_UP', 'BOOK_TRAVEL', 'SUBSCRIBE'],
   AWARENESS: ['LEARN_MORE', 'CONTACT_US', 'SHOP_NOW', 'SIGN_UP', 'BOOK_TRAVEL'],
+  ENGAGEMENT: ['LEARN_MORE', 'CONTACT_US'],
+  VIDEO_VIEWS: ['LEARN_MORE', 'SHOP_NOW'],
+  APP_PROMOTION: ['INSTALL_MOBILE_APP'],
 };
 
 /** GET /social/ads/account — the connected Meta ad account, amounts in major units of its currency. */
@@ -272,7 +283,18 @@ export interface TargetingSpecs {
   detailed?: AdDetailedTargeting;
 }
 
-export interface AdCreative {
+export type AdFormat = 'single' | 'carousel' | 'slideshow' | 'experience' | 'collection' | 'catalog' | 'post' | 'flexible';
+export type CreativeLibrary = 'adimages' | 'advideos' | 'published_posts' | 'canvases';
+export interface CreativeOptions {
+  format?: AdFormat;
+  application_id?: string;
+  post_id?: string;
+  canvas_id?: string;
+  elements?: string[];
+  assets?: string[];
+  cards?: { headline: string; image_url: string; link_url?: string }[];
+}
+export interface AdCreative extends CreativeOptions {
   /** An image ad's image, or a video ad's cover (thumbnail). */
   image_url: string | null;
   /** 2026-12-02 — a video ad's video (uploaded file URL). */
@@ -295,6 +317,21 @@ export interface AdLeadForm {
   id: string;
   name: string;
   status: string;
+}
+
+export interface InstantFormInput {
+  name: string;
+  locale: 'EN_GB' | 'EN_US' | 'HI_IN';
+  mode: 'volume' | 'quality';
+  intro: string;
+  description: string;
+  privacy_url: string;
+  email: 'none' | 'personal' | 'work';
+  city: boolean;
+  otp: 'NOT_ENABLED' | 'OTP_OPTIONAL' | 'OTP_REQUIRED';
+  questions: { label: string; options?: string[] }[];
+  thanks: string;
+  follow_up: string;
 }
 
 /** POST /api/social/ads/launch — account_id is NOT sent; the tenant is resolved server-side (see AdCampaignController's docblock). */
@@ -387,6 +424,7 @@ export interface AdCampaignDraft {
 }
 
 export interface AdCampaign {
+  objective_results?: number | null;
   id: number;
   /** Null until Meta returns the campaign id (a launch rejected/lost at the first step). */
   meta_campaign_id: string | null;

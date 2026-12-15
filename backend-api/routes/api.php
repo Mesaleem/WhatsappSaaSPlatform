@@ -983,6 +983,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/account', [AdCampaignController::class, 'account']);
             // 2026-12-13: the connected ad accounts and Pages the launch form lets the client choose from.
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/assets', [AdCampaignController::class, 'assets']);
+            Route::middleware(['permission:launch-meta-ads|social_ads.launch', 'throttle:30,1'])->get('/creative-assets', [AdCampaignController::class, 'creativeAssets']);
             Route::middleware(['permission:launch-meta-ads|social_ads.launch', 'throttle:30,1'])->get('/page-setup', [AdCampaignController::class, 'pageSetup']);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/locations', [AdCampaignController::class, 'locations'])->middleware('throttle:60,1');
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/reach-estimate', [AdCampaignController::class, 'reachEstimate'])->middleware('throttle:60,1');
@@ -991,6 +992,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/pixels', [AdCampaignController::class, 'pixels']);
             // QA fixes (2026-10-14): the Page's instant forms, for a lead-generation ad.
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/lead-forms', [AdCampaignController::class, 'leadForms']);
+            Route::middleware(['permission:launch-meta-ads|social_ads.launch', 'throttle:10,1'])->post('/lead-forms', \App\Http\Controllers\Api\AdInstantFormController::class);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/launch', [AdCampaignController::class, 'launch']);
             // 2026-12-13: drafts of the launch form, finished and launched later (same permission as launching).
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->group(function () {

@@ -142,6 +142,7 @@ class MetaOAuthProvider implements SocialOAuthProviderInterface
         'publishing_scopes' => ['pages_manage_posts', 'instagram_basic', 'instagram_content_publish'],
         // Lead Ads: read lead form submissions and subscribe a Page to its leadgen webhook.
         'leads_scopes' => ['leads_retrieval', 'pages_manage_metadata'],
+        'form_creation_scopes' => ['pages_manage_ads'],
     ];
 
     /** Super Admin-facing labels for OPTIONAL_SCOPE_GROUPS (Social Gateway Settings). */
@@ -150,6 +151,7 @@ class MetaOAuthProvider implements SocialOAuthProviderInterface
         'messaging_scopes' => 'Messenger & Instagram messages (Social Inbox)',
         'publishing_scopes' => 'Publish posts & reels (Facebook Page + Instagram)',
         'leads_scopes' => 'Lead Ads (lead forms)',
+        'form_creation_scopes' => 'Create Meta Instant Forms',
     ];
 
     /**

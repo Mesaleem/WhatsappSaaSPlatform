@@ -28,7 +28,7 @@ vi.mock('../../services/socialService', () => ({
   default: { listAccounts: vi.fn(), listProviders: vi.fn(), checkConnection: vi.fn(), getOAuthRedirectUrl: vi.fn(), bindAccounts: vi.fn(), disconnect: vi.fn() },
 }));
 vi.mock('../../services/adsService', () => ({
-  default: { list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn() },
+  default: { list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), leadForms: async () => [{ id: '800', name: 'Enquiry' }] },
   newLaunchKey: () => `adlaunch-${++keys.n}`,
 }));
 vi.mock('../../services/aiService', () => ({ default: { generateAdCopy: vi.fn() } }));
@@ -84,6 +84,7 @@ async function fillAndLaunch(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await user.type(screen.getByPlaceholderText('Get a Free Quote Today'), 'Book a visit');
+  await user.selectOptions(screen.getByLabelText('Instant form'), '800');
   await user.click(screen.getByLabelText('Website address'));
   await user.paste('https://property.example.test');
   await user.type(screen.getByPlaceholderText('Tell people why they should tap your ad…'), 'Limited slots this week');

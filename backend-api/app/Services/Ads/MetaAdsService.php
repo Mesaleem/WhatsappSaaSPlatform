@@ -74,6 +74,9 @@ class MetaAdsService
         // 2026-12-02 — website sales (conversions tracked by the Meta pixel) and brand awareness.
         'SALES' => 'OUTCOME_SALES',
         'AWARENESS' => 'OUTCOME_AWARENESS',
+        'ENGAGEMENT' => 'OUTCOME_ENGAGEMENT',
+        'VIDEO_VIEWS' => 'OUTCOME_ENGAGEMENT',
+        'APP_PROMOTION' => 'OUTCOME_APP_PROMOTION',
     ];
 
     /**
@@ -103,6 +106,9 @@ class MetaAdsService
         'CLICK_TO_WHATSAPP' => 'CONVERSATIONS',
         'SALES' => 'OFFSITE_CONVERSIONS',
         'AWARENESS' => 'REACH',
+        'ENGAGEMENT' => 'POST_ENGAGEMENT',
+        'VIDEO_VIEWS' => 'THRUPLAY',
+        'APP_PROMOTION' => 'APP_INSTALLS',
     ];
 
     private const BILLING_EVENT = 'IMPRESSIONS';
@@ -179,6 +185,9 @@ class MetaAdsService
         // 2026-12-02
         'SALES' => ['SHOP_NOW', 'BUY_NOW', 'ORDER_NOW', 'GET_OFFER', 'LEARN_MORE', 'SIGN_UP', 'BOOK_TRAVEL', 'SUBSCRIBE'],
         'AWARENESS' => ['LEARN_MORE', 'CONTACT_US', 'SHOP_NOW', 'SIGN_UP', 'BOOK_TRAVEL'],
+        'ENGAGEMENT' => ['LEARN_MORE', 'CONTACT_US'],
+        'VIDEO_VIEWS' => ['LEARN_MORE', 'SHOP_NOW'],
+        'APP_PROMOTION' => ['INSTALL_MOBILE_APP'],
     ];
 
     /**
@@ -254,7 +263,7 @@ class MetaAdsService
         // QA fixes (2026-10-14): a lead-generation ad must open an instant form (it was
         // launched without one), and video is not sent as an image any more.
         if ($payload['objective'] === 'LEAD_GENERATION' && empty($payload['creative']['lead_gen_form_id'])) {
-            throw new RuntimeException('Choose the instant form this lead ad opens (create one in Meta Business Suite → Instant forms first).');
+            throw new RuntimeException('Choose an instant form for this Page or create one in the ad launcher.');
         }
         // 2026-12-02: video ads are supported (createAdCreative uploads them); a video sent as image_url is moved.
         if (! empty($payload['creative']['image_url']) && preg_match('/\.(mp4|mov|m4v|webm|avi)(\?.*)?$/i', (string) $payload['creative']['image_url'])) {
@@ -262,7 +271,10 @@ class MetaAdsService
             $payload['creative']['image_url'] = null;
         }
         // Lead ads keep their ON_AD destination but need an external creative link too.
-        if (in_array($payload['objective'], [...self::WEBSITE_OBJECTIVES, 'LEAD_GENERATION'], true) && empty($payload['creative']['link_url'])) {
+        if (in_array($payload['creative']['format'] ?? '', AdCreativeOptions::EXPERIENCES, true)) {
+            $payload['creative']['link_url'] = 'https://fb.com/canvas_doc/'.$payload['creative']['canvas_id'];
+        }
+        if (in_array($payload['objective'], [...self::WEBSITE_OBJECTIVES, 'LEAD_GENERATION', 'APP_PROMOTION'], true) && empty($payload['creative']['link_url'])) {
             throw new RuntimeException('Enter the advertiser’s website or landing page URL.');
         }
         if ($payload['objective'] === 'SALES' && (empty($payload['pixel_id']) || empty($payload['conversion_event']))) {
@@ -419,7 +431,8 @@ class MetaAdsService
             );
             $campaign->forceFill(['meta_adset_id' => $metaAdsetId])->save();
 
-            $creativeId = $this->createAdCreative(
+            $flexible = ($payload['creative']['format'] ?? '') === 'flexible';
+            $creativeId = $flexible ? null : $this->createAdCreative(
                 $adAccount->provider_id,
                 $accessToken,
                 $page,
@@ -433,7 +446,10 @@ class MetaAdsService
                 $accessToken,
                 $metaAdsetId,
                 $creativeId,
-                $payload['campaign_name']
+                $payload['campaign_name'],
+                $flexible ? $payload['creative'] + ['call_to_action' => self::CALL_TO_ACTIONS[$objective][0]] : null,
+                $page->provider_id,
+                $payload['_instagram_actor_id'] ?? null
             );
         } catch (Throwable $e) {
             Log::error('MetaAdsService::launch() failed after campaign creation — orphaned Meta objects require manual review.', [
@@ -1021,6 +1037,9 @@ class MetaAdsService
         'TRAFFIC' => 'website visits (link clicks)',
         'SALES' => 'conversions',
         'AWARENESS' => 'people reached',
+        'ENGAGEMENT' => 'post engagements',
+        'VIDEO_VIEWS' => 'ThruPlays',
+        'APP_PROMOTION' => 'app installs',
     ];
 
     /**
@@ -1158,7 +1177,7 @@ class MetaAdsService
                     // since Meta's Insights API has no first-class 'leads'
                     // field, only the generic 'actions' array.
                     // 2026-10-19: + clicks, for CTR / CPC (CPM comes from spend / impressions).
-                    'fields' => 'spend,impressions,clicks,actions',
+                    'fields' => 'spend,impressions,clicks,actions'.($campaign->objective === 'VIDEO_VIEWS' ? ',video_thruplay_watched_actions' : ''),
                     'date_preset' => 'today',
                 ]
             );
@@ -1208,7 +1227,20 @@ class MetaAdsService
 
         $cpl = $leads > 0 ? round($spend / $leads, 2) : null;
 
-        return ['spend' => $spend, 'impressions' => $impressions, 'clicks' => (int) ($row['clicks'] ?? 0), 'leads' => $leads, 'conversations' => $conversations, 'cpl' => $cpl];
+        $insights = ['spend' => $spend, 'impressions' => $impressions, 'clicks' => (int) ($row['clicks'] ?? 0), 'leads' => $leads, 'conversations' => $conversations, 'cpl' => $cpl];
+        // App install aliases can represent the same conversions. Do not add them together
+        // or let these non-lead events inflate CRM lead counts and attribution reports.
+        $actions = array_column((array) ($row['actions'] ?? []), 'value', 'action_type');
+        $results = match ($campaign->objective) {
+            'APP_PROMOTION' => max((int) ($actions['omni_app_install'] ?? 0), (int) ($actions['mobile_app_install'] ?? 0), (int) ($actions['app_install'] ?? 0)),
+            'ENGAGEMENT' => (int) ($actions['post_engagement'] ?? 0),
+            'VIDEO_VIEWS' => (int) ($row['video_thruplay_watched_actions'][0]['value'] ?? 0),
+            default => null,
+        };
+        if ($results !== null) {
+            $insights['objective_results'] = $results;
+        }
+        return $insights;
     }
 
     /**
@@ -1486,7 +1518,17 @@ class MetaAdsService
 
         // 2026-12-02 — a website ad (Traffic / Sales) sends people to the advertiser's site; a Sales ad
         // optimises for the chosen pixel event.
-        if (in_array($objective, self::WEBSITE_OBJECTIVES, true)) {
+        if ($objective === 'APP_PROMOTION') {
+            $store = $payload['creative']['link_url'];
+            $body['destination_type'] = 'APP';
+            $body['promoted_object'] = ['application_id' => $payload['creative']['application_id'], 'object_store_url' => $store];
+            $body['targeting']['device_platforms'] = ['mobile'];
+            $body['targeting']['user_os'] = [strtolower(parse_url($store, PHP_URL_HOST)) === 'apps.apple.com' ? 'iOS' : 'Android'];
+        }
+        if (in_array($objective, ['ENGAGEMENT', 'VIDEO_VIEWS'], true)) {
+            $body['destination_type'] = $objective === 'VIDEO_VIEWS' ? 'ON_VIDEO' : 'ON_POST';
+        }
+        if (in_array($objective, self::WEBSITE_OBJECTIVES, true) && !in_array($payload['creative']['format'] ?? '', AdCreativeOptions::EXPERIENCES, true)) {
             $body['destination_type'] = 'WEBSITE';
         }
         if ($objective === 'SALES') {
@@ -1616,10 +1658,10 @@ class MetaAdsService
             $response = Http::withToken((string) $page->access_token)->timeout(15)
                 ->get('https://graph.facebook.com/'.self::API_VERSION."/{$page->provider_id}/leadgen_forms", ['fields' => 'id,name,status', 'limit' => 100]);
         } catch (Throwable) {
-            return [];
+            throw \Illuminate\Validation\ValidationException::withMessages(['facebook_page_id' => 'Could not reach Meta. Refresh forms to retry.']);
         }
-        if ($response->failed()) {
-            return [];
+        if (!$response->successful() || !is_array($response->json('data'))) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['facebook_page_id' => 'Could not list instant forms. Check access to the Facebook Page and refresh.']);
         }
 
         return collect((array) $response->json('data', []))
@@ -1661,6 +1703,12 @@ class MetaAdsService
             ? (string) $creative['link_url']
             : 'https://www.facebook.com/'.$page->provider_id;
 
+        $format = $creative['format'] ?? 'single';
+        if ($format === 'post') {
+            return $this->createdId($this->post($accessToken, "/{$adAccountId}/adcreatives", [
+                'name' => $creative['headline'], 'object_story_id' => $page->provider_id.'_'.$creative['post_id'],
+            ]));
+        }
         if (! empty($creative['video_url'])) {
             return $this->createVideoCreative($adAccountId, $accessToken, $page, $creative, $objective, $cta, $link, $instagramActorId);
         }
@@ -1681,6 +1729,23 @@ class MetaAdsService
         if (! empty($creative['image_url'])) {
             $linkData['picture'] = $creative['image_url'];
         }
+        if ($objective === 'APP_PROMOTION') {
+            $linkData['call_to_action']['value'] = ['link' => $link];
+        }
+        if ($format === 'carousel') {
+            $linkData['multi_share_optimized'] = false;
+            foreach ($creative['cards'] as $card) {
+                $child = ['picture' => $card['image_url'], 'name' => $card['headline'], 'link' => $card['link_url'] ?? $link,
+                    'call_to_action' => $linkData['call_to_action']];
+                $linkData['child_attachments'][] = $child;
+            }
+        }
+        if ($format === 'collection') {
+            $linkData['collection_thumbnails'] = AdCreativeOptions::thumbnails($creative);
+        }
+        if ($format === 'catalog') {
+            unset($linkData['call_to_action']);
+        }
 
         // 2026-10-19 (like Connexxa) — Click-to-WhatsApp chat start: the greeting the business
         // sends first and the text pre-filled in the customer's chat box.
@@ -1691,6 +1756,7 @@ class MetaAdsService
 
         $response = $this->post($accessToken, "/{$adAccountId}/adcreatives", [
             'name' => $creative['headline'],
+            ...($format === 'catalog' ? ['object_type' => 'SHARE'] : []),
             'object_story_spec' => array_filter([
                 'page_id' => $page->provider_id,
                 // object_story_spec.instagram_user_id (was instagram_actor_id before v22) = the
@@ -1744,6 +1810,7 @@ class MetaAdsService
                 'instagram_user_id' => $instagramActorId,
                 'video_data' => array_filter([
                     'video_id' => $videoId,
+                    'collection_thumbnails' => ($creative['format'] ?? '') === 'collection' ? AdCreativeOptions::thumbnails($creative) : null,
                     'image_url' => (string) $cover,
                     'title' => $creative['headline'],
                     'message' => $creative['primary_text'],
@@ -1791,12 +1858,15 @@ class MetaAdsService
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
-    private function createAd(string $adAccountId, string $accessToken, string $metaAdsetId, string $creativeId, string $name): string
+    private function createAd(string $adAccountId, string $accessToken, string $metaAdsetId, ?string $creativeId, string $name, ?array $flexible, string $pageId, ?string $instagramId): string
     {
         $response = $this->post($accessToken, "/{$adAccountId}/ads", [
             'name' => $name.' - Ad',
             'adset_id' => $metaAdsetId,
-            'creative' => ['creative_id' => $creativeId],
+            'creative' => $flexible ? ['name' => $flexible['headline'], 'object_story_spec' => array_filter([
+                'page_id' => $pageId, 'instagram_user_id' => $instagramId,
+            ])] : ['creative_id' => $creativeId],
+            ...($flexible ? ['creative_asset_groups_spec' => AdCreativeOptions::flexible($flexible)] : []),
             'status' => 'ACTIVE',
         ]);
 

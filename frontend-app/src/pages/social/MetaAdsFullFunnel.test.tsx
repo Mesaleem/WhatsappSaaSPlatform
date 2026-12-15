@@ -92,10 +92,37 @@ describe('Meta ads, A to Z', () => {
     const user = userEvent.setup();
     await openWizard(user);
     const objectives = screen.getByTestId('ad-objective');
-    for (const name of [/Lead Generation/, /Click to WhatsApp/, /Messages/, /Traffic \(website visits\)/, /Sales \(website purchases\)/, /Awareness/]) {
+    for (const name of [/Lead Generation/, /Click to WhatsApp/, /Messages/, /Traffic \(website visits\)/, /Sales \(website purchases\)/, /Awareness/, /App promotion/, /Post engagement/, /Video views/]) {
       expect(within(objectives).getByRole('radio', { name })).toBeTruthy();
     }
     expect(within(objectives).getByText(/Send people to your website/)).toBeTruthy();
+  });
+
+  it('validates the app destination and sends only flexible media selected by the user', async () => {
+    const user = userEvent.setup();
+    await openWizard(user);
+    await basics(user, /App promotion/);
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await copy(user);
+    await user.selectOptions(screen.getByLabelText('Ad format'), 'flexible');
+    await user.type(screen.getByLabelText(/Meta App ID/), '1234');
+    const destination = screen.getByLabelText('App store URL');
+    await user.click(destination);
+    await user.paste('https://example.com');
+    const launch = screen.getByRole('button', { name: /launch campaign/i });
+    await user.click(launch);
+    expect(screen.getByRole('alert')).toHaveTextContent('Google Play');
+    expect(ads.launch).not.toHaveBeenCalled();
+    await user.clear(destination);
+    await user.paste('https://apps.apple.com/in/app/example/id12345');
+    await user.click(screen.getByLabelText(/Selected assets/));
+    await user.paste('video:991\nvideo:992');
+    await user.click(launch);
+    await waitFor(() => expect(ads.launch).toHaveBeenCalledTimes(1));
+    expect(ads.launch.mock.calls[0][0]).toMatchObject({ objective: 'APP_PROMOTION', creative: {
+      format: 'flexible', application_id: '1234', assets: ['video:991', 'video:992'], image_url: null, video_url: null, call_to_action: 'INSTALL_MOBILE_APP',
+    } });
   });
 
   it('a sales ad picks the pixel and the event, a website, job titles, and shows the daily estimate', async () => {

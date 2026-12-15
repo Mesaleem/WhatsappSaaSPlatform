@@ -13,6 +13,7 @@ use App\Services\Ads\Exceptions\AdCampaignConflict;
 use App\Services\Ads\Exceptions\AdProviderOutcomeUnknown;
 use App\Services\Ads\MetaAdsService;
 use App\Services\Ads\MetaAdDelivery;
+use App\Services\Ads\AdCreativeOptions;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -116,6 +117,47 @@ class AdCampaignController extends Controller
         return response()->json(['data' => $service->pageSetup($page)])->header('Cache-Control', 'private, no-store');
     }
 
+    public function creativeAssets(Request $request): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+        $input = $request->validate(['connection' => ['required', 'integer', 'min:1'], 'kind' => ['required', 'in:adimages,advideos,published_posts,canvases']]);
+        $edge = $input['kind'];
+        $type = in_array($edge, ['adimages', 'advideos'], true) ? 'meta_ad_account' : 'facebook_page';
+        $connection = SocialAccount::query()->forAccount($account->id)->ofAssetType($type)->where('provider', 'meta')->findOrFail($input['connection']);
+        if ($connection->connectionStatus() !== 'connected' || !$connection->access_token) {
+            return response()->json(['message' => 'Reconnect this asset in Social Accounts.'], 422);
+        }
+        $fields = match ($edge) {
+            'adimages' => 'hash,name',
+            'advideos' => 'id,title',
+            'canvases' => 'id,name,is_published',
+            'published_posts' => 'id,message',
+        };
+        try {
+            $response = \Illuminate\Support\Facades\Http::withToken($connection->access_token)->timeout(8)
+                ->get(\App\Support\MetaGraph::BASE_URL.'/'.rawurlencode($connection->provider_id).'/'.$edge, ['fields' => $fields, 'limit' => 50]);
+            if ($response->successful() && is_array($response->json('data'))) {
+                $items = [];
+                foreach ($response->json('data') as $row) {
+                    if ($edge === 'canvases' && empty($row['is_published'])) {
+                        continue;
+                    }
+                    $id = (string) ($row['hash'] ?? $row['id'] ?? '');
+                    if ($edge === 'published_posts') {
+                        $id = \Illuminate\Support\Str::after($id, $connection->provider_id.'_');
+                    }
+                    if (preg_match($edge === 'adimages' ? '/^[a-f0-9]{32}$/iD' : '/^[1-9]\d{0,29}$/D', $id)) {
+                        $items[] = ['id' => $id, 'name' => mb_substr((string) ($row['name'] ?? $row['title'] ?? $row['message'] ?? $id), 0, 90)];
+                    }
+                }
+                return response()->json(['data' => $items])->header('Cache-Control', 'private, no-store');
+            }
+        } catch (\Throwable) {
+            // Provider details and access tokens stay server-side.
+        }
+        return response()->json(['message' => 'Meta could not list these assets. Check permissions or enter an ID manually.'], 502);
+    }
+
     /** An optional ?ad_account_id= / ?facebook_page_id= (a social_accounts id; ownership checked in MetaAdsService). */
     private function chosenAsset(Request $request, string $field): ?int
     {
@@ -168,6 +210,7 @@ class AdCampaignController extends Controller
             'cpl_threshold' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_DAILY_BUDGET],
             ...self::targetingRules(),
             'creative' => ['required', 'array'],
+            ...AdCreativeOptions::rules(),
             'creative.image_url' => ['nullable', 'url'],
             'creative.headline' => ['required', 'string', 'max:255'],
             'creative.primary_text' => ['required', 'string', 'max:2000'],
@@ -179,7 +222,8 @@ class AdCampaignController extends Controller
             'creative.welcome_message' => ['nullable', 'string', 'max:500'],
             'creative.autofill_message' => ['nullable', 'string', 'max:200'],
             // 2026-12-02: where a Traffic / Sales ad sends people, a video ad, and a Sales ad's pixel + event.
-            'creative.link_url' => ['nullable', 'required_if:objective,LEAD_GENERATION,TRAFFIC,SALES', 'url:http,https', 'max:2048'],
+            'creative.link_url' => ['nullable', Rule::requiredIf(fn () => !in_array($request->input('creative.format'), AdCreativeOptions::EXPERIENCES, true)
+                && in_array($request->input('objective'), ['LEAD_GENERATION', 'TRAFFIC', 'SALES', 'APP_PROMOTION'], true)), 'url:http,https', 'max:2048'],
             'creative.video_url' => ['nullable', 'url', 'max:2048'],
             'pixel_id' => ['nullable', 'required_if:objective,SALES', 'string', 'max:64', 'regex:/^[0-9]+$/'],
             'conversion_event' => ['nullable', 'required_if:objective,SALES', 'string', Rule::in(MetaAdsService::CONVERSION_EVENTS)],
@@ -189,6 +233,7 @@ class AdCampaignController extends Controller
             'conversion_event.required_if' => 'Choose what counts as a sale (e.g. Purchase).',
         ]);
 
+        AdCreativeOptions::validate($data);
         if ($data['objective'] === 'LEAD_GENERATION') {
             $host = rtrim((string) parse_url($data['creative']['link_url'], PHP_URL_HOST), '.');
             $prefix = url('/api/landing').'/';
@@ -622,6 +667,7 @@ class AdCampaignController extends Controller
             'spend' => (float) $campaign->last_spend,
             'impressions' => $campaign->last_impressions,
             'leads' => $campaign->last_leads,
+            'objective_results' => $campaign->last_objective_results,
             'cpl' => $campaign->last_cpl !== null ? (float) $campaign->last_cpl : null,
             'last_checked_at' => $campaign->last_checked_at?->toIso8601String(),
             'auto_paused_at' => $campaign->auto_paused_at?->toIso8601String(),

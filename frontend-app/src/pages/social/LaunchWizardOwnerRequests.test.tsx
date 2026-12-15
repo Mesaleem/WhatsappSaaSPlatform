@@ -21,7 +21,7 @@ vi.mock('../../services/socialService', () => ({
   default: { listAccounts: vi.fn(), listProviders: vi.fn(), checkConnection: vi.fn(), getOAuthRedirectUrl: vi.fn(), bindAccounts: vi.fn(), disconnect: vi.fn() },
 }));
 vi.mock('../../services/adsService', () => ({
-  default: { list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), account: vi.fn(), locations: vi.fn(), reachEstimate: vi.fn(), updateBudget: vi.fn(), updateCplThreshold: vi.fn() },
+  default: { list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), account: vi.fn(), locations: vi.fn(), reachEstimate: vi.fn(), updateBudget: vi.fn(), updateCplThreshold: vi.fn(), leadForms: async () => [{ id: '800', name: 'Enquiry' }] },
   newLaunchKey: () => 'adlaunch-test',
 }));
 vi.mock('../../services/aiService', () => ({ default: { generate: vi.fn() } }));
@@ -71,6 +71,8 @@ async function stepOne(user: ReturnType<typeof userEvent.setup>, budget = '500')
 }
 
 async function stepThree(user: ReturnType<typeof userEvent.setup>) {
+  const instant = screen.queryByLabelText('Instant form');
+  if (instant) await user.selectOptions(instant, '800');
   const site = screen.queryByLabelText('Website address');
   if (site) fireEvent.change(site, { target: { value: 'https://property.example.test' } });
   await user.type(screen.getByPlaceholderText('Get a Free Quote Today'), 'Book a visit');

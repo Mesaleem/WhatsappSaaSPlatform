@@ -123,6 +123,7 @@ class CheckAdPerformanceRules extends Command
             'last_impressions' => $insights['impressions'],
             'last_clicks' => $insights['clicks'] ?? null,
             'last_leads' => $insights['leads'],
+            'last_objective_results' => $insights['objective_results'] ?? null,
             'last_cpl' => $insights['cpl'],
             'last_checked_at' => now(),
         ])->save();
@@ -169,11 +170,11 @@ class CheckAdPerformanceRules extends Command
         // Messages campaign produces messaging conversations, never Meta Lead Ads form leads, so judging it by
         // `lead` actions alone paused healthy CTWA campaigns as "zero conversions". For those objectives the
         // result is Meta's messaging conversations (same window as spend) and — for the zero-conversion rule
-        // only, as a conservative guard — CTWA referrals stored for THIS campaign in the last 24 h. Every other
-        // objective keeps the original Lead Ads rule unchanged.
+        // only, as a conservative guard — CTWA referrals stored for THIS campaign in the last 24 h.
         $messaging = in_array($campaign->objective, ['CLICK_TO_WHATSAPP', 'MESSAGES'], true);
-        $results = $messaging ? max($insights['leads'], $insights['conversations']) : $insights['leads'];
-        $cpl = $messaging ? ($results > 0 ? round($insights['spend'] / $results, 2) : null) : $insights['cpl'];
+        $goal = isset($insights['objective_results']);
+        $results = $insights['objective_results'] ?? ($messaging ? max($insights['leads'], $insights['conversations']) : $insights['leads']);
+        $cpl = ($messaging || $goal) ? ($results > 0 ? round($insights['spend'] / $results, 2) : null) : $insights['cpl'];
         $insights['cpl'] = $cpl;
         $recentReferrals = $messaging && $results === 0
             ? AdAttribution::query()->forAccount((int) $campaign->account_id)->where('ad_campaign_id', $campaign->id)
@@ -192,7 +193,7 @@ class CheckAdPerformanceRules extends Command
         $cur = $this->currencySymbol($campaign);
         $reason = $zeroConversionOverBudget
             ? sprintf('Zero conversions after %s%.2f spend (daily budget %s%.2f).', $cur, $insights['spend'], $cur, $dailyBudget)
-            : sprintf('CPL %s%.2f exceeded the %s%.2f threshold.', $cur, (float) $cpl, $cur, $threshold);
+            : sprintf('%s %s%.2f exceeded the %s%.2f threshold.', $goal ? 'Cost per result' : 'CPL', $cur, (float) $cpl, $cur, $threshold);
 
         // Pause on Meta FIRST — only record the local PAUSED status once
         // Meta has actually confirmed it. If this throws, the campaign
@@ -230,7 +231,7 @@ class CheckAdPerformanceRules extends Command
                 'Campaign paused: '.$campaign->name,
                 $zeroConversionOverBudget
                     ? sprintf('"%s" was paused automatically: no conversions after %s%.2f spend today.', $campaign->name, $cur, $insights['spend'])
-                    : sprintf('"%s" was paused automatically: cost per lead %s%.2f is above your %s%.2f limit.', $campaign->name, $cur, (float) $insights['cpl'], $cur, (float) $threshold),
+                    : sprintf('"%s" was paused automatically: cost per %s %s%.2f is above your %s%.2f limit.', $campaign->name, isset($insights['objective_results']) ? 'result' : 'lead', $cur, (float) $insights['cpl'], $cur, (float) $threshold),
                 'ads',
                 '/social/ads/dashboard',
                 'Open Ads Dashboard',
@@ -263,7 +264,7 @@ class CheckAdPerformanceRules extends Command
                 $insights['spend']
             )
             : sprintf(
-                "\xE2\x9A\xA0\xEF\xB8\x8F Campaign %s was automatically paused due to high CPL (%s%.2f).",
+                "\xE2\x9A\xA0\xEF\xB8\x8F Campaign %s was automatically paused due to high ".(isset($insights['objective_results']) ? 'cost per result' : 'CPL')." (%s%.2f).",
                 $campaign->name,
                 $cur,
                 (float) $insights['cpl']

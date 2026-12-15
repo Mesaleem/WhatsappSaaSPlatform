@@ -97,6 +97,24 @@ class AdsOptimizationSafetyTest extends TestCase
         return array_values(array_filter($this->calls, fn (string $c) => str_starts_with($c, 'POST /v27.0/')));
     }
 
+    public function test_install_engagement_and_video_results_do_not_inflate_leads_or_cause_false_pauses(): void
+    {
+        $account = $this->tenant();
+        $app = $this->campaign($account, attributes: ['objective' => 'APP_PROMOTION']);
+        $post = $this->campaign($account, attributes: ['objective' => 'ENGAGEMENT']);
+        $video = $this->campaign($account, attributes: ['objective' => 'VIDEO_VIEWS']);
+        $this->meta($app, '5', [['action_type' => 'mobile_app_install', 'value' => 2], ['action_type' => 'omni_app_install', 'value' => 2]]);
+        $this->meta($post, '5', [['action_type' => 'post_engagement', 'value' => 3]]);
+        $this->meta($video, '5');
+        $this->insights[$video->meta_campaign_id][1]['data'][0]['video_thruplay_watched_actions'] = [['value' => '4']];
+        $this->runRules();
+        foreach ([$app, $post, $video] as $i => $campaign) {
+            $this->assertSame($i + 2, $campaign->fresh()->last_objective_results);
+            $this->assertSame(0, $campaign->fresh()->last_leads);
+        }
+        $this->assertSame([], $this->writes());
+    }
+
     public function test_only_active_campaigns_are_evaluated_and_none_is_ever_relaunched_or_resumed(): void
     {
         $account = $this->tenant();

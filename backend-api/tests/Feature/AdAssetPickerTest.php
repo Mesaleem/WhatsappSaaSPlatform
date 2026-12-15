@@ -54,6 +54,8 @@ class AdAssetPickerTest extends TestCase
             }
 
             return match (true) {
+                str_ends_with($path, '/leadgen_forms') && $request->method() === 'POST' => Http::response(['id' => '45678012345678910']),
+                str_ends_with($path, '/adimages') => Http::response(['data' => [['name' => 'Flat', 'hash' => str_repeat('a', 32), 'token' => 'secret']]]),
                 str_contains($path, '/PAGE-PR-') && isset($query['fields']) && str_contains($query['fields'], 'leadgen_tos_accepted')
                     => Http::response(['leadgen_tos_accepted' => true, 'has_whatsapp_business_number' => false, 'access_token' => 'secret']),
                 str_ends_with($path, '/campaigns') => Http::response(['id' => "CMP-{$n}"]),
@@ -248,6 +250,104 @@ class AdAssetPickerTest extends TestCase
             'leadgen_tos_accepted' => true, 'has_whatsapp_business_number' => false,
         ]]);
         $this->getJson($path.$assets['page1']->id)->assertOk()->assertJsonPath('data.leadgen_tos_accepted', null);
+    }
+
+    public function test_form_publication_requires_confirmation_one_owned_page_and_does_not_launch(): void
+    {
+        [$account, $assets] = $this->tenant();
+        [, $other] = $this->tenant();
+        $this->actingAs($this->user($account));
+        $path = '/api/social/ads/lead-forms';
+        $input = ['name' => 'Site visit', 'locale' => 'HI_IN', 'mode' => 'quality', 'email' => 'work', 'otp' => 'OTP_OPTIONAL',
+            'intro' => 'Visit', 'description' => 'Get details', 'privacy_url' => 'https://example.org/privacy',
+            'questions' => [['label' => 'When?', 'options' => ['Soon', 'Later']]], 'facebook_page_id' => $assets['page2']->id];
+        $this->postJson($path, $input)->assertUnprocessable();
+        $input['publish'] = true;
+        $this->postJson($path, array_replace($input, ['facebook_page_id' => $other['page2']->id]))->assertNotFound();
+        $this->postJson($path, array_replace($input, ['privacy_url' => 'javascript:alert(1)']))->assertUnprocessable();
+        Http::assertNothingSent();
+        $this->postJson($path, $input)->assertCreated()->assertJsonPath('data.id', '45678012345678910');
+        $this->postJson($path, $input)->assertOk();
+        $requests = $this->posts('/leadgen_forms');
+        $this->assertCount(1, $requests);
+        $this->assertStringContainsString($assets['page2']->provider_id, $requests[0]->url());
+        $body = $requests[0]->data();
+        $this->assertSame('phone_number', $body['questions'][1]['key']);
+        $this->assertSame('Soon', $body['questions'][3]['options'][0]['value']);
+        $this->assertTrue($body['is_optimized_for_quality']);
+        $this->assertTrue($body['should_enforce_work_email']);
+        $this->assertDatabaseCount('ad_campaigns', 0);
+    }
+
+    public function test_an_advertiser_can_publish_its_own_privacy_text_as_an_escaped_standalone_page(): void
+    {
+        [$account, $assets] = $this->tenant();
+        $data = ['kind' => 'privacy', 'facebook_page_id' => $assets['page2']->id, 'headline' => 'Privacy policy',
+            'primary_text' => "Our terms\n<script>unsafe()</script>"];
+        $link = $this->actingAs($this->user($account))->postJson('/api/social/ads/landing-pages', $data)->assertCreated()->json('data.url');
+        $this->get($link)->assertOk()->assertSee('Our terms')->assertSee('PR Property')
+            ->assertDontSee('<script>unsafe()', false)->assertDontSee('Visit our Facebook Page');
+        Http::assertNothingSent();
+    }
+
+    public function test_creative_library_is_owned_and_never_returns_provider_secrets(): void
+    {
+        [$account, $assets] = $this->tenant();
+        [, $other] = $this->tenant();
+        $this->actingAs($this->user($account));
+        $path = '/api/social/ads/creative-assets?kind=adimages&connection=';
+        $this->getJson($path.$other['ad1']->id)->assertNotFound();
+        $this->getJson($path.$assets['page2']->id)->assertNotFound();
+        Http::assertNothingSent();
+        $this->getJson($path.$assets['ad2']->id)->assertOk()->assertExactJson(['data' => [['name' => 'Flat', 'id' => str_repeat('a', 32)]]]);
+    }
+
+    public function test_new_objectives_and_formats_generate_distinct_meta_requests(): void
+    {
+        [$account, $assets] = $this->tenant();
+        $this->actingAs($this->user($account));
+        $launch = function ($objective, $creative) {
+            $this->postJson('/api/social/ads/launch', $this->payload(['objective' => $objective, 'creative' => $creative + ['lead_gen_form_id' => null]]))->assertCreated();
+        };
+        $launch('APP_PROMOTION', ['application_id' => '123', 'link_url' => 'https://play.google.com/store/apps/details?id=org.example',
+            'format' => 'flexible', 'assets' => ['image:'.str_repeat('a', 32), 'video:987']]);
+        $this->assertSame('OUTCOME_APP_PROMOTION', $this->posts('/campaigns')[0]->data()['objective']);
+        $set = $this->posts('/adsets')[0]->data();
+        $this->assertSame('APP_INSTALLS', $set['optimization_goal']);
+        $this->assertSame(['Android'], json_decode($set['targeting'], true)['user_os']);
+        $this->assertSame('123', json_decode($set['promoted_object'], true)['application_id']);
+        $this->assertSame('987', json_decode($this->posts('/ads')[0]->data()['creative_asset_groups_spec'], true)['groups'][0]['videos'][0]['video_id']);
+        $launch('ENGAGEMENT', ['format' => 'post', 'post_id' => '654']);
+        $this->assertSame($assets['page1']->provider_id.'_654', $this->posts('/adcreatives')[0]->data()['object_story_id']);
+        $launch('VIDEO_VIEWS', ['format' => 'slideshow', 'image_url' => 'https://example.org/cover.jpg', 'video_url' => 'https://example.org/slides.mp4']);
+        $this->assertSame('THRUPLAY', $this->posts('/adsets')[2]->data()['optimization_goal']);
+        $launch('TRAFFIC', ['format' => 'carousel', 'cards' => [
+            ['headline' => 'One', 'image_url' => 'https://example.org/1.jpg'], ['headline' => 'Two', 'image_url' => 'https://example.org/2.jpg'],
+        ]]);
+        $launch('TRAFFIC', ['format' => 'collection', 'canvas_id' => '777', 'elements' => ['1', '2', '3', '4'], 'image_url' => 'https://example.org/1.jpg', 'link_url' => null]);
+        $launch('TRAFFIC', ['format' => 'catalog', 'canvas_id' => '778', 'link_url' => null]);
+        $launch('AWARENESS', ['format' => 'experience', 'canvas_id' => '779', 'image_url' => 'https://example.org/2.jpg']);
+        $posts = $this->posts('/adcreatives');
+        $link = fn ($i) => json_decode($posts[$i]->data()['object_story_spec'], true)['link_data'];
+        $this->assertCount(2, $link(2)['child_attachments']);
+        $this->assertCount(4, $link(3)['collection_thumbnails']);
+        $this->assertSame('SHARE', $posts[4]->data()['object_type']);
+        $this->assertSame('https://fb.com/canvas_doc/779', $link(5)['link']);
+    }
+
+    public function test_bad_creative_combinations_stop_before_any_meta_write(): void
+    {
+        [$account] = $this->tenant();
+        $this->actingAs($this->user($account));
+        foreach ([
+            ['objective' => 'APP_PROMOTION', 'creative' => ['application_id' => '123', 'link_url' => 'https://play.google.com.fake.org/store/apps/details?id=test.example']],
+            ['objective' => 'VIDEO_VIEWS'], ['creative' => ['format' => 'carousel', 'cards' => []]],
+            ['creative' => ['format' => 'post', 'post_id' => '123']],
+            ['creative' => ['format' => 'collection', 'canvas_id' => '123']],
+        ] as $bad) {
+            $this->postJson('/api/social/ads/launch', $this->payload($bad))->assertUnprocessable();
+        }
+        Http::assertNothingSent();
     }
 
     public function test_a_lead_ad_requires_an_external_url_before_any_meta_write(): void

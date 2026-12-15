@@ -46,6 +46,10 @@ import AdDetailedTargetingPicker from '../../components/social/AdDetailedTargeti
 import AdCreativeSpecs from '../../components/social/AdCreativeSpecs';
 import AdLocationPicker from '../../components/social/AdLocationPicker';
 import { LandingGenerator, PublishedPages } from '../../components/social/AdLandingPages';
+import InstantFormBuilder from '../../components/social/InstantFormBuilder';
+import CreativeFormatPicker from '../../components/social/CreativeFormatPicker';
+import { creativeOptions, formatError, isExperience, usesUpload, formats } from '../../components/social/creativeOptions';
+import type { CreativeOptions, InstantFormInput } from '../../types/ads';
 import AdAudienceEstimate from '../../components/social/AdAudienceEstimate';
 import { AD_COPY_TONES, TARGET_GOAL_LABELS } from '../../types/ai';
 import type { AdCopyTone, AdCopyVariant, TargetGoal } from '../../types/ai';
@@ -161,6 +165,8 @@ interface WizardState {
   call_to_action: AdCallToAction;
   /** QA fixes (2026-10-14): the instant form a lead ad opens. */
   lead_gen_form_id: string;
+  instant_draft?: InstantFormInput;
+  options: CreativeOptions;
   /** 2026-10-19 (Click-to-WhatsApp): greeting + pre-filled customer message. */
   welcome_message: string;
   autofill_message: string;
@@ -216,6 +222,7 @@ function estimateBudget(form: WizardState): { daily: number; days: number | null
 }
 
 const WIZARD_DEFAULTS: WizardState = {
+  options: {},
   objective: 'LEAD_GENERATION',
   lead_gen_form_id: '',
   welcome_message: '',
@@ -265,6 +272,21 @@ function stepOfField(field: string): number {
 
 const WIZARD_STEPS = ['Objective & Budget', 'Audience Targeting', 'Creative & Hook Copy'] as const;
 
+const goalUnits: Partial<Record<AdObjective, string>> = { APP_PROMOTION: 'install', VIDEO_VIEWS: 'ThruPlay', ENGAGEMENT: 'engagement' };
+
+function CampaignResults({ campaign }: { campaign: AdCampaign }) {
+  const unit = goalUnits[campaign.objective];
+  const count = unit ? campaign.objective_results : campaign.leads;
+  const cost = unit ? (count ? campaign.spend / count : null) : campaign.cpl;
+  return <>
+    <td className="px-4 py-3 text-slate-700">
+      {count ?? '—'}
+      <span className="block text-xs text-slate-500">{unit ? unit + (count === 1 ? '' : 's') : ['MESSAGES', 'CLICK_TO_WHATSAPP'].includes(campaign.objective) ? 'chats' : 'leads'}</span>
+    </td>
+    <td className="px-4 py-3 text-slate-700">{cost !== null ? formatMoney(cost, campaign.currency) : '—'}</td>
+  </>;
+}
+
 const GEOCODE_HELP = 'In Audience Targeting, choose “Use coordinates” on the affected area to keep its radius, or select “Area only” to target the neighborhood without a radius.';
 
 /**
@@ -294,9 +316,13 @@ function LaunchWizardModal({
 }) {
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<WizardState>(() => ({ ...WIZARD_DEFAULTS, ...initial }));
-  const showWebsite = !['MESSAGES', 'CLICK_TO_WHATSAPP'].includes(form.objective);
+  const format = form.options?.format ?? 'single';
+  const upload = usesUpload(format);
+  const existingPost = format === 'post';
+  const appAd = form.objective === 'APP_PROMOTION';
+  const showWebsite = !existingPost && !isExperience(format) && !['MESSAGES', 'CLICK_TO_WHATSAPP'].includes(form.objective);
   const leadAd = form.objective === 'LEAD_GENERATION';
-  const needsWebsite = leadAd || WEBSITE_OBJECTIVES.includes(form.objective);
+  const needsWebsite = leadAd || appAd || WEBSITE_OBJECTIVES.includes(form.objective);
   // 2026-12-13 (owner): save the form as a draft at any step, to launch it later.
   const [draftId, setDraftId] = useState<number | null>(initialDraftId);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
@@ -323,6 +349,7 @@ function LaunchWizardModal({
   const [stepError, setStepError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [preparingMedia, setPreparingMedia] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Phase 9 Task 2 — the Ad Account connection expired/was revoked: shown
   // with a reconnect link; the wizard (and everything typed) stays open.
@@ -399,12 +426,15 @@ function LaunchWizardModal({
 
   // QA fixes (2026-10-14): the Page's instant forms for a lead-generation ad.
   const [leadForms, setLeadForms] = useState<{ id: string; name: string }[] | null>(null);
+  const [formListError, setFormListError] = useState(false);
   useEffect(() => {
     if (form.objective !== 'LEAD_GENERATION' || leadForms !== null) return;
+    let current = true;
     Promise.resolve()
       .then(() => (form.facebook_page_id ? adsService.leadForms(form.facebook_page_id) : adsService.leadForms()))
-      .then((rows) => setLeadForms(rows))
-      .catch(() => setLeadForms([]));
+      .then((rows) => { if (current) { setFormListError(false); setLeadForms(rows ?? []); } })
+      .catch(() => { if (current) { setFormListError(true); setLeadForms([]); } });
+    return () => { current = false; };
   }, [form.objective, form.facebook_page_id, leadForms]);
 
   // 2026-12-02: the ad account's pixels, for a Sales ad.
@@ -427,7 +457,7 @@ function LaunchWizardModal({
   // A form belongs to one Page and a pixel to one ad account: changing either reloads its list.
   const chooseAdAccount = (id: number) => {
     if (id === selectedAdAccountId) return;
-    update({ ad_account_id: id, pixel_id: '' });
+    update({ ad_account_id: id, pixel_id: '', options: { ...form.options, assets: undefined, application_id: undefined } });
     setAccountInfo(null);
     setAccountInfoError(null);
     setPixels(null);
@@ -435,12 +465,17 @@ function LaunchWizardModal({
   };
   const choosePage = (id: number) => {
     if (id === selectedPageId) return;
-    update({ facebook_page_id: id, lead_gen_form_id: '', instagram_account_id: null });
+    update({ facebook_page_id: id, lead_gen_form_id: '', instagram_account_id: null, instant_draft: undefined,
+      options: { ...form.options, post_id: undefined, canvas_id: undefined, elements: undefined } });
     setLeadForms(null);
   };
 
   const update = (patch: Partial<WizardState>) => setForm((prev) => {
     const next = { ...prev, ...patch };
+    if (patch.objective && patch.objective !== prev.objective) {
+      next.options = {};
+      if (next.objective === 'APP_PROMOTION' || prev.objective === 'APP_PROMOTION') next.link_url = '';
+    }
     // A button the new objective does not offer falls back to that objective's default.
     if (!AD_CTAS_BY_OBJECTIVE[next.objective].includes(next.call_to_action)) next.call_to_action = AD_CTAS_BY_OBJECTIVE[next.objective][0];
     return next;
@@ -554,9 +589,11 @@ function LaunchWizardModal({
       if (ageMax < ageMin) return 'Maximum age cannot be less than minimum age.';
     }
     if (step === 2) {
-      if (!form.headline.trim()) return 'Headline is required.';
-      if (!form.primary_text.trim()) return 'Primary text is required.';
+      if (!existingPost && !form.headline.trim()) return 'Headline is required.';
+      if (!existingPost && !form.primary_text.trim()) return 'Primary text is required.';
       const link = showWebsite ? form.link_url.trim() : '';
+      const problem = formatError(form.options, form.objective, link, form.media_url, form.media_type);
+      if (problem) return problem;
       if (leadAd) {
         let host = '';
         try {
@@ -568,7 +605,9 @@ function LaunchWizardModal({
           return 'Use an external website or landing page for this lead ad, not a Facebook or Instagram link.';
         }
       }
-      if (WEBSITE_OBJECTIVES.includes(form.objective) && !link) return 'Enter the website address people go to when they tap the ad.';
+      if (leadAd && form.instant_draft) return 'Publish the new form or discard its draft before launching.';
+      if (leadAd && !form.lead_gen_form_id) return 'Choose or create an instant form for this Page.';
+      if (showWebsite && WEBSITE_OBJECTIVES.includes(form.objective) && !link) return 'Enter the website address people go to when they tap the ad.';
       if (link && !/^https?:\/\/[^\s.]+\.[^\s]+$/i.test(link)) return 'The website address must start with https:// (e.g. https://www.yoursite.com/offer).';
     }
     return null;
@@ -615,11 +654,12 @@ function LaunchWizardModal({
         // backend (AdCampaignController/MetaAdsService) is unchanged by
         // this refactor and still expects that key.
         // 2026-12-02: a video ad sends the video (and its optional cover as image_url).
-        image_url: form.media_type === 'video' ? form.cover_url : form.media_url,
-        video_url: form.media_type === 'video' ? form.media_url : null,
+        ...creativeOptions(form.options, form.objective),
+        image_url: !upload ? null : form.media_type === 'video' ? form.cover_url : form.media_url,
+        video_url: upload && form.media_type === 'video' ? form.media_url : null,
         link_url: showWebsite ? form.link_url.trim() || null : null,
-        headline: form.headline.trim(),
-        primary_text: form.primary_text.trim(),
+        headline: existingPost ? form.campaign_name.trim() : form.headline.trim(),
+        primary_text: existingPost ? 'Existing Page post ' + form.options.post_id : form.primary_text.trim(),
         call_to_action: form.call_to_action,
         lead_gen_form_id: form.objective === 'LEAD_GENERATION' ? form.lead_gen_form_id || null : null,
         welcome_message: form.objective === 'CLICK_TO_WHATSAPP' ? form.welcome_message.trim() || null : null,
@@ -692,7 +732,7 @@ function LaunchWizardModal({
           <h2 className="font-display text-base font-bold" style={{ color: indigo.ink }}>
             Launch Meta Ads Campaign
           </h2>
-          <button onClick={onClose} className="flex items-center gap-1 rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+          <button onClick={onClose} disabled={publishing || preparingMedia || isSubmitting} className="flex items-center gap-1 rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
             <X className="h-4 w-4" /> Cancel
           </button>
         </div>
@@ -958,7 +998,7 @@ function LaunchWizardModal({
                 </p>
               )}
               <label className="block text-sm font-medium text-slate-700">
-                CPL Auto-Pause Threshold ({currency}, optional)
+                {goalUnits[form.objective] ? 'Cost per ' + goalUnits[form.objective] : 'CPL'} Auto-Pause Threshold ({currency}, optional)
                 <input
                   type="number"
                   min="0"
@@ -1218,12 +1258,17 @@ function LaunchWizardModal({
                   )}
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-slate-700">Image or video (optional)</label>
+                <CreativeFormatPicker key={String(selectedPageId) + '-' + selectedAdAccountId} options={form.options}
+                  objective={form.objective} account={selectedAdAccountId} page={selectedPageId}
+                  busy={preparingMedia || isUploadingMedia || isUploadingCover || isSubmitting} setBusy={setPreparingMedia}
+                  change={options => update({ options })}
+                  setVideo={url => update({ media_type: 'video', media_url: url, cover_url: null, image_size: null })} />
+                {upload && <div>
+                  <label className="block text-sm font-medium text-slate-700">{format === 'slideshow' || form.objective === 'VIDEO_VIEWS' ? 'Video' : isExperience(format) ? 'Cover image or video' : 'Image or video (optional)'}</label>
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime"
+                    accept={format === 'slideshow' || form.objective === 'VIDEO_VIEWS' ? 'video/mp4,video/quicktime' : 'image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime'}
                     className="hidden"
                     data-testid="ad-media-input"
                     onChange={(e) => handleFileSelected(e.target.files?.[0])}
@@ -1271,7 +1316,7 @@ function LaunchWizardModal({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      disabled={isUploadingMedia}
+                      disabled={isUploadingMedia || preparingMedia}
                       className="mt-1 flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-200 px-4 py-6 text-center hover:border-emerald-300 hover:bg-emerald-50/30 disabled:opacity-60"
                     >
                       {isUploadingMedia ? (
@@ -1308,21 +1353,21 @@ function LaunchWizardModal({
                   <div className="mt-2">
                     <AdCreativeSpecs placements={form.placement_mode === 'manual' ? form.placements : []} imageSize={form.image_size} mediaType={form.media_type} />
                   </div>
-                </div>
+                </div>}
                 {showWebsite && (
                   <label className="block text-sm font-medium text-slate-700">
-                    Website address {needsWebsite ? <span className="text-red-500">*</span> : <span className="font-normal text-slate-400">(optional)</span>}
+                    {appAd ? 'App store URL' : 'Website address'} {needsWebsite ? <span className="text-red-500">*</span> : <span className="font-normal text-slate-400">(optional)</span>}
                     <input
                       type="url"
-                      aria-label="Website address"
+                      aria-label={appAd ? 'App store URL' : 'Website address'}
                       disabled={publishing}
                       className={inputClass}
                       value={form.link_url}
                       onChange={(e) => update({ link_url: e.target.value })}
-                      placeholder="https://www.yoursite.com/offer"
+                      placeholder={appAd ? 'https://play.google.com/store/apps/details?id=…' : 'https://www.yoursite.com/offer'}
                     />
                     <span className="mt-1 block text-xs font-normal text-slate-500">
-                      {leadAd
+                      {appAd ? 'Paste the full Google Play or Apple App Store listing URL.' : leadAd
                         ? 'Enter your external website or generate a landing page below Primary Text. The ad button still opens your selected instant form.'
                         : form.objective === 'AWARENESS' ? 'Where the button goes. Empty = your Facebook Page.' : 'People who tap the ad land here (your website or landing page).'}
                     </span>
@@ -1330,6 +1375,7 @@ function LaunchWizardModal({
                   </label>
                 )}
 
+                {!existingPost && <>
                 <label className="block text-sm font-medium text-slate-700">
                   Headline <span className="text-red-500">*</span>
                   <input
@@ -1341,7 +1387,7 @@ function LaunchWizardModal({
                   />
                   {fieldError('creative.headline') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('creative.headline')}</p>}
                 </label>
-                <label className="block text-sm font-medium text-slate-700">
+                {format !== 'catalog' && <label className="block text-sm font-medium text-slate-700">
                   Button
                   <select
                     aria-label="Button"
@@ -1356,10 +1402,11 @@ function LaunchWizardModal({
                       </option>
                     ))}
                   </select>
-                  {AD_CTAS_BY_OBJECTIVE[form.objective].length === 1 && <span className="mt-1 block text-xs font-normal text-slate-500">Click-to-WhatsApp ads always use this button.</span>}
+                  {form.objective === 'CLICK_TO_WHATSAPP' && <span className="mt-1 block text-xs font-normal text-slate-500">Click-to-WhatsApp ads always use this button.</span>}
                   {fieldError('creative.call_to_action') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('creative.call_to_action')}</p>}
-                </label>
+                </label>}
                 {form.objective === 'LEAD_GENERATION' && (
+                  <div className="space-y-2">
                   <label className="block text-sm font-medium text-slate-700">
                     Instant form <span className="text-red-500">*</span>
                     <select
@@ -1367,9 +1414,10 @@ function LaunchWizardModal({
                       className={inputClass}
                       value={form.lead_gen_form_id}
                       onChange={(e) => update({ lead_gen_form_id: e.target.value })}
-                      disabled={leadForms === null || leadForms.length === 0}
+                      disabled={publishing || leadForms === null || leadForms.length === 0}
                     >
-                      <option value="">{leadForms === null ? 'Loading forms…' : leadForms.length === 0 ? 'No instant forms on your Page' : 'Choose the form people fill in'}</option>
+                      <option value="">{leadForms === null ? 'Loading forms…' : formListError ? 'Could not read this Page’s forms' : leadForms.length === 0 ? 'No instant forms on your Page' : 'Choose the form people fill in'}</option>
+                      {form.lead_gen_form_id && !leadForms?.some(f => f.id === form.lead_gen_form_id) && <option value={form.lead_gen_form_id}>Saved form · {form.lead_gen_form_id} (unconfirmed)</option>}
                       {(leadForms ?? []).map((f) => (
                         <option key={f.id} value={f.id}>
                           {f.name}
@@ -1377,10 +1425,19 @@ function LaunchWizardModal({
                       ))}
                     </select>
                     {leadForms !== null && leadForms.length === 0 && (
-                      <span className="mt-1 block text-xs font-normal text-slate-500">Create an instant form in Meta Business Suite (Forms library) first, then reopen this page.</span>
+                      <span className="mt-1 block text-xs font-normal text-slate-500">{formListError ? 'Could not load forms. Check Page permissions and refresh.' : 'Create a form below or refresh after publishing one in Meta.'}</span>
                     )}
                     {fieldError('creative.lead_gen_form_id') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('creative.lead_gen_form_id')}</p>}
                   </label>
+                  <button type="button" disabled={publishing || leadForms === null} className="text-xs font-medium text-emerald-800 underline" onClick={() => setLeadForms(null)}>Refresh forms</button>
+                  {selectedPage && <InstantFormBuilder key={selectedPage.id} page={selectedPage} campaign={form.campaign_name} headline={form.headline}
+                    website={form.link_url} draft={form.instant_draft} change={instant_draft => update({ instant_draft })}
+                    busy={publishing || isSubmitting} setBusy={setPublishing} created={created => {
+                      setLeadForms(rows => [created, ...(rows ?? []).filter(row => row.id !== created.id)]);
+                      setFormListError(false);
+                      update({ lead_gen_form_id: created.id, facebook_page_id: selectedPage.id, instant_draft: undefined });
+                    }} />}
+                  </div>
                 )}
                 <label className="block text-sm font-medium text-slate-700">
                   Primary Text <span className="text-red-500">*</span>
@@ -1393,6 +1450,7 @@ function LaunchWizardModal({
                   />
                   {fieldError('creative.primary_text') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('creative.primary_text')}</p>}
                 </label>
+                </>}
                 {leadAd && (
                   <LandingGenerator
                     key={selectedPageId ?? 'none'}
@@ -1454,7 +1512,14 @@ function LaunchWizardModal({
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: indigo.muted }}>
                   Live Preview
                 </p>
-                <AdPreview
+                {existingPost || format === 'catalog' || format === 'flexible' ? (
+                  <p className="rounded-xl border p-4 text-sm text-slate-600">{formats[format]} · {existingPost ? 'Post ' + (form.options.post_id || 'not selected') : format === 'catalog' ? 'Storefront ' + (form.options.canvas_id || 'not selected') : (form.options.assets?.length ?? 0) + ' assets selected'}. Meta renders this preview using your connected assets.</p>
+                ) : format === 'carousel' ? <div className="flex max-w-full snap-x gap-3 overflow-x-auto pb-3">
+                  {form.options.cards?.map((card, i) => <div key={i} className="w-48 shrink-0 snap-start overflow-hidden rounded-xl border bg-white">
+                    {card.image_url && <img src={card.image_url} alt="" className="aspect-square w-full object-cover" />}
+                    <p className="p-3 text-sm font-semibold">{card.headline || 'Card ' + (i + 1)}</p>
+                  </div>)}
+                </div> : <AdPreview
                   businessName={form.business_name}
                   headline={form.headline}
                   primaryText={form.primary_text}
@@ -1463,7 +1528,7 @@ function LaunchWizardModal({
                   mediaType={form.media_type}
                   isSponsored={form.target_goal === 'PAID_LEAD_AD'}
                   whatsappChat={form.objective === 'CLICK_TO_WHATSAPP' ? { greeting: form.welcome_message, autofill: form.autofill_message } : null}
-                />
+                />}
               </div>
             </div>
           )}
@@ -1480,7 +1545,7 @@ function LaunchWizardModal({
           <button
             type="button"
             onClick={goBack}
-            disabled={step === 0 || isSubmitting || publishing}
+            disabled={step === 0 || isSubmitting || publishing || preparingMedia}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
           >
             Back
@@ -1489,7 +1554,7 @@ function LaunchWizardModal({
           <button
             type="button"
             onClick={() => void saveDraft()}
-            disabled={isSavingDraft || isSubmitting || publishing}
+            disabled={isSavingDraft || isSubmitting || publishing || preparingMedia}
             data-testid="save-ad-draft"
             title="Save everything filled in so far and launch it later"
             className="flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
@@ -1510,7 +1575,7 @@ function LaunchWizardModal({
             <button
               type="button"
               onClick={handleLaunch}
-              disabled={isSubmitting || publishing}
+              disabled={isSubmitting || publishing || preparingMedia || isUploadingMedia || isUploadingCover}
               className="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
               style={{ background: activeGradient }}
             >
@@ -1628,9 +1693,10 @@ function wizardFromCampaign(campaign: AdCampaign): Partial<WizardState> {
     placement_mode: placements.length > 0 ? 'manual' : 'automatic',
     placements,
     media_url: spec.creative.video_url ?? spec.creative.image_url,
+    options: creativeOptions(spec.creative, spec.objective),
     media_type: spec.creative.video_url ? 'video' : spec.creative.image_url ? 'image' : null,
     cover_url: spec.creative.video_url ? spec.creative.image_url : null,
-    link_url: spec.creative.link_url ?? '',
+    link_url: isExperience(spec.creative.format ?? 'single') ? '' : spec.creative.link_url ?? '',
     ...(spec.pixel_id ? { pixel_id: spec.pixel_id } : {}),
     ...(spec.conversion_event ? { conversion_event: spec.conversion_event } : {}),
     ad_account_id: spec.ad_account_id ?? null,
@@ -2366,9 +2432,9 @@ export default function MetaAdsPage() {
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Campaign</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Meta delivery</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Spend</th>
-                    <th className="px-4 py-3 text-left font-medium text-slate-600">Leads</th>
-                    <th className="px-4 py-3 text-left font-medium text-slate-600">CPL</th>
-                    <th className="px-4 py-3 text-left font-medium text-slate-600">Auto-Pause CPL Limit</th>
+                    <th className="px-4 py-3 text-left font-medium text-slate-600">Results</th>
+                    <th className="px-4 py-3 text-left font-medium text-slate-600">Cost per result</th>
+                    <th className="px-4 py-3 text-left font-medium text-slate-600">Auto-pause limit</th>
                     <th className="px-4 py-3 text-right font-medium text-slate-600">Actions</th>
                   </tr>
                 </thead>
@@ -2445,8 +2511,7 @@ export default function MetaAdsPage() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-slate-700">{formatMoney(campaign.spend, campaign.currency)}</td>
-                        <td className="px-4 py-3 text-slate-700">{campaign.leads}</td>
-                        <td className="px-4 py-3 text-slate-700">{campaign.cpl !== null ? formatMoney(campaign.cpl, campaign.currency) : '—'}</td>
+                        <CampaignResults campaign={campaign} />
                         <td className="px-4 py-3">
                           {canEditBudget ? (
                             <CplThresholdEditor campaign={campaign} onSaved={updateCampaignInPlace} />

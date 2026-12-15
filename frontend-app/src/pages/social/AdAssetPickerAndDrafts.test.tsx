@@ -18,7 +18,7 @@ vi.mock('../../services/socialService', () => ({
 vi.mock('../../services/adsService', () => ({
   default: {
     list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), account: vi.fn(), assets: vi.fn(), leadForms: vi.fn(), locations: vi.fn(),
-    publishLanding: vi.fn(), landingPages: vi.fn(), unpublishLanding: vi.fn(), pageSetup: vi.fn(),
+    publishLanding: vi.fn(), landingPages: vi.fn(), unpublishLanding: vi.fn(), pageSetup: vi.fn(), publishForm: vi.fn(),
     reachEstimate: vi.fn(), updateBudget: vi.fn(), updateCplThreshold: vi.fn(), drafts: vi.fn(), draft: vi.fn(), saveDraft: vi.fn(), deleteDraft: vi.fn(),
   },
   newLaunchKey: () => 'adlaunch-test',
@@ -81,6 +81,46 @@ beforeEach(() => {
 });
 
 describe('Ad account and Page pickers', () => {
+  it('previews a Hindi instant form and publishes only to the chosen Page without launching the ad', async () => {
+    const user = userEvent.setup();
+    ads.publishForm.mockResolvedValue({ id: '123456', name: 'Sai Crest Lead Form', status: 'CREATED' });
+    renderPage();
+    await user.click(screen.getByTestId('open-paid-campaign'));
+    await screen.findByTestId('ad-asset-pickers');
+    await user.selectOptions(screen.getByLabelText('Facebook Page'), '22');
+    await user.type(screen.getByPlaceholderText('Spring Lead Gen Push'), 'Sai Crest');
+    await user.type(screen.getByLabelText(/Daily Budget/), '100');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByText('+ Create instant form'));
+    await user.selectOptions(screen.getByLabelText('Standard field language'), 'HI_IN');
+    await user.selectOptions(screen.getByLabelText('Form type'), 'quality');
+    await user.click(screen.getByRole('button', { name: 'Site visit' }));
+    await user.click(screen.getByText('Preview instant form'));
+    expect(await screen.findByText(/public HTTPS privacy policy/)).toBeTruthy();
+    ads.publishLanding.mockResolvedValue({ url: 'https://client.example.org/privacy' });
+    await user.click(screen.getByText(/Host your privacy policy/));
+    await user.type(screen.getByLabelText('Approved privacy policy'), 'Approved text');
+    expect(ads.publishLanding).not.toHaveBeenCalled();
+    await user.click(screen.getByText('Publish privacy policy'));
+    expect(ads.publishLanding).toHaveBeenCalledWith(expect.objectContaining({ kind: 'privacy', facebook_page_id: 22, primary_text: 'Approved text' }));
+    await waitFor(() => expect(screen.getByPlaceholderText('https://yourbusiness.com/privacy')).toHaveValue('https://client.example.org/privacy'));
+    await user.click(screen.getByText('Preview instant form'));
+    expect(screen.getByText('When would you like to visit?')).toBeVisible();
+    expect(ads.publishForm).not.toHaveBeenCalled();
+    await user.click(screen.getByText('Publish form to Meta'));
+    expect(ads.publishForm).toHaveBeenCalledWith(22, expect.objectContaining({ locale: 'HI_IN', mode: 'quality', name: 'Sai Crest Lead Form' }));
+    await waitFor(() => expect(screen.getByLabelText('Instant form')).toHaveValue('123456'));
+    expect(ads.launch).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.selectOptions(screen.getByLabelText('Facebook Page'), '21');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByLabelText('Instant form')).toHaveValue('');
+    expect(screen.queryByText('Sai Crest Lead Form')).toBeNull();
+  });
+
   it('only shows the WhatsApp Business requirement for chat ads and rechecks the Page', async () => {
     const user = userEvent.setup();
     ads.assets.mockResolvedValue({ ...assets, whatsapp_configured: true });
@@ -246,7 +286,7 @@ describe('Drafts', () => {
     ads.drafts.mockResolvedValue([draft]);
     ads.draft.mockResolvedValue({ ...draft, form: {
       campaign_name: draft.name, daily_budget: '99', locations: [...cities, area], headline: 'Visit', primary_text: 'Book now',
-      link_url: 'https://property.example.test/sai-crest',
+      link_url: 'https://property.example.test/sai-crest', lead_gen_form_id: '800',
     } });
     ads.saveDraft.mockResolvedValue(draft);
     ads.launch.mockRejectedValueOnce({ response: { status: 422, data: { message } } });

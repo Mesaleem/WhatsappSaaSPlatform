@@ -4,6 +4,7 @@ import type { AdAccountInfo, AdAssets, AdCampaign, AdCampaignDraft, AdCampaignRe
 const BASE = '/social/ads';
 
 export interface LandingCreative {
+  kind?: 'privacy';
   facebook_page_id: number | null;
   headline: string;
   primary_text: string;
@@ -93,6 +94,16 @@ const adsService = {
     return axiosInstance
       .get<{ data: import('../types/ads').AdLeadForm[] }>(`${BASE}/lead-forms`, { params: facebookPageId ? { facebook_page_id: facebookPageId } : undefined })
       .then((res) => res.data.data);
+  },
+
+  publishForm(page: number, form: import('../types/ads').InstantFormInput) {
+    return axiosInstance.post<{ data: import('../types/ads').AdLeadForm }>(`${BASE}/lead-forms`,
+      { ...form, facebook_page_id: page, publish: true }).then(res => res.data.data);
+  },
+
+  creativeAssets(connection: number, kind: import('../types/ads').CreativeLibrary) {
+    return axiosInstance.get<{ data: { id: string; name: string }[] }>(`${BASE}/creative-assets`,
+      { params: { connection, kind } }).then(res => res.data.data);
   },
 
   /** Meta location search (countries, regions, cities) for the launch form. */
