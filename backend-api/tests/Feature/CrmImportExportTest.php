@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Account;
+use App\Models\AdCampaign;
 use App\Models\Contact;
 use App\Models\CrmLead;
 use App\Models\Invoice;
@@ -153,6 +154,39 @@ class CrmImportExportTest extends TestCase
 
         $rows = $this->csv($this->actingAs($sales)->get('/api/crm/leads/export')->assertOk());
         $this->assertSame(['Mine'], array_column(array_slice($rows, 1), 1));
+    }
+
+    public function test_instant_lead_source_is_an_exact_unique_ad_match_in_the_current_account(): void
+    {
+        $client = $this->clientOn('meta_ads_crm');
+        $other = $this->clientOn('meta_ads_crm');
+        $this->actingAs($this->member($client, 'admin'));
+        $url = '/api/social/leads';
+        $id = '120252625572270544';
+        foreach ([$id, 'external', null, 'duplicate'] as $i => $adId) {
+            $lead = Lead::create(['account_id' => $client->id, 'provider' => 'meta',
+                'provider_lead_id' => "submission-$i", 'form_id' => 'shared-form', 'ad_id' => $adId,
+                'lead_name' => "Contact $i"]);
+            $ids[] = $lead->id;
+        }
+        foreach ([[$client, $id, 'Salon appointments'], [$other, $id, 'Private campaign'],
+            [$other, 'external', 'Private campaign'], [$client, 'duplicate', 'One'], [$client, 'duplicate', 'Two']] as $i => [$account, $adId, $name]) {
+            AdCampaign::create(['account_id' => $account->id, 'meta_campaign_id' => "campaign-$i",
+                'meta_ad_id' => $adId, 'name' => $name, 'objective' => 'LEAD_GENERATION', 'daily_budget' => 100]);
+        }
+        $rows = $this->getJson($url)->assertOk()->assertJsonPath('total', 4)->assertDontSee('Private campaign')->json('data');
+        $this->assertSame(['Salon appointments - Ad'], array_values(array_filter(array_column($rows, 'ad_name'))));
+        $this->getJson($url.'/'.$ids[0])->assertOk()->assertJsonPath('ad_name', 'Salon appointments - Ad')
+            ->assertJsonPath('campaign_name', 'Salon appointments')->assertJsonPath('ad_id', $id);
+        foreach (array_slice($ids, 1) as $leadId) {
+            $this->getJson($url.'/'.$leadId)->assertOk()->assertJsonPath('ad_name', null);
+        }
+        $this->getJson($url.'?search=Private')->assertJsonPath('total', 0);
+        $this->getJson($url.'?search='.$id)->assertJsonPath('total', 1);
+        $this->getJson($url.'?search=Salon')->assertJsonPath('data.0.id', $ids[0]);
+        $csv = $this->csv($this->get($url.'/export?search=Salon')->assertOk());
+        $this->assertCount(2, $csv);
+        $this->assertSame(['Salon appointments - Ad', 'Salon appointments'], array_slice($csv[1], -2));
     }
 
     public function test_the_other_crm_lists_and_social_leads_export(): void

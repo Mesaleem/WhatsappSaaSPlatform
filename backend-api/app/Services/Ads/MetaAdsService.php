@@ -1861,7 +1861,7 @@ class MetaAdsService
     private function createAd(string $adAccountId, string $accessToken, string $metaAdsetId, ?string $creativeId, string $name, ?array $flexible, string $pageId, ?string $instagramId): string
     {
         $response = $this->post($accessToken, "/{$adAccountId}/ads", [
-            'name' => $name.' - Ad',
+            'name' => AdCampaign::launchAdName($name),
             'adset_id' => $metaAdsetId,
             'creative' => $flexible ? ['name' => $flexible['headline'], 'object_story_spec' => array_filter([
                 'page_id' => $pageId, 'instagram_user_id' => $instagramId,

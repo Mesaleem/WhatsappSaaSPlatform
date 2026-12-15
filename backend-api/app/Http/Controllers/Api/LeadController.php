@@ -4,7 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\ResolvesTenantAccount;
 use App\Http\Controllers\Controller;
+use App\Models\AdCampaign;
 use App\Models\Lead;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -38,8 +41,7 @@ class LeadController extends Controller
 
     /**
      * GET /api/social/leads — paginated, newest first. ?search matches
-     * lead_name/lead_phone/lead_email (mirrors AccountController::index()'s
-     * search convention).
+     * lead contact details, the originating campaign name or the ad ID.
      */
     public function index(Request $request): JsonResponse
     {
@@ -70,27 +72,45 @@ class LeadController extends Controller
             return [
                 $p['id'], $p['lead_name'], $p['lead_phone'], $p['lead_email'], $p['platform'], $p['form_id'], $p['ad_id'],
                 $lead->tenant_notified_at, $p['tenant_notify_error'], $lead->lead_welcomed_at, $p['lead_welcome_error'], $lead->created_at,
+                $p['ad_name'], $p['campaign_name'],
             ];
         });
 
         return \App\Support\TabularExport::download($request, 'social-leads', [
             'ID', 'Name', 'Phone', 'Email', 'Platform', 'Form ID', 'Ad ID',
             'Owner notified at', 'Owner notify error', 'Welcomed at', 'Welcome error', 'Received at',
+            'Ad name at launch', 'Campaign name',
         ], $rows, 'Leads');
     }
 
-    /** The list's query (account, ?search=, newest first) — shared by index and export. */
-    private function filtered(int $accountId, Request $request): \Illuminate\Database\Eloquent\Builder
+    /** Match historical submissions too. A shared form or Page cannot identify a specific ad. */
+    private function withSourceAd(int $accountId): Builder
     {
+        $ads = AdCampaign::query()->forAccount($accountId)
+            ->whereNotNull('meta_ad_id')->where('meta_ad_id', '<>', '')
+            ->selectRaw('meta_ad_id, MIN(name) as campaign_name')
+            ->groupBy('meta_ad_id')->havingRaw('COUNT(*) = 1');
+
         return Lead::query()
             ->forAccount($accountId)
-            ->with('socialAccount:id,asset_type,provider_id')
+            ->select('leads.*', 'source_ad.campaign_name')
+            ->leftJoinSub($ads, 'source_ad', fn (JoinClause $join) => $join
+                ->on('source_ad.meta_ad_id', '=', 'leads.ad_id')->where('leads.provider', 'meta'))
+            ->with('socialAccount:id,asset_type,provider_id');
+    }
+
+    /** The list's query (account, ?search=, newest first) — shared by index and export. */
+    private function filtered(int $accountId, Request $request): Builder
+    {
+        return $this->withSourceAd($accountId)
             ->when($request->filled('search'), function ($query) use ($request) {
                 $search = $request->string('search')->toString();
                 $query->where(function ($q) use ($search) {
                     $q->where('lead_name', 'like', "%{$search}%")
                         ->orWhere('lead_phone', 'like', "%{$search}%")
-                        ->orWhere('lead_email', 'like', "%{$search}%");
+                        ->orWhere('lead_email', 'like', "%{$search}%")
+                        ->orWhere('leads.ad_id', 'like', "%{$search}%")
+                        ->orWhere('source_ad.campaign_name', 'like', "%{$search}%");
                 });
             })
             ->latest()
@@ -101,7 +121,7 @@ class LeadController extends Controller
     public function show(Request $request, int $id): JsonResponse
     {
         $account = $this->requireTargetAccount($request);
-        $lead = Lead::query()->forAccount($account->id)->with('socialAccount:id,asset_type,provider_id')->findOrFail($id);
+        $lead = $this->withSourceAd($account->id)->findOrFail($id);
 
         return response()->json([
             ...$this->present($lead),
@@ -119,6 +139,8 @@ class LeadController extends Controller
             'platform' => $lead->socialAccount?->asset_type === 'instagram' ? 'instagram' : 'facebook',
             'form_id' => $lead->form_id,
             'ad_id' => $lead->ad_id,
+            'campaign_name' => $lead->campaign_name,
+            'ad_name' => $lead->campaign_name !== null ? AdCampaign::launchAdName($lead->campaign_name) : null,
             'lead_name' => $lead->lead_name,
             'lead_phone' => $lead->lead_phone,
             'lead_email' => $lead->lead_email,

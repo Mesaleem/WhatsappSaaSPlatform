@@ -10,6 +10,8 @@ export interface Lead {
   platform: LeadPlatform;
   form_id: string | null;
   ad_id: string | null;
+  ad_name?: string | null;
+  campaign_name?: string | null;
   lead_name: string | null;
   lead_phone: string | null;
   lead_email: string | null;

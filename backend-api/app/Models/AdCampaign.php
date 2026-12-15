@@ -19,6 +19,13 @@ class AdCampaign extends Model
 
     /** IMPLEMENT: Dynamic Route Master with Super-Admin Bypass & Global Audit Tracking — module label shown in the Activity Logs UI. */
     protected string $auditModuleName = 'Meta Ads Launcher';
+
+    /** The original ad name sent by the launcher, independent of later edits in Ads Manager. */
+    public static function launchAdName(string $campaignName): string
+    {
+        return $campaignName.' - Ad';
+    }
+
     /**
      * Social/Ads Launcher Overhaul — Step 4 (Click-to-WhatsApp Ads).
      * CLICK_TO_WHATSAPP added alongside the original three — see

@@ -105,6 +105,14 @@ function LeadDetailModal({ leadId, onClose }: { leadId: number; onClose: () => v
                 <span className="font-medium text-slate-700">Email: </span>
                 {lead.lead_email ?? '—'}
               </div>
+              <div className="break-words">
+                <span className="font-medium text-slate-700">Ad name at launch: </span>
+                {lead.ad_name ?? 'Unavailable'}
+              </div>
+              {lead.campaign_name && <div className="break-words">
+                <span className="font-medium text-slate-700">Campaign: </span>
+                {lead.campaign_name}
+              </div>}
               <div>
                 <span className="font-medium text-slate-700">Form ID: </span>
                 {lead.form_id ?? '—'}
@@ -195,7 +203,7 @@ export default function LeadsPage() {
         ) : (
           <>
             <div className="mb-4 flex flex-wrap items-center gap-3">
-              <SearchInput value={search} onChange={setSearch} placeholder="Search name, phone, email…" />
+              <SearchInput value={search} onChange={setSearch} placeholder="Search leads, campaign, ad ID…" />
               <ClearFiltersButton active={search !== ''} onClear={() => setSearch('')} />
               {/* 2026-12-02 (owner request) — every lead matching the search, as CSV / Excel. */}
               <div className="ml-auto">
@@ -217,6 +225,7 @@ export default function LeadsPage() {
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Lead</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Phone</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Source</th>
+                    <th className="px-4 py-3 text-left font-medium text-slate-600" title="Original ad name in WapHub">Ad name</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Tenant Notified</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Lead Welcomed</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Received</th>
@@ -225,13 +234,13 @@ export default function LeadsPage() {
                 <tbody className="divide-y divide-slate-100">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-10 text-center">
+                      <td colSpan={7} className="px-4 py-10 text-center">
                         <Loader2 className="mx-auto h-5 w-5 animate-spin" style={{ color: indigo.muted }} />
                       </td>
                     </tr>
                   ) : leads.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-500">
+                      <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-500">
                         No leads received yet.
                       </td>
                     </tr>
@@ -257,6 +266,12 @@ export default function LeadsPage() {
                           </td>
                           <td className="px-4 py-3 text-slate-700">{lead.lead_phone ?? '—'}</td>
                           <td className="px-4 py-3 capitalize text-slate-700">{lead.platform}</td>
+                          <td className="min-w-48 max-w-xs px-4 py-3">
+                            {lead.ad_name && <p className="break-words font-medium text-slate-900">{lead.ad_name}</p>}
+                            <p className="break-all text-xs text-slate-500">
+                              {lead.ad_id ? 'Ad ID ' + lead.ad_id : 'Ad ID unavailable'}
+                            </p>
+                          </td>
                           <td className="px-4 py-3">
                             <DeliveryStatus sentAt={lead.tenant_notified_at} error={lead.tenant_notify_error} />
                           </td>
