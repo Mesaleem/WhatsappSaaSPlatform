@@ -157,7 +157,7 @@ class SocialAdsRedTeamTest extends TestCase
         $launch = $this->actingAs($user)->postJson('/api/social/ads/launch', [
             'campaign_name' => 'x', 'objective' => 'LEAD_GENERATION', 'daily_budget' => 1e12, 'cpl_threshold' => 1e12,
             'targeting_specs' => ['countries' => ['IN'], 'age_min' => 18, 'age_max' => 45],
-            'creative' => ['headline' => 'h', 'primary_text' => 'p', 'lead_gen_form_id' => '123'],
+            'creative' => ['headline' => 'h', 'primary_text' => 'p', 'link_url' => 'https://property.example.test/sai-crest', 'lead_gen_form_id' => '123'],
         ]);
         $launch->assertStatus(422);
         $this->assertStringNotContainsStringIgnoringCase('insert into', (string) $launch->getContent());

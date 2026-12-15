@@ -261,8 +261,9 @@ class MetaAdsService
             $payload['creative']['video_url'] ??= $payload['creative']['image_url'];
             $payload['creative']['image_url'] = null;
         }
-        if (in_array($payload['objective'], self::WEBSITE_OBJECTIVES, true) && empty($payload['creative']['link_url'])) {
-            throw new RuntimeException('Enter the website address people go to when they tap the ad.');
+        // Lead ads keep their ON_AD destination but need an external creative link too.
+        if (in_array($payload['objective'], [...self::WEBSITE_OBJECTIVES, 'LEAD_GENERATION'], true) && empty($payload['creative']['link_url'])) {
+            throw new RuntimeException('Enter the advertiser’s website or landing page URL.');
         }
         if ($payload['objective'] === 'SALES' && (empty($payload['pixel_id']) || empty($payload['conversion_event']))) {
             throw new RuntimeException('A sales ad needs the Meta pixel on your website and the event to count (e.g. Purchase).');
@@ -1595,10 +1596,7 @@ class MetaAdsService
         // [Hypothesis]: object_story_spec.link_data.picture accepts a
         // public image URL directly per Meta's documented AdCreative
         // contract, avoiding a separate /act_X/adimages upload step.
-        // VIDEO creative is a disclosed gap in this phase — Meta's video
-        // ads require the file to be uploaded via /act_X/advideos first
-        // and referenced by the returned video_id, not a bare URL; that
-        // upload pipeline is not implemented here (see the audit report).
+        // Video creatives are uploaded separately in createVideoCreative().
         // Step 4: WHATSAPP_MESSAGE is the documented CTA type for
         // Click-to-WhatsApp creatives — [Hypothesis], same disclosure
         // tier as the rest of this method. The 'link' field is left
@@ -1613,9 +1611,8 @@ class MetaAdsService
         $allowedCtas = self::CALL_TO_ACTIONS[$objective] ?? ['LEARN_MORE'];
         $cta = in_array($creative['call_to_action'] ?? null, $allowedCtas, true) ? $creative['call_to_action'] : $allowedCtas[0];
 
-        // 2026-12-02: Traffic / Sales (and Awareness when given) go to the advertiser's website; it used to
-        // be the Facebook Page for every objective, so a "site visits" ad never reached the site.
-        $link = ! empty($creative['link_url']) && ! in_array($objective, ['LEAD_GENERATION', 'MESSAGES', 'CLICK_TO_WHATSAPP'], true)
+        // For lead ads the link identifies the advertiser's site. The CTA still opens the instant form.
+        $link = ! empty($creative['link_url']) && ! in_array($objective, ['MESSAGES', 'CLICK_TO_WHATSAPP'], true)
             ? (string) $creative['link_url']
             : 'https://www.facebook.com/'.$page->provider_id;
 
@@ -1690,7 +1687,7 @@ class MetaAdsService
         }
 
         $value = match (true) {
-            $objective === 'LEAD_GENERATION' && ! empty($creative['lead_gen_form_id']) => ['lead_gen_form_id' => (string) $creative['lead_gen_form_id']],
+            $objective === 'LEAD_GENERATION' && ! empty($creative['lead_gen_form_id']) => ['lead_gen_form_id' => (string) $creative['lead_gen_form_id'], 'link' => $link],
             $objective === 'CLICK_TO_WHATSAPP' => ['app_destination' => 'WHATSAPP'],
             default => ['link' => $link],
         };

@@ -84,7 +84,7 @@ class AdsBudgetScheduleTest extends TestCase
         return array_replace_recursive([
             'campaign_name' => 'Diwali', 'objective' => 'LEAD_GENERATION', 'daily_budget' => 500,
             'targeting_specs' => ['countries' => ['IN'], 'age_min' => 18, 'age_max' => 45],
-            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy', 'lead_gen_form_id' => '777000111'],
+            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy', 'link_url' => 'https://property.example.test/sai-crest', 'lead_gen_form_id' => '777000111'],
         ], $overrides);
     }
 

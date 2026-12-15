@@ -71,6 +71,8 @@ async function stepOne(user: ReturnType<typeof userEvent.setup>, budget = '500')
 }
 
 async function stepThree(user: ReturnType<typeof userEvent.setup>) {
+  const site = screen.queryByLabelText('Website address');
+  if (site) fireEvent.change(site, { target: { value: 'https://property.example.test' } });
   await user.type(screen.getByPlaceholderText('Get a Free Quote Today'), 'Book a visit');
   await user.type(screen.getByPlaceholderText('Tell people why they should tap your ad…'), 'Limited slots');
 }

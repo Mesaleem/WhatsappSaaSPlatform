@@ -206,7 +206,7 @@ class AdDraftsPickersElephantTest extends TestCase
             'campaign_name' => 'Elephant', 'objective' => 'LEAD_GENERATION', 'daily_budget' => 99,
             'start_time' => now()->addHour()->setTimezone('Asia/Kolkata')->format('Y-m-d\TH:i:sP'),
             'targeting_specs' => ['countries' => ['IN'], 'age_min' => 25, 'age_max' => 50],
-            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy', 'lead_gen_form_id' => '555'],
+            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy', 'link_url' => 'https://property.example.test/sai-crest', 'lead_gen_form_id' => '555'],
             'ad_account_id' => $adAccount, 'facebook_page_id' => $page, 'draft_id' => $draft,
         ]), 16)->assertCreated();
 

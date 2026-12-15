@@ -39,6 +39,7 @@ class AdAssetPickerTest extends TestCase
             return match (true) {
                 str_ends_with($path, '/campaigns') => Http::response(['id' => "CMP-{$n}"]),
                 str_ends_with($path, '/adsets') => Http::response(['id' => "SET-{$n}"]),
+                str_ends_with($path, '/advideos') => Http::response(['id' => "VID-{$n}"]),
                 str_ends_with($path, '/adcreatives') => Http::response(['id' => "CR-{$n}"]),
                 str_ends_with($path, '/ads') => Http::response(['id' => "AD-{$n}"]),
                 str_ends_with($path, '/leadgen_forms') => Http::response(['data' => [['id' => '555', 'name' => 'Form of '.$path, 'status' => 'ACTIVE']]]),
@@ -86,7 +87,7 @@ class AdAssetPickerTest extends TestCase
         return array_replace_recursive([
             'campaign_name' => 'Sai Crest', 'objective' => 'LEAD_GENERATION', 'daily_budget' => 99,
             'targeting_specs' => ['countries' => ['IN'], 'age_min' => 25, 'age_max' => 50],
-            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy', 'lead_gen_form_id' => '555'],
+            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy', 'link_url' => 'https://property.example.test/sai-crest', 'lead_gen_form_id' => '555'],
         ], $overrides);
     }
 
@@ -110,6 +111,18 @@ class AdAssetPickerTest extends TestCase
         $this->assertStringNotContainsString('EAA-token', $response->getContent());
     }
 
+    public function test_a_lead_ad_requires_an_external_url_before_any_meta_write(): void
+    {
+        [$account] = $this->tenant();
+        $this->actingAs($this->user($account));
+        foreach ([null, 'https://www.facebook.com/page', 'https://fb.me/abc', 'https://instagram.com/page'] as $url) {
+            $this->postJson('/api/social/ads/launch', $this->payload(['creative' => ['link_url' => $url]]))
+                ->assertStatus(422)->assertJsonValidationErrors('creative.link_url');
+        }
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('ad_campaigns', 0);
+    }
+
     public function test_a_launch_runs_on_the_chosen_ad_account_page_and_the_instagram_linked_to_that_page(): void
     {
         [$account, $assets] = $this->tenant();
@@ -124,9 +137,25 @@ class AdAssetPickerTest extends TestCase
         $this->assertSame($assets['ad2']->id, $campaign->launch_spec['ad_account_id']);
 
         $this->assertStringContainsString('/act_SECOND-', $this->posts('/campaigns')[0]->url());
+        $this->assertSame('ON_AD', $this->posts('/adsets')[0]->data()['destination_type']);
         $story = json_decode((string) $this->posts('/adcreatives')[0]->data()['object_story_spec'], true);
+        $this->assertSame('https://property.example.test/sai-crest', $story['link_data']['link']);
+        $this->assertSame('555', $story['link_data']['call_to_action']['value']['lead_gen_form_id']);
         $this->assertSame($assets['page2']->provider_id, $story['page_id']);
         $this->assertSame($assets['ig2']->provider_id, $story['instagram_user_id'] ?? $story['instagram_actor_id'] ?? null);
+    }
+
+    public function test_lead_video_cta_includes_the_external_url_and_instant_form(): void
+    {
+        [$account] = $this->tenant();
+        $this->actingAs($this->user($account))->postJson('/api/social/ads/launch', $this->payload([
+            'creative' => ['video_url' => 'https://property.example.test/video.mp4', 'image_url' => 'https://property.example.test/cover.jpg'],
+        ]))->assertCreated();
+
+        $story = json_decode((string) $this->posts('/adcreatives')[0]->data()['object_story_spec'], true);
+        $value = $story['video_data']['call_to_action']['value'];
+        $this->assertSame('https://property.example.test/sai-crest', $value['link']);
+        $this->assertSame('555', $value['lead_gen_form_id']);
     }
 
     public function test_without_a_choice_the_first_connected_ad_account_and_page_are_used_as_before(): void

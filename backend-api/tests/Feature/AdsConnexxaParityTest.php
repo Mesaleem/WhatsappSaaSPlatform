@@ -86,7 +86,7 @@ class AdsConnexxaParityTest extends TestCase
         return [
             'campaign_name' => 'Diwali', 'objective' => $objective, 'daily_budget' => 500,
             'targeting_specs' => ['countries' => ['IN'], 'age_min' => 18, 'age_max' => 45],
-            'creative' => $creative + ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy'] + ($objective === 'LEAD_GENERATION' ? ['lead_gen_form_id' => '777000111'] : []),
+            'creative' => $creative + ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy'] + ($objective === 'LEAD_GENERATION' ? ['link_url' => 'https://property.example.test/sai-crest', 'lead_gen_form_id' => '777000111'] : []),
         ];
     }
 

@@ -99,10 +99,24 @@ describe('Ad account and Page pickers', () => {
     await user.type(screen.getByPlaceholderText('Tell people why they should tap your ad…'), 'Limited units');
     await waitFor(() => expect(screen.getByRole('option', { name: 'PR form' })).toBeTruthy());
     expect(ads.leadForms).toHaveBeenLastCalledWith(22);
+    await user.selectOptions(screen.getByLabelText('Instant form'), '900');
+    const launch = screen.getByRole('button', { name: /launch campaign/i });
+    await user.click(launch);
+    expect(screen.getByRole('alert')).toHaveTextContent('website address');
+    const site = screen.getByLabelText('Website address');
+    await user.type(site, 'https://www.facebook.com/property');
+    await user.click(launch);
+    expect(screen.getByRole('alert')).toHaveTextContent('external website');
+    expect(ads.launch).not.toHaveBeenCalled();
+    await user.clear(site);
+    await user.paste('https://property.example.test/sai-crest');
 
     await user.click(screen.getByRole('button', { name: /launch campaign/i }));
     await waitFor(() => expect(ads.launch).toHaveBeenCalledTimes(1));
     expect(ads.launch.mock.calls[0][0]).toMatchObject({ ad_account_id: 12, facebook_page_id: 22 });
+    expect(ads.launch.mock.calls[0][0].creative).toMatchObject({
+      link_url: 'https://property.example.test/sai-crest', lead_gen_form_id: '900',
+    });
   });
 
   it('shows no pickers when only one ad account and one Page are connected', async () => {
@@ -129,6 +143,7 @@ describe('Drafts', () => {
     ads.drafts.mockResolvedValue([draft]);
     ads.draft.mockResolvedValue({ ...draft, form: {
       campaign_name: draft.name, daily_budget: '99', locations: [...cities, area], headline: 'Visit', primary_text: 'Book now',
+      link_url: 'https://property.example.test/sai-crest',
     } });
     ads.saveDraft.mockResolvedValue(draft);
     ads.launch.mockRejectedValueOnce({ response: { status: 422, data: { message } } });

@@ -84,6 +84,8 @@ async function fillAndLaunch(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await user.type(screen.getByPlaceholderText('Get a Free Quote Today'), 'Book a visit');
+  await user.click(screen.getByLabelText('Website address'));
+  await user.paste('https://property.example.test');
   await user.type(screen.getByPlaceholderText('Tell people why they should tap your ad…'), 'Limited slots this week');
   await user.click(screen.getByRole('button', { name: /launch campaign/i }));
 }

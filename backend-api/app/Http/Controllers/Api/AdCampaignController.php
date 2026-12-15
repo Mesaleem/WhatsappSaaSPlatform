@@ -149,16 +149,24 @@ class AdCampaignController extends Controller
             'creative.welcome_message' => ['nullable', 'string', 'max:500'],
             'creative.autofill_message' => ['nullable', 'string', 'max:200'],
             // 2026-12-02: where a Traffic / Sales ad sends people, a video ad, and a Sales ad's pixel + event.
-            'creative.link_url' => ['nullable', 'required_if:objective,TRAFFIC,SALES', 'url:http,https', 'max:2048'],
+            'creative.link_url' => ['nullable', 'required_if:objective,LEAD_GENERATION,TRAFFIC,SALES', 'url:http,https', 'max:2048'],
             'creative.video_url' => ['nullable', 'url', 'max:2048'],
             'pixel_id' => ['nullable', 'required_if:objective,SALES', 'string', 'max:64', 'regex:/^[0-9]+$/'],
             'conversion_event' => ['nullable', 'required_if:objective,SALES', 'string', Rule::in(MetaAdsService::CONVERSION_EVENTS)],
         ], [
-            'creative.link_url.required_if' => 'Enter the website address people go to when they tap the ad.',
+            'creative.link_url.required_if' => 'Enter the advertiser’s website or landing page URL.',
             'pixel_id.required_if' => 'Choose the Meta pixel installed on your website.',
             'conversion_event.required_if' => 'Choose what counts as a sale (e.g. Purchase).',
         ]);
 
+        if ($data['objective'] === 'LEAD_GENERATION') {
+            $host = rtrim((string) parse_url($data['creative']['link_url'], PHP_URL_HOST), '.');
+            if (preg_match('/(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com)$/i', $host)) {
+                throw ValidationException::withMessages([
+                    'creative.link_url' => 'Use an external website or landing page for this lead ad, not a Facebook or Instagram link.',
+                ]);
+            }
+        }
         self::assertHasLocation($data);
         $data = self::normalizeSchedule($data);
 

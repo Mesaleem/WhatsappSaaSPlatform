@@ -287,6 +287,9 @@ function LaunchWizardModal({
 }) {
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<WizardState>(() => ({ ...WIZARD_DEFAULTS, ...initial }));
+  const showWebsite = !['MESSAGES', 'CLICK_TO_WHATSAPP'].includes(form.objective);
+  const leadAd = form.objective === 'LEAD_GENERATION';
+  const needsWebsite = leadAd || WEBSITE_OBJECTIVES.includes(form.objective);
   // 2026-12-13 (owner): save the form as a draft at any step, to launch it later.
   const [draftId, setDraftId] = useState<number | null>(initialDraftId);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
@@ -539,7 +542,18 @@ function LaunchWizardModal({
     if (step === 2) {
       if (!form.headline.trim()) return 'Headline is required.';
       if (!form.primary_text.trim()) return 'Primary text is required.';
-      const link = form.link_url.trim();
+      const link = showWebsite ? form.link_url.trim() : '';
+      if (leadAd) {
+        let host = '';
+        try {
+          host = new URL(link).hostname.replace(/\.+$/, '');
+        } catch {
+          return 'Enter the advertiser’s website address or landing page URL, including https://.';
+        }
+        if (/(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com)$/i.test(host)) {
+          return 'Use an external website or landing page for this lead ad, not a Facebook or Instagram link.';
+        }
+      }
       if (WEBSITE_OBJECTIVES.includes(form.objective) && !link) return 'Enter the website address people go to when they tap the ad.';
       if (link && !/^https?:\/\/[^\s.]+\.[^\s]+$/i.test(link)) return 'The website address must start with https:// (e.g. https://www.yoursite.com/offer).';
     }
@@ -589,7 +603,7 @@ function LaunchWizardModal({
         // 2026-12-02: a video ad sends the video (and its optional cover as image_url).
         image_url: form.media_type === 'video' ? form.cover_url : form.media_url,
         video_url: form.media_type === 'video' ? form.media_url : null,
-        link_url: form.link_url.trim() && !['LEAD_GENERATION', 'MESSAGES', 'CLICK_TO_WHATSAPP'].includes(form.objective) ? form.link_url.trim() : null,
+        link_url: showWebsite ? form.link_url.trim() || null : null,
         headline: form.headline.trim(),
         primary_text: form.primary_text.trim(),
         call_to_action: form.call_to_action,
@@ -1274,9 +1288,9 @@ function LaunchWizardModal({
                     <AdCreativeSpecs placements={form.placement_mode === 'manual' ? form.placements : []} imageSize={form.image_size} mediaType={form.media_type} />
                   </div>
                 </div>
-                {!['LEAD_GENERATION', 'MESSAGES', 'CLICK_TO_WHATSAPP'].includes(form.objective) && (
+                {showWebsite && (
                   <label className="block text-sm font-medium text-slate-700">
-                    Website address {WEBSITE_OBJECTIVES.includes(form.objective) ? <span className="text-red-500">*</span> : <span className="font-normal text-slate-400">(optional)</span>}
+                    Website address {needsWebsite ? <span className="text-red-500">*</span> : <span className="font-normal text-slate-400">(optional)</span>}
                     <input
                       type="url"
                       aria-label="Website address"
@@ -1286,7 +1300,9 @@ function LaunchWizardModal({
                       placeholder="https://www.yoursite.com/offer"
                     />
                     <span className="mt-1 block text-xs font-normal text-slate-500">
-                      {form.objective === 'AWARENESS' ? 'Where the button goes. Empty = your Facebook Page.' : 'People who tap the ad land here (your website or landing page).'}
+                      {leadAd
+                        ? 'Enter your external website or project landing page. The ad button still opens your selected instant form.'
+                        : form.objective === 'AWARENESS' ? 'Where the button goes. Empty = your Facebook Page.' : 'People who tap the ad land here (your website or landing page).'}
                     </span>
                     {fieldError('creative.link_url') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('creative.link_url')}</p>}
                   </label>

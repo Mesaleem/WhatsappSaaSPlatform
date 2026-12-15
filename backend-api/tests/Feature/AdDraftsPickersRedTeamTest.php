@@ -94,7 +94,7 @@ class AdDraftsPickersRedTeamTest extends TestCase
         return array_replace_recursive([
             'campaign_name' => 'Sai Crest', 'objective' => 'LEAD_GENERATION', 'daily_budget' => 99,
             'targeting_specs' => ['countries' => ['IN'], 'age_min' => 25, 'age_max' => 50],
-            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy', 'lead_gen_form_id' => '555'],
+            'creative' => ['image_url' => null, 'headline' => 'Hi', 'primary_text' => 'Buy', 'link_url' => 'https://property.example.test/sai-crest', 'lead_gen_form_id' => '555'],
         ], $overrides);
     }
 
