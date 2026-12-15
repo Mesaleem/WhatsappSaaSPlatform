@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   BarChart3,
+  CalendarClock,
   ExternalLink,
   Loader2,
   Pause,
@@ -1625,12 +1626,38 @@ function wizardFromCampaign(campaign: AdCampaign): Partial<WizardState> {
   };
 }
 
-/** "₹500 / day" or "₹5,000 total · ends 22 Oct". */
 function budgetSummary(campaign: AdCampaign): string {
-  const end = campaign.end_time ? ` · ends ${new Date(campaign.end_time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : '';
   return campaign.budget_type === 'lifetime'
-    ? `${formatMoney(campaign.lifetime_budget ?? 0, campaign.currency)} total${end}`
-    : `${formatMoney(campaign.daily_budget, campaign.currency)} / day${end}`;
+    ? `${formatMoney(campaign.lifetime_budget ?? 0, campaign.currency)} total`
+    : `${formatMoney(campaign.daily_budget, campaign.currency)} / day`;
+}
+
+const scheduleFormat = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric',
+  hour: 'numeric', minute: '2-digit', hour12: true,
+});
+
+function scheduleTime(iso: string) {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return 'Time unavailable';
+  return <time dateTime={iso}>{scheduleFormat.format(date)} IST</time>;
+}
+
+function CampaignSchedule({ campaign }: { campaign: AdCampaign }) {
+  if (campaign.status !== 'ACTIVE' && campaign.status !== 'PAUSED') return null;
+  return (
+    <div className="mt-1.5 flex items-start gap-1.5 text-xs leading-5 text-slate-600">
+      <CalendarClock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+      <div>
+        {campaign.start_time ? (
+          <p>Scheduled start: {scheduleTime(campaign.start_time)}</p>
+        ) : (
+          <p>No scheduled start{campaign.created_at && <> · Submitted {scheduleTime(campaign.created_at)}</>}</p>
+        )}
+        <p>{campaign.end_time ? <>Scheduled end: {scheduleTime(campaign.end_time)}</> : 'No end date'}</p>
+      </div>
+    </div>
+  );
 }
 
 /** Why a paused campaign is not delivering, in plain words — or null. */
@@ -2353,6 +2380,7 @@ export default function MetaAdsPage() {
                           <p className="text-xs" style={{ color: indigo.muted }}>
                             {AD_OBJECTIVE_LABELS[campaign.objective]} · {budgetSummary(campaign)}
                           </p>
+                          <CampaignSchedule campaign={campaign} />
                         </td>
                         <td className="px-4 py-3">
                           <span
@@ -2360,6 +2388,13 @@ export default function MetaAdsPage() {
                           >
                             {campaign.status}
                           </span>
+                          {campaign.status === 'ACTIVE' && (
+                            <p className="mt-1 max-w-[190px] text-xs text-slate-500">
+                              {campaign.impressions > 0
+                                ? `${campaign.impressions.toLocaleString('en-IN')} impressions recorded`
+                                : 'Campaign enabled. Check delivery in Meta Ads Manager.'}
+                            </p>
+                          )}
                           {campaign.auto_paused_at && (
                             <p className="mt-1 max-w-[180px] text-xs text-amber-600" title={campaign.auto_pause_reason ?? undefined}>
                               Auto-paused: {campaign.auto_pause_reason}

@@ -303,13 +303,38 @@ describe('Running campaigns (Phase B)', () => {
     },
   } as AdCampaign;
 
+  it('shows scheduled times in IST across midnight and separates enabled status from delivery', async () => {
+    ads.list.mockResolvedValue(asCampaignPage([{
+      ...ended, status: 'ACTIVE', has_ended: false, meta_stop_status: null, impressions: 0,
+      start_time: '2026-12-15T06:00:00Z', end_time: '2026-12-16T19:30:00Z',
+    }]));
+    renderPage();
+    const row = (await screen.findByText('Diwali')).closest('tr')!;
+    expect(row).toHaveTextContent(/Scheduled start: 15 Dec 2026,? 11:30 am IST/i);
+    expect(row).toHaveTextContent(/Scheduled end: 17 Dec 2026,? 1:00 am IST/i);
+    expect(row).toHaveTextContent('Check delivery in Meta Ads Manager');
+  });
+
+  it('labels immediate launches without inventing the first impression time', async () => {
+    ads.list.mockResolvedValue(asCampaignPage([{
+      ...ended, status: 'ACTIVE', has_ended: false, meta_stop_status: null, end_time: null,
+    }]));
+    renderPage();
+    const row = (await screen.findByText('Diwali')).closest('tr')!;
+    expect(row).toHaveTextContent(/Submitted 25 Sept? 2026,? 10:00 am IST/i);
+    expect(row).toHaveTextContent('No end date');
+    expect(row).toHaveTextContent('1,000 impressions recorded');
+    expect(row).not.toHaveTextContent('Scheduled start');
+  });
+
   it('says why a finished campaign stopped, and Run again starts a filled-in copy', async () => {
     ads.list.mockResolvedValue(asCampaignPage([ended]));
     const user = userEvent.setup();
     renderPage();
 
     expect(await screen.findByTestId('ad-stop-note-41')).toHaveTextContent('Finished — its end date has passed');
-    expect(screen.getByText(/₹5,000\.00 total · ends/)).toBeTruthy();
+    expect(screen.getByText(/₹5,000\.00 total/)).toBeTruthy();
+    expect(screen.getByText(/Scheduled end/)).toHaveTextContent(/1 Oct 2026,? 10:00 am IST/i);
 
     await user.click(screen.getByRole('button', { name: 'Run again' }));
     expect(await screen.findByTestId('launch-wizard')).toBeTruthy();
