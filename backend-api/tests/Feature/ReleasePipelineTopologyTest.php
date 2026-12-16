@@ -62,7 +62,7 @@ class ReleasePipelineTopologyTest extends TestCase
     {
         $on = $this->workflow['on'] ?? $this->workflow[true] ?? [];
         $this->assertArrayHasKey('pull_request', $on);
-        $this->assertSame(['main'], $on['push']['branches']);
+        $this->assertEqualsCanonicalizing(['main', 'master'], $on['push']['branches']);
     }
 
     public function test_the_sqlite_job_runs_the_gate_the_full_suite_and_a_migration_rehearsal(): void

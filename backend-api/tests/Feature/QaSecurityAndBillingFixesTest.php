@@ -159,6 +159,22 @@ class QaSecurityAndBillingFixesTest extends TestCase
 
     // ---------------------------------------------------------------- A5: agent limits
 
+    public function test_subscription_edits_validate_the_unchanged_boundary_and_quota_updates_the_current_term(): void
+    {
+        [, , $client] = $this->agentWithClient();
+        $admin = User::factory()->create(['account_id' => null, 'is_active' => true]);
+        $admin->assignRole('super_admin');
+        $this->actingAs($admin);
+        $url = '/api/admin/accounts/'.$client->id;
+        $term = $client->currentSubscription;
+        $this->putJson($url.'/subscription', ['expires_at' => $term->starts_at->toDateTimeString()])
+            ->assertUnprocessable()->assertJsonValidationErrors('expires_at');
+        $this->putJson($url.'/subscription', ['starts_at' => $term->expires_at->copy()->addDay()->toDateTimeString()])
+            ->assertUnprocessable()->assertJsonValidationErrors('expires_at');
+        $this->putJson($url.'/quota', ['total_allocated_messages' => 2000])->assertOk();
+        $this->assertEquals(2000, $term->refresh()->total_allocated_messages);
+    }
+
     public function test_an_agent_cannot_edit_a_subscription_directly(): void
     {
         [, $agent, $client] = $this->agentWithClient();

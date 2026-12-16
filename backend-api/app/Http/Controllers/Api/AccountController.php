@@ -1106,6 +1106,15 @@ class AccountController extends Controller
             'expires_at' => ['sometimes', 'date'],
         ]);
 
+        if (isset($data['starts_at']) || isset($data['expires_at'])) {
+            $start = $data['starts_at'] ?? $subscription->starts_at;
+            $end = $data['expires_at'] ?? $subscription->expires_at;
+            if ($start && $end && \Illuminate\Support\Carbon::parse($end)->lte(\Illuminate\Support\Carbon::parse($start))) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'expires_at' => 'Expiry must be after the subscription start.',
+                ]);
+            }
+        }
         $billingModel = $data['billing_model'] ?? $subscription->billing_model;
 
         if (
@@ -1173,24 +1182,23 @@ class AccountController extends Controller
         ]);
 
         $agentScopeId = $this->callerAgentScopeId($request);
-        if ($agentScopeId !== null) {
-            $agentAccount = Account::findOrFail($agentScopeId);
-            $this->quotaService->assertWithinPool($agentAccount, $data['total_allocated_messages'], $account->id);
-        }
-
-        $subscription = $account->currentSubscription;
-
-        if (! $subscription) {
-            return response()->json([
-                'message' => 'This account has no subscription to allocate a quota against.',
-            ], 404);
-        }
-
-        $subscription->total_allocated_messages = $data['total_allocated_messages'];
-        $subscription->save();
-        $subscription->refreshStatus();
-
-        return response()->json($subscription->fresh());
+        return DB::transaction(function () use ($agentScopeId, $account, $data, $request) {
+            // Serialize allocations across all customers of the same agent before reading usage.
+            $poolId = $agentScopeId ?? $account->agent_id;
+            $pool = $poolId ? Account::lockForUpdate()->findOrFail($poolId) : null;
+            $client = Account::lockForUpdate()->findOrFail($account->id);
+            $this->assertCallerCanAccessAccount($request, $client);
+            abort_if($client->agent_id != $account->agent_id, 409, 'Account ownership changed. Refresh and retry.');
+            $subscription = $client->currentSubscription()->lockForUpdate()->first();
+            abort_unless($subscription, 404, 'This account has no subscription to allocate a quota against.');
+            if ($agentScopeId !== null) {
+                $this->quotaService->assertWithinPool($pool, $data['total_allocated_messages'], $client->id);
+            }
+            $subscription->total_allocated_messages = $data['total_allocated_messages'];
+            $subscription->save();
+            $subscription->refreshStatus();
+            return response()->json($subscription->fresh());
+        }, 3);
     }
 
     /**

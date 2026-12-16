@@ -59,6 +59,7 @@ class CriticalRouteAuthorizationSweepTest extends TestCase
         'PUT api/internal/whatsapp-auth/{accountId}' => 'internal.secret',
         'DELETE api/internal/whatsapp-auth/{accountId}' => 'internal.secret',
         'GET api/media/social/{path}' => 'public media (path is validated by the controller)',
+        'GET api/landing/{slug}' => 'throttle:120,1 published ad pages and privacy policies only',
         'GET api/social/callback/{provider}' => 'throttle:meta-webhook + signed OAuth state',
         'GET api/social/webhook/{provider}' => 'throttle:meta-webhook + verify token',
         'POST api/social/webhook/{provider}' => 'throttle:meta-webhook + HMAC signature',

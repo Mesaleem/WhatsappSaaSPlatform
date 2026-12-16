@@ -109,6 +109,25 @@ class AdCopywriterMeteredAiTest extends TestCase
         'intent' => 'Request an appointment', 'format' => 'single', 'include_form' => true,
     ];
 
+    public function test_campaign_advice_is_tenant_scoped_metered_and_has_no_lead_or_campaign_names(): void
+    {
+        $this->openAiAnswers(answer: ['performance' => 'Check clicks', 'budget' => 'Hold', 'audience' => 'Test broad', 'creative' => 'Test headline']);
+        $account = $this->tenant();
+        $campaign = \App\Models\AdCampaign::create(['account_id' => $account->id, 'name' => 'Private name',
+            'objective' => 'LEAD_GENERATION', 'status' => 'ACTIVE', 'daily_budget' => 100]);
+        $url = '/api/social/ai/analyse';
+        $input = ['campaign_id' => $campaign->id];
+        $this->actingAs($this->user($this->tenant()))->postJson($url, $input)->assertNotFound();
+        $this->actingAs($this->user($account))->postJson($url, $input)->assertUnprocessable();
+        Http::assertNothingSent();
+        \App\Models\AdCampaignDailyMetric::create(['account_id' => $account->id, 'ad_campaign_id' => $campaign->id,
+            'metric_date' => now()->toDateString(), 'spend' => 50, 'clicks' => 3, 'leads' => 1, 'impressions' => 250]);
+        $this->postJson($url, $input)->assertOk()->assertJsonPath('data.advice.budget', 'Hold');
+        Http::assertSent(fn ($r) => !str_contains(json_encode($r['messages']), 'Private name'));
+        $this->assertSame([98, 0], $this->balance($account));
+        $this->assertEquals(100, $campaign->refresh()->daily_budget);
+    }
+
     public function test_autofill_gives_an_industry_specific_editable_form_and_only_charges_once(): void
     {
         $draft = ['headline' => 'Request a dental appointment', 'primary_text' => 'Ask about your first check-up.',

@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class AgentCommission extends Model
 {
-    public const STATUSES = ['confirmed', 'reversed'];
+    public const STATUSES = ['confirmed', 'pending', 'rejected', 'reversed'];
 
     protected $fillable = [
         'agent_account_id',

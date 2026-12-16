@@ -41,7 +41,8 @@ final class AdInstantFormController extends Controller
             'consent.required' => ['required_with:consent', 'boolean'],
             'otp' => ['required', 'in:NOT_ENABLED,OTP_REQUIRED,OTP_OPTIONAL'],
             'questions' => ['sometimes', 'array', 'list', 'max:5'],
-            'questions.*' => ['array:label,options'],
+            'questions.*' => ['array:label,options,conditional_questions_group_id'],
+            'questions.*.conditional_questions_group_id' => ['sometimes', 'string', 'regex:/^[1-9][0-9]{0,31}$/D'],
             'questions.*.label' => ['required', 'string', 'max:100', 'distinct:ignore_case'],
             'questions.*.options' => ['sometimes', 'array', 'list', 'min:2', 'max:10'],
             'questions.*.options.*' => ['required', 'string', 'max:80'],
@@ -74,6 +75,12 @@ final class AdInstantFormController extends Controller
         }
         foreach ($data['questions'] ?? [] as $i => $question) {
             $item = ['type' => 'CUSTOM', 'key' => "custom_$i", 'label' => $question['label']];
+            if (isset($question['conditional_questions_group_id'])) {
+                if (isset($question['options'])) {
+                    throw ValidationException::withMessages(["questions.$i.options" => 'Use a Meta conditional group or manual choices.']);
+                }
+                $item['conditional_questions_group_id'] = $question['conditional_questions_group_id'];
+            }
             if (isset($question['options'])) {
                 $options = $question['options'];
                 if (count(array_unique(array_map('mb_strtolower', $options))) !== count($options)) {

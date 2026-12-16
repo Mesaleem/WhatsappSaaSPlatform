@@ -41,6 +41,7 @@ import SocialReconnectNotice from '../../components/social/SocialReconnectNotice
 import { META_SETUP_ITEMS } from '../../components/social/MetaSetupGuide';
 import MetaPaymentSteps from '../../components/social/MetaPaymentSteps';
 import MetaOpportunities, { AccountScore } from '../../components/social/MetaOpportunities';
+import CampaignAdvice from '../../components/social/CampaignAdvice';
 import { indigo, activeGradient } from '../../theme/signalIndigo';
 import { AD_CONVERSION_EVENT_LABELS, AD_CTA_LABELS, AD_CTAS_BY_OBJECTIVE, AD_GENDER_LABELS, AD_OBJECTIVE_HELP, AD_OBJECTIVE_LABELS, AD_PLACEMENT_GROUPS, AD_PLACEMENT_LABELS, WEBSITE_OBJECTIVES, formatAdMoney } from '../../types/ads';
 import type { AdAccountInfo, AdAssets, AdBudgetType, AdCallToAction, AdCampaign, AdCampaignDraft,AdConversionEvent, AdCustomLocation, AdDetailedTargeting, AdGender, AdLocation, AdObjective, AdPixel, AdPlacement, LaunchCampaignPayload, TargetingSpecs } from '../../types/ads';
@@ -2547,6 +2548,7 @@ export default function MetaAdsPage() {
                             {AD_OBJECTIVE_LABELS[campaign.objective]} · {budgetSummary(campaign)}
                           </p>
                           <CampaignSchedule campaign={campaign} />
+                          {canLaunchAds && ['ACTIVE', 'PAUSED'].includes(campaign.status) && <CampaignAdvice key={campaign.id} id={campaign.id} />}
                           {(campaign.status === 'ACTIVE' || campaign.status === 'PAUSED') && (
                             <p className="mt-1 text-xs text-slate-500">
                               WapHub · {campaign.status === 'ACTIVE' ? 'Campaign enabled' : 'Campaign paused'}
@@ -2603,6 +2605,7 @@ export default function MetaAdsPage() {
                             <button
                               type="button"
                               onClick={() => runAgain(campaign)}
+                              title="Duplicate and edit the campaign and creative before launching a new ad"
                               className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
                             >
                               Run again

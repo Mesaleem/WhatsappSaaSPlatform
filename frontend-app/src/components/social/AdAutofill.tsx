@@ -9,6 +9,18 @@ const action = 'rounded-lg bg-emerald-700 px-3 py-2 font-semibold text-white dis
 const intents = ['Qualified enquiry', 'Visit a physical location', 'Request an appointment', 'Request a quote',
   'Schedule a demo or trial', 'Request a callback', 'Booking enquiry', 'Other'];
 
+const angles = [
+  ['Local services', 'Explain the service area and what a quote covers. Ask which service is needed.'],
+  ['Education', 'Show how the course works and invite a demo. Ask about the preferred batch.'],
+  ['Retail & e-commerce', 'Lead with product utility and a buying occasion. Help the buyer compare variants.'],
+  ['Clinics & wellness', 'Describe appointment logistics. Avoid health claims and requests for medical details.'],
+  ['Salon & fitness', 'Highlight the experience and invite a trial or booking. Avoid body claims.'],
+  ['Restaurants', 'Set the scene for a meal. Highlight menu specifics and invite a booking.'],
+  ['Travel & hospitality', 'Explain the stay or itinerary. Ask about travel dates or group size.'],
+  ['B2B & software', 'Describe the workflow and the business problem, then suggest a relevant demo.'],
+  ['Property', 'Describe the location and configuration. Invite a visit without promising returns.'],
+];
+
 type Settings = { ai_language: string; ai_intent: string; ai_custom: string; ai_audience: string };
 
 export default function AdAutofill({ name, industry, offer, objective, tone, locations, format, cards, includeForm, apply, disabled, settings, edit }: {
@@ -25,7 +37,10 @@ export default function AdAutofill({ name, industry, offer, objective, tone, loc
   if (format === 'post') return <p className="mt-3 text-xs">The selected post supplies its own copy.</p>;
 
   const lead = objective === 'LEAD_GENERATION';
+  const [choice, choose] = useState({ industry, template: '' });
+  const template = choice.industry === industry ? choice.template : '';
   const brief: AdBrief = {
+    ...(template ? { template } : {}),
     business_name: name.trim(), target_industry: industry.trim(), target_goal: 'PAID_LEAD_AD',
     offer_details: offer.trim(), objective, language, tone, format, include_form: includeForm,
     intent: lead ? (intent === 'Other' ? custom.trim() : intent) : AD_OBJECTIVE_LABELS[objective],
@@ -50,6 +65,10 @@ export default function AdAutofill({ name, industry, offer, objective, tone, loc
       <p className="mt-1">Tailor the copy to {name || 'your business'} and review before applying. Uses AI credits. Nothing is published.</p>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
+      <label>Business template<select className={control} value={template} onChange={e => choose({ industry, template: e.target.value })}>
+        <option value="">Adapt to my business</option>
+        {angles.map(([label, angle]) => <option key={label} value={angle}>{label}</option>)}
+      </select>{template && <span className="text-slate-500">{template}</span>}</label>
       {lead && <label>Desired action<select className={control} value={intent} onChange={e => edit({ ai_intent: e.target.value })}>
         {intents.map(i => <option key={i}>{i}</option>)}</select></label>}
       {lead && intent === 'Other' && <label>What should the customer do?<input className={control} value={custom} maxLength={120} onChange={e => edit({ ai_custom: e.target.value })} /></label>}

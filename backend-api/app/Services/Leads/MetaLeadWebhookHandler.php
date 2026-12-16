@@ -390,7 +390,7 @@ class MetaLeadWebhookHandler
         $result = $this->send($account, $normalized, $message);
 
         if (! empty($result['success'])) {
-            $lead->forceFill(['tenant_notified_at' => now()])->save();
+            $lead->forceFill(['tenant_notified_at' => now(), 'tenant_notify_error' => null])->save();
         } else {
             $lead->forceFill(['tenant_notify_error' => $result['error'] ?? 'Send failed.'])->save();
         }
@@ -415,9 +415,30 @@ class MetaLeadWebhookHandler
         $result = $this->send($account, $normalizedLeadPhone, $message);
 
         if (! empty($result['success'])) {
-            $lead->forceFill(['lead_welcomed_at' => now()])->save();
+            $lead->forceFill(['lead_welcomed_at' => now(), 'lead_welcome_error' => null])->save();
         } else {
             $lead->forceFill(['lead_welcome_error' => $result['error'] ?? 'Send failed.'])->save();
+        }
+    }
+
+    /** Claim one failed notification before touching the provider. A lost response stays unconfirmed. */
+    public function retryNotice(Account $account, int $id, string $target): void
+    {
+        $owner = $target === 'owner';
+        $error = $owner ? 'tenant_notify_error' : 'lead_welcome_error';
+        $sent = $owner ? 'tenant_notified_at' : 'lead_welcomed_at';
+        $claim = 'Send unconfirmed. Check WhatsApp before contacting this recipient.';
+        $lead = \Illuminate\Support\Facades\DB::transaction(function () use ($account, $id, $error, $sent, $claim) {
+            $lead = Lead::forAccount($account->id)->where('provider', 'meta')->lockForUpdate()->findOrFail($id);
+            abort_if($lead->$sent || !$lead->$error || $lead->$error === $claim, 409, 'Only a failed message can be retried. Refresh this lead.');
+            $lead->forceFill([$error => $claim])->save();
+            return $lead;
+        });
+        $fields = ['name' => $lead->lead_name, 'phone' => $lead->lead_phone, 'email' => $lead->lead_email];
+        if ($owner) {
+            $this->notifyTenant($account, $lead, $fields);
+        } else {
+            $this->welcomeLead($account, $lead, PhoneNumberNormalizer::normalize((string) $lead->lead_phone), $fields);
         }
     }
 

@@ -7,6 +7,7 @@
 export type AdCopyTone = 'Urgent' | 'High-Converting' | 'Professional';
 
 export interface AdBrief extends GenerateAdCopyPayload {
+  template?: string;
   objective: import('./ads').AdObjective;
   format: import('./ads').AdFormat;
   card_count?: number;

@@ -184,6 +184,11 @@ class CrmImportExportTest extends TestCase
         $this->getJson($url.'?search=Private')->assertJsonPath('total', 0);
         $this->getJson($url.'?search='.$id)->assertJsonPath('total', 1);
         $this->getJson($url.'?search=Salon')->assertJsonPath('data.0.id', $ids[0]);
+        $campaign = AdCampaign::where('name', 'Salon appointments')->firstOrFail();
+        $this->getJson($url.'?campaign_id='.$campaign->id)->assertOk()->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.id', $ids[0]);
+        $this->getJson($url.'?campaign_id='.AdCampaign::forAccount($other->id)->value('id'))->assertNotFound();
+        $this->assertCount(2, $this->csv($this->get($url.'/export?campaign_id='.$campaign->id)->assertOk()));
         $csv = $this->csv($this->get($url.'/export?search=Salon')->assertOk());
         $this->assertCount(2, $csv);
         $this->assertSame(['Salon appointments - Ad', 'Salon appointments'], array_slice($csv[1], -2));

@@ -21,6 +21,11 @@ const BASE = '/social/ai';
  * LaunchWizardModal — "✨ Generate with AI").
  */
 const aiService = {
+  analyse(campaign_id: number, key = newIdempotencyKey('analysis')) {
+    return axiosInstance.post<{ data: { advice: Record<string, string>; days: number; through: string } }>(
+      BASE + '/analyse', { campaign_id }, { headers: { 'Idempotency-Key': key } }
+    ).then(res => creditsChanged(res.data.data));
+  },
   autofill(payload: AdBrief, idempotencyKey = newIdempotencyKey('autofill')) {
     return axiosInstance
       .post<{ data: { provider: string; draft: AiAdDraft } }>(`${BASE}/generate`, { ...payload, mode: 'autofill' },

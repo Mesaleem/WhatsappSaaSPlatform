@@ -40,6 +40,24 @@ class AdAssetPickerTest extends TestCase
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
             $n = ++$this->seq;
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            if (($query['fields'] ?? '') === 'id,name,campaign{id,name},effective_status') {
+                return Http::response(['data' => [
+                    ['id' => '111', 'name' => 'Video', 'campaign' => ['id' => '90', 'name' => 'School']],
+                    ['id' => '222', 'name' => 'Image', 'campaign' => ['id' => '90', 'name' => 'School']],
+                ]]);
+            }
+            if (($query['fields'] ?? '') === 'business{id}') {
+                return Http::response(['business' => ['id' => '99']]);
+            }
+            if (str_ends_with($path, '/99/ad_studies')) {
+                return Http::response(['id' => '1234']);
+            }
+            if (str_ends_with($path, '/1234/objectives')) {
+                return Http::response(['data' => [['id' => '4321']]]);
+            }
+            if (str_ends_with($path, '/4321')) {
+                return Http::response(['results' => ['high_performer_ids' => ['222']]]);
+            }
             if (str_ends_with($path, '/120252625572270544')) {
                 $this->assertSame('GET', $request->method());
                 $this->deliveryQueries[] = $query;
@@ -330,6 +348,30 @@ class AdAssetPickerTest extends TestCase
         Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
     }
 
+    public function test_library_is_read_only_scoped_and_paid_test_is_explicit_and_not_replayed(): void
+    {
+        [$account, $assets] = $this->tenant();
+        [, $other] = $this->tenant();
+        $this->actingAs($this->user($account));
+        $base = '/api/social/ads/library';
+        $input = ['ad_account_id' => $assets['ad2']->id];
+        $this->postJson($base.'/import', ['ad_account_id' => $other['ad2']->id])->assertNotFound();
+        $this->postJson($base.'/import', $input)->assertOk()->assertJsonPath('synced', 2);
+        $this->postJson($base.'/import', $input)->assertOk();
+        $this->getJson($base.'?'.http_build_query($input))->assertOk()->assertJsonCount(2, 'ads.data');
+        $this->assertDatabaseCount('ad_campaigns', 0);
+        $study = $input + ['name' => 'Demo', 'start' => time()+3600, 'end' => time()+86400, 'percent' => 20, 'ads' => ['111', '222']];
+        $this->postJson($base.'/studies', $study)->assertUnprocessable();
+        $study['confirm'] = true;
+        $this->postJson($base.'/studies', ['ads' => ['111', '333']] + $study)->assertUnprocessable();
+        $this->postJson($base.'/studies', $study)->assertCreated();
+        $this->postJson($base.'/studies', $study)->assertStatus(409);
+        $this->assertCount(1, $this->posts('/99/ad_studies'));
+        $this->assertSame(['222'], $this->posts('/99/ad_studies')[0]->data()['cells'][1]['ads']);
+        $id = \Illuminate\Support\Facades\DB::table('meta_creative_tests')->value('id');
+        $this->getJson($base.'/studies/'.$id.'?'.http_build_query($input))->assertJsonPath('high_performers', ['222']);
+    }
+
     public function test_business_form_fields_consent_and_completion_actions_are_validated(): void
     {
         [$account, $assets] = $this->tenant();
@@ -343,8 +385,10 @@ class AdAssetPickerTest extends TestCase
         $this->postJson($path, $input + ['completion' => 'CALL_BUSINESS'])->assertUnprocessable();
         Http::assertNothingSent();
         $this->postJson($path, $input + ['extra_fields' => ['COMPANY_NAME', 'JOB_TITLE'], 'completion' => 'CALL_BUSINESS',
+            'questions' => [['label' => 'Course', 'conditional_questions_group_id' => '1234']],
             'business_phone' => '+12025550123'])->assertCreated();
         $body = $this->posts('/leadgen_forms')[0]->data();
+        $this->assertSame('1234', $body['questions'][4]['conditional_questions_group_id']);
         $this->assertSame('COMPANY_NAME', $body['questions'][2]['type']);
         $this->assertFalse($body['custom_disclaimer']['checkboxes'][0]['is_checked_by_default']);
         $this->assertSame('+12025550123', $body['thank_you_page']['business_phone_number']);

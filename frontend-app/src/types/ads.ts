@@ -333,7 +333,7 @@ export interface InstantFormInput {
   email: 'none' | 'personal' | 'work';
   city: boolean;
   otp: 'NOT_ENABLED' | 'OTP_OPTIONAL' | 'OTP_REQUIRED';
-  questions: { label: string; options?: string[] }[];
+  questions: { label: string; options?: string[]; conditional_questions_group_id?: string }[];
   thanks: string;
   follow_up: string;
 }

@@ -99,6 +99,13 @@ class CheckAdPerformanceRules extends Command
         if ($metaStatus !== null && ! $runningOnMeta) {
             // Phase B: remember why, so the list can say "stopped on Meta" instead of a bare "paused".
             $campaign->forceFill(['status' => AdCampaign::STATUS_PAUSED, 'meta_stop_status' => mb_substr($metaStatus, 0, 32), 'last_checked_at' => now()])->save();
+            if ($campaign->account) {
+                app(\App\Services\Notifications\AccountAlerts::class)->notify(
+                    $campaign->account, 'meta-stop-'.$campaign->id.'-'.$metaStatus,
+                    'Campaign stopped on Meta', $campaign->name.' · '.$metaStatus,
+                    'ads', '/social/ads', 'Open campaigns', 24
+                );
+            }
             Log::info("CheckAdPerformanceRules: AdCampaign #{$campaign->id} is {$metaStatus} on Meta — marked paused here.");
 
             return;

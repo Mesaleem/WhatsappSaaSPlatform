@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Camera, CheckCircle2, Loader2, MessageSquare, X, XCircle } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useTenant } from '../../core/context/TenantContext';
 import { SelectClientNotice } from '../../components/common/ActionGate';
 import { useClientGate } from '../../components/common/actionGateHooks';
 import leadsService from '../../services/leadsService';
+import { Link } from 'react-router-dom';
 import { TableCard } from '../../components/common/Card';
 import { ClearFiltersButton, Pagination, SearchInput } from '../../components/common/DataTableControls';
 import { extractErrorMessage } from '../../utils/apiError';
@@ -44,7 +45,21 @@ function DeliveryStatus({ sentAt, error }: { sentAt: string | null; error: strin
   return <span className="text-xs text-slate-400">Pending</span>;
 }
 
-function LeadDetailModal({ leadId, onClose }: { leadId: number; onClose: () => void }) {
+function LeadDetailModal({ leadId, onClose, changed }: { leadId: number; onClose: () => void; changed: () => void }) {
+  const { hasPermission, isSuperAdmin } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const retry = async (target: 'owner' | 'welcome') => {
+    if (busy || !window.confirm(target === 'owner' ? 'Retry the alert to your account’s current primary phone? Check WhatsApp first to avoid duplicate messages.' :
+      'Retry the welcome message to this customer? Confirm they agreed to WhatsApp contact and did not already receive it.')) return;
+    setBusy(true); setNotice('');
+    try {
+      const fresh = await leadsService.retry(leadId, target);
+      setLead(fresh);
+      setNotice((target === 'owner' ? fresh.tenant_notified_at : fresh.lead_welcomed_at) ? 'Message sent.' : 'Send failed. Review the reason below.');
+    } catch (e) { setNotice(extractErrorMessage(e, 'Send unconfirmed. Reopen the lead and verify WhatsApp.')); }
+    finally { setBusy(false); changed(); }
+  };
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -121,6 +136,14 @@ function LeadDetailModal({ leadId, onClose }: { leadId: number; onClose: () => v
                 <span className="font-medium text-slate-700">Ad ID: </span>
                 {lead.ad_id ?? '—'}
               </div>
+              {notice && <p role="status">{notice}</p>}
+              {([['owner', 'Owner alert', lead.tenant_notify_error, lead.tenant_notified_at],
+                ['welcome', 'Customer welcome', lead.lead_welcome_error, lead.lead_welcomed_at]] as const).map(([target, label, problem, sent]) =>
+                problem && !sent ? <div key={target} className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs">
+                  <strong>{label}</strong><p className="my-1 break-words">{problem}</p>
+                  {!problem.startsWith('Send unconfirmed') && (isSuperAdmin() || hasPermission?.('send-messages')) &&
+                    <button type="button" disabled={busy} className="font-semibold text-emerald-800 underline" onClick={() => retry(target)}>Retry {label.toLowerCase()}</button>}
+                </div> : null)}
               {lead.raw_field_data && Object.keys(lead.raw_field_data).length > 0 && (
                 <div>
                   <p className="mb-1 font-medium text-slate-700">Full form submission</p>
@@ -138,7 +161,15 @@ function LeadDetailModal({ leadId, onClose }: { leadId: number; onClose: () => v
 }
 
 export default function LeadsPage() {
-  const { user, isSuperAdmin } = useAuth();
+  const { selectedAccountId } = useTenant();
+  return <TenantLeads key={selectedAccountId ?? 'own'} />;
+}
+
+function TenantLeads() {
+  const requestNumber = useRef(0);
+  const { user, isSuperAdmin, hasPermission } = useAuth();
+  const [campaign, setCampaign] = useState('');
+  const [choices, setChoices] = useState<{ id: number; name: string; meta_ad_id: string }[]>([]);
   const { selectedAccountId } = useTenant();
   const superAdmin = isSuperAdmin();
   // Owner request (2026-09-30): with its own Platform account a Super Admin needs no client here.
@@ -156,6 +187,7 @@ export default function LeadsPage() {
   const [detailId, setDetailId] = useState<number | null>(null);
 
   const loadLeads = useCallback(() => {
+    const current = ++requestNumber.current;
     if (noTenantSelected) {
       setLeads([]);
       setIsLoading(false);
@@ -165,15 +197,17 @@ export default function LeadsPage() {
     setIsLoading(true);
     setPageError(null);
     leadsService
-      .list({ page, per_page: perPage, search: search.trim() || undefined })
+      .list({ page, per_page: perPage, search: search.trim() || undefined, campaign_id: campaign ? Number(campaign) : undefined })
       .then((res) => {
+        if (current !== requestNumber.current) return;
+        setChoices(res.campaigns ?? []);
         setLeads(res.data);
         setLastPage(res.last_page);
         setTotal(res.total);
       })
-      .catch((err: unknown) => setPageError(extractErrorMessage(err, 'Failed to load leads.')))
-      .finally(() => setIsLoading(false));
-  }, [noTenantSelected, page, perPage, search]);
+      .catch((err: unknown) => { if (current === requestNumber.current) setPageError(extractErrorMessage(err, 'Failed to load leads.')); })
+      .finally(() => { if (current === requestNumber.current) setIsLoading(false); });
+  }, [noTenantSelected, page, perPage, search, campaign]);
 
   useEffect(() => {
     loadLeads();
@@ -204,10 +238,16 @@ export default function LeadsPage() {
           <>
             <div className="mb-4 flex flex-wrap items-center gap-3">
               <SearchInput value={search} onChange={setSearch} placeholder="Search leads, campaign, ad ID…" />
-              <ClearFiltersButton active={search !== ''} onClear={() => setSearch('')} />
+              <select className="max-w-xs rounded-lg border border-slate-200 bg-white p-2 text-sm" aria-label="Filter by campaign" value={campaign}
+                onChange={e => { setCampaign(e.target.value); setPage(1); }}>
+                <option value="">All campaigns</option>
+                {choices.map(c => <option key={c.id} value={c.id}>{c.name} · {c.meta_ad_id}</option>)}
+              </select>
+              <ClearFiltersButton active={!!search || !!campaign} onClear={() => { setSearch(''); setCampaign(''); setPage(1); }} />
+              {(superAdmin || hasPermission?.('manage-crm-documents')) && <Link className="text-xs font-medium text-emerald-800 underline" to="/crm/settings">Set up sales team assignment</Link>}
               {/* 2026-12-02 (owner request) — every lead matching the search, as CSV / Excel. */}
               <div className="ml-auto">
-                <ExportMenu path="/social/leads/export" params={{ search: search.trim() }} />
+                <ExportMenu path="/social/leads/export" params={{ search: search.trim(), campaign_id: campaign || undefined }} />
               </div>
             </div>
 
@@ -302,7 +342,7 @@ export default function LeadsPage() {
         )}
       </div>
 
-      {detailId !== null && <LeadDetailModal leadId={detailId} onClose={() => setDetailId(null)} />}
+      {detailId !== null && <LeadDetailModal leadId={detailId} onClose={() => setDetailId(null)} changed={loadLeads} />}
     </div>
   );
 }

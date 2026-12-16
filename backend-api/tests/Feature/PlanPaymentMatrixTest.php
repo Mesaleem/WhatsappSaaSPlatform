@@ -145,11 +145,13 @@ class PlanPaymentMatrixTest extends TestCase
         [$client, $clientUser] = $this->client($agentAccount);
         $invoice = $this->manualInvoice($client, $clientUser);
 
+        \App\Models\AgentCommissionRule::create(['agent_account_id' => $agentAccount->id, 'type' => 'fixed', 'value' => 100]);
         $this->actingAs($agentUser)->postJson("/api/admin/billing/invoices/{$invoice->id}/record-payment", $this->recordBody($invoice))
             ->assertOk();
 
         $this->assertSame('paid', $invoice->fresh()->status);
         $this->assertSame('agent', ManualPayment::query()->where('invoice_id', $invoice->id)->value('recorded_by_role'));
+        $this->assertDatabaseHas('agent_commissions', ['invoice_id' => $invoice->id, 'status' => 'pending']);
     }
 
     public function test_an_agent_cannot_record_for_a_direct_client_or_another_agents_client(): void

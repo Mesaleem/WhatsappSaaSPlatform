@@ -54,6 +54,19 @@ class AICopywriterController extends Controller
      * Credits are consumed from that target account (MeteredAiService),
      * never from a Super Admin's or an Agent's own account.
      */
+    public function analyse(Request $request, AiAuthorizer $authorizer, \App\Services\Ai\CampaignAdvisor $advisor): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+        $data = $request->validate(['campaign_id' => 'required|integer|min:1']);
+        $auth = $authorizer->forUser($request->user(), $account->id, self::MODULE, self::PERMISSION, 'ads', requireCapability: false);
+        if (!app(\App\Services\Access\AccessControlService::class)->canTenant($auth->account, self::CAPABILITY)) {
+            throw \App\Services\Ai\AiException::featureNotInPlan();
+        }
+        $campaign = \App\Models\AdCampaign::forAccount($account->id)->findOrFail($data['campaign_id']);
+        $key = $this->operationKey($request, ['mode' => 'analyse'] + $data);
+        return response()->json(['data' => $advisor->analyse($auth, $key, $campaign)]);
+    }
+
     public function generate(Request $request, CopywriterService $service, AiAuthorizer $authorizer): JsonResponse
     {
         // Unchanged first step: a Super Admin with no client selected gets the

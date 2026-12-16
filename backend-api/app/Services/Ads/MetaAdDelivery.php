@@ -120,6 +120,18 @@ final class MetaAdDelivery
         return array_values($results);
     }
 
+    public static function reportedLeads(array $actions): ?int
+    {
+        $counts = [];
+        foreach ($actions as $action) {
+            $type = $action['action_type'] ?? null;
+            if (is_string($type) && is_numeric($action['value'] ?? null) && preg_match('/(^|[._])lead(gen)?([._]|$)/', $type)) {
+                $counts[$type] = max($counts[$type] ?? 0, (int) $action['value']);
+            }
+        }
+        return $counts['lead'] ?? ($counts ? max($counts) : null);
+    }
+
     private function snapshot(array $node): array
     {
         $messages = [];
@@ -139,12 +151,6 @@ final class MetaAdDelivery
         $today = $node['insights']['data'][0] ?? [];
         // Meta can return multiple representations of the same lead. Prefer its aggregate
         // count and never sum overlapping actions or add CRM submissions to it.
-        $actions = [];
-        foreach ((array) ($today['actions'] ?? []) as $action) {
-            if (is_string($action['action_type'] ?? null) && is_numeric($action['value'] ?? null)) {
-                $actions[$action['action_type']] = (int) $action['value'];
-            }
-        }
         $now = now();
         return [
             'status' => $node['effective_status'],
@@ -153,7 +159,7 @@ final class MetaAdDelivery
             'issues' => array_slice(array_values(array_unique($issues)), 0, 3),
             'impressions' => is_numeric($today['impressions'] ?? null) ? (int) $today['impressions'] : null,
             'spend' => is_numeric($today['spend'] ?? null) ? (float) $today['spend'] : null,
-            'leads' => $actions['lead'] ?? $actions['onsite_conversion.lead_grouped'] ?? $actions['leadgen.other'] ?? null,
+            'leads' => self::reportedLeads($today['actions'] ?? []),
             'report_date' => $today['date_start'] ?? null,
             'start_time' => $node['adset']['start_time'] ?? null,
             'end_time' => $node['adset']['end_time'] ?? null,

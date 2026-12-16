@@ -14,7 +14,7 @@ use Illuminate\Http\Request;
 /**
  * Social Media Marketing & Meta Ads Automation Expansion — Final Phase.
  *
- * Instant Lead CRM — read-only. NOT part of the literal Phase 1-4 spec
+ * Instant Lead CRM. NOT part of the literal Phase 1-4 spec
  * text; this final phase's production-polish audit item 3 explicitly
  * lists "/social/leads" as a page social_marketer must be able to reach,
  * but no backend route or frontend page for it existed anywhere before
@@ -25,13 +25,11 @@ use Illuminate\Http\Request;
  * detail view, gated on the same manage-social-leads permission tier as
  * the Inbox.
  *
- * Deliberately read-only (no store/update/destroy): a Lead Ad submission
+ * A Lead Ad submission
  * is an immutable record of what Meta sent this app, and every mutable
  * part of its lifecycle (tenant_notified_at/lead_welcomed_at and their
  * error columns) is already written exclusively by
- * MetaLeadWebhookHandler at ingestion time — there is no legitimate
- * reason for a tenant to edit a lead row by hand, and adding write
- * endpoints here was not asked for.
+ * MetaLeadWebhookHandler, including user-confirmed message retries.
  */
 class LeadController extends Controller
 {
@@ -53,7 +51,9 @@ class LeadController extends Controller
 
         $leads->getCollection()->transform(fn (Lead $lead) => $this->present($lead));
 
-        return response()->json($leads);
+        return response()->json($leads->toArray() + ['campaigns' => AdCampaign::forAccount($account->id)
+            ->whereNotNull('meta_ad_id')->where('meta_ad_id', '<>', '')->latest('id')->limit(250)
+            ->get(['id', 'name', 'meta_ad_id'])]);
     }
 
     /**
@@ -91,9 +91,15 @@ class LeadController extends Controller
             ->selectRaw('meta_ad_id, MIN(name) as campaign_name')
             ->groupBy('meta_ad_id')->havingRaw('COUNT(*) = 1');
 
+        $external = \Illuminate\Support\Facades\DB::table('external_meta_ads')->where('account_id', $accountId)
+            ->select(['meta_ad_id', 'ad_name', 'campaign_name']);
         return Lead::query()
             ->forAccount($accountId)
-            ->select('leads.*', 'source_ad.campaign_name')
+            ->select('leads.*', 'external_ad.ad_name as imported_name')
+            ->selectRaw('COALESCE(source_ad.campaign_name, external_ad.campaign_name) as campaign_name')
+            ->leftJoinSub($external, 'external_ad', fn (JoinClause $join) => $join
+                ->on('external_ad.meta_ad_id', '=', 'leads.ad_id')
+                ->where('leads.provider', 'meta'))
             ->leftJoinSub($ads, 'source_ad', fn (JoinClause $join) => $join
                 ->on('source_ad.meta_ad_id', '=', 'leads.ad_id')->where('leads.provider', 'meta'))
             ->with('socialAccount:id,asset_type,provider_id');
@@ -103,18 +109,33 @@ class LeadController extends Controller
     private function filtered(int $accountId, Request $request): Builder
     {
         return $this->withSourceAd($accountId)
+            ->when($request->filled('campaign_id'), function ($query) use ($request, $accountId) {
+                $data = $request->validate(['campaign_id' => 'required|integer|min:1']);
+                $campaign = AdCampaign::forAccount($accountId)->findOrFail($data['campaign_id']);
+                $query->where('source_ad.meta_ad_id', (string) $campaign->meta_ad_id);
+            })
             ->when($request->filled('search'), function ($query) use ($request) {
                 $search = $request->string('search')->toString();
                 $query->where(function ($q) use ($search) {
                     $q->where('lead_name', 'like', "%{$search}%")
+                        ->orWhere('external_ad.ad_name', 'like', "%{$search}%")
+                        ->orWhere('external_ad.campaign_name', 'like', "%{$search}%")
                         ->orWhere('lead_phone', 'like', "%{$search}%")
                         ->orWhere('lead_email', 'like', "%{$search}%")
                         ->orWhere('leads.ad_id', 'like', "%{$search}%")
                         ->orWhere('source_ad.campaign_name', 'like', "%{$search}%");
                 });
             })
-            ->latest()
-            ->orderByDesc('id');
+            ->latest('leads.created_at')
+            ->orderByDesc('leads.id');
+    }
+
+    public function retry(Request $request, int $id, \App\Services\Leads\MetaLeadWebhookHandler $handler): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+        $data = $request->validate(['target' => 'required|in:owner,welcome', 'confirm' => 'required|accepted']);
+        $handler->retryNotice($account, $id, $data['target']);
+        return $this->show($request, $id);
     }
 
     /** GET /api/social/leads/{id} — adds the full raw_field_data payload. */
@@ -140,7 +161,7 @@ class LeadController extends Controller
             'form_id' => $lead->form_id,
             'ad_id' => $lead->ad_id,
             'campaign_name' => $lead->campaign_name,
-            'ad_name' => $lead->campaign_name !== null ? AdCampaign::launchAdName($lead->campaign_name) : null,
+            'ad_name' => $lead->imported_name ?? ($lead->campaign_name !== null ? AdCampaign::launchAdName($lead->campaign_name) : null),
             'lead_name' => $lead->lead_name,
             'lead_phone' => $lead->lead_phone,
             'lead_email' => $lead->lead_email,

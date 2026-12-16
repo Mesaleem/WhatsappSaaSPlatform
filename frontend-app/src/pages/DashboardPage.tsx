@@ -1,3 +1,4 @@
+import OperationsPanel, { SetupChecklist } from '../components/dashboard/OperationsPanel';
 import { useCallback, useEffect, useState } from 'react';
 import CustomPlanRequestsCard from '../components/billing/CustomPlanRequestsCard';
 import SupportAttentionCard from '../components/support/SupportAttentionCard';
@@ -898,6 +899,10 @@ function TenantDashboard({ impersonatedAccountName }: { impersonatedAccountName?
             impersonated Super-Admin view (impersonatedAccountName is
             only ever set for Super Admin — see DashboardPage's own
             selection logic below). */}
+        <SetupChecklist key={impersonatedAccountName ?? user?.id}
+          whatsapp={hasPermission('manage-whatsapp-setup') && hasModule('whatsapp_setup') && sendsMessages}
+          social={hasPermission('manage-social-accounts') && hasModule('social_accounts') && (planHas('social') || planHas('ads'))}
+          ads={planHas('ads') && hasModule('meta_ads')} />
         {overview.data?.agent && <AgentBusinessOverview agent={overview.data.agent} />}
         {user?.account?.account_type === 'agent' && <AgentSubClientsOverview />}
 
@@ -1231,6 +1236,7 @@ function SuperAdminDashboard() {
 
         {/* Complaints waiting for a reply: first, so they are seen the moment the Super Admin logs in. */}
         <SupportAttentionCard />
+        <OperationsPanel />
 
         {overview.data?.platform && <PlatformAttention platform={overview.data.platform} onOpenExpiring={() => setShowExpiringModal(true)} />}
 

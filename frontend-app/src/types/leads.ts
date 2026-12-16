@@ -28,6 +28,7 @@ export interface LeadDetail extends Lead {
 
 /** Shape of a Laravel paginate() response. */
 export interface PaginatedLeads {
+  campaigns?: { id: number; name: string; meta_ad_id: string }[];
   data: Lead[];
   current_page: number;
   last_page: number;

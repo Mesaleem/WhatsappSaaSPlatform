@@ -81,6 +81,48 @@ class AgentCommissionTest extends TestCase
     }
 
     // 1. Agent commission rule can be configured.
+    public function test_backup_check_flags_missing_empty_and_stale_copies_without_exposing_the_file_path(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'backup-monitor');
+        config(['backup_monitor.file' => $file, 'backup_monitor.max_hours' => 24]);
+        $status = fn () => \App\Support\Observability\BackupMonitor::status();
+        try {
+            $this->assertSame(['state' => 'missing or empty'], $status());
+            file_put_contents($file, 'test');
+            clearstatcache();
+            $this->assertSame('recent', $status()['state']);
+            touch($file, time() - 90000);
+            clearstatcache();
+            $this->assertSame('stale', $status()['state']);
+            $this->assertStringNotContainsString($file, json_encode($status()));
+        } finally {
+            unlink($file);
+        }
+        $this->assertSame('missing or empty', $status()['state']);
+    }
+
+    public function test_operations_is_private_and_review_is_final_and_cost_is_month_scoped(): void
+    {
+        $agent = Account::factory()->agent()->create();
+        AgentCommissionRule::create(['agent_account_id' => $agent->id, 'type' => 'fixed', 'value' => 200]);
+        $client = Account::factory()->client($agent)->create();
+        $invoice = $this->makeInvoice($client, 'business');
+        $this->creditService()->markPaidAndCreditQuota($invoice->id, 'pay_review');
+        $row = AgentCommission::where('invoice_id', $invoice->id)->firstOrFail();
+        $row->update(['status' => 'pending']);
+        $base = '/api/admin/operations';
+        $this->actingAs($this->makeAgentAdmin($agent))->getJson($base)->assertForbidden();
+        $admin = $this->makeSuperAdmin();
+        $this->actingAs($admin)->getJson($base)->assertOk()->assertJsonPath('pending.0.id', $row->id)
+            ->assertJsonPath('clients.data.0.margin', null);
+        $this->putJson($base.'/costs/'.$client->id, ['month' => now('Asia/Kolkata')->format('Y-m'), 'amount' => 299])->assertNoContent();
+        $this->postJson($base.'/commissions/'.$row->id, ['decision' => 'confirmed', 'note' => 'Receipt matched'])->assertNoContent();
+        $this->postJson($base.'/commissions/'.$row->id, ['decision' => 'rejected', 'note' => 'Stale request'])->assertStatus(409);
+        $this->assertEquals($admin->id, $row->refresh()->reviewed_by_user_id);
+        $this->getJson($base)->assertOk()->assertJsonCount(0, 'pending')->assertJsonPath('clients.data.0.margin', 7500);
+        $this->getJson($base.'?month=2020-01')->assertJsonPath('clients.data.0.margin', null);
+    }
+
     public function test_agent_commission_rule_can_be_configured(): void
     {
         $agentAccount = Account::factory()->agent()->create();

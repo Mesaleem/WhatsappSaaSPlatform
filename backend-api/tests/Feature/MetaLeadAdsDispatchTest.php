@@ -128,6 +128,22 @@ class MetaLeadAdsDispatchTest extends TestCase
     // Tests
     // ---------------------------------------------------------------
 
+    public function test_retry_only_contacts_failed_recipient_and_cannot_replay_success(): void
+    {
+        $account = $this->tenant(primaryPhone: '+91 98123 45678');
+        $this->fakeMeta();
+        $this->deliverLeadgen();
+        $lead = Lead::where('provider_lead_id', 'LG-1')->sole();
+        $lead->forceFill(['lead_welcomed_at' => null, 'lead_welcome_error' => 'Rejected'])->save();
+        $handler = app(MetaLeadWebhookHandler::class);
+        $handler->retryNotice($account, $lead->id, 'welcome');
+        $this->assertSame(3, $this->sendRequests());
+        $this->assertNotNull($lead->refresh()->lead_welcomed_at);
+        $this->assertNull($lead->lead_welcome_error);
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
+        $handler->retryNotice($account, $lead->id, 'welcome');
+    }
+
     public function test_the_welcome_consumes_one_quota_unit_and_writes_a_sent_dispatch_log(): void
     {
         $account = $this->tenant();

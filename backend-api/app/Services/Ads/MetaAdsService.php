@@ -1205,7 +1205,7 @@ class MetaAdsService
         $spend = (float) ($row['spend'] ?? 0);
         $impressions = (int) ($row['impressions'] ?? 0);
 
-        $leads = 0;
+        $leads = MetaAdDelivery::reportedLeads($row['actions'] ?? []) ?? 0;
         $conversations = 0;
         foreach ($row['actions'] ?? [] as $action) {
             // [Hypothesis]: 'onsite_conversion.messaging_conversation_started_7d' is Meta's documented action_type
@@ -1215,14 +1215,6 @@ class MetaAdsService
                 $conversations += (int) ($action['value'] ?? 0);
             }
 
-            // [Hypothesis]: 'leadgen.other' / 'onsite_conversion.lead_grouped'
-            // are Meta's documented action_type values for Lead Ads form
-            // submissions; matched by substring so either naming variant
-            // (Meta has renamed this action_type across API versions) is
-            // still counted rather than silently missed.
-            if (str_contains((string) ($action['action_type'] ?? ''), 'lead')) {
-                $leads += (int) ($action['value'] ?? 0);
-            }
         }
 
         $cpl = $leads > 0 ? round($spend / $leads, 2) : null;

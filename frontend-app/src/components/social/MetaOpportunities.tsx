@@ -1,3 +1,4 @@
+import MetaLibrary from './MetaLibrary';
 import { useEffect, useState } from 'react';
 import adsService, { type OpportunitySnapshot } from '../../services/adsService';
 import type { AdAssetOption } from '../../types/ads';
@@ -62,5 +63,6 @@ export default function MetaOpportunities({ preferred }: { preferred?: number | 
     </select>
     </label>
     <AccountScore key={selected.id} asset={selected} />
+    <MetaLibrary key={'library-' + selected.id} account={selected.id} name={selected.name} />
   </section>;
 }

@@ -67,6 +67,7 @@ export default function InstantFormBuilder({ page, campaign, headline, website, 
     if (completion === 'CALL_BUSINESS' && !/^\+[1-9]\d{6,14}$/.test(draft.business_phone ?? '')) return setError('Enter a phone number with + and country code.');
     if (['BOOK_ON_WEBSITE', 'VIEW_WEBSITE'].includes(completion) && !validUrl(draft.follow_up)) return setError('Use HTTPS for the thank-you link.');
     const unique = (values: string[]) => new Set(values.map(v => v.trim().toLowerCase())).size === values.length;
+    if (questions.some(q => q.conditional_questions_group_id !== undefined && !/^[1-9]\d{0,31}$/.test(q.conditional_questions_group_id))) return setError('Enter a valid Meta conditional group ID.');
     if (questions.some(q => !q.label.trim() || (q.options && (!unique(q.options) || q.options.length < 2 || q.options.length > 10 || q.options.some(v => !v.trim() || v.length > 80))))
       || !unique(questions.map(q => q.label))) return setError('Use distinct questions and 2–10 distinct choices of up to 80 characters for each list.');
     setError(''); setReviewed(draft);
@@ -95,7 +96,7 @@ export default function InstantFormBuilder({ page, campaign, headline, website, 
         {['Full name', 'Phone number', ...(draft.email === 'none' ? [] : [draft.email === 'work' ? 'Work email' : 'Email']), ...(draft.city ? ['City'] : []), ...fields.map(f => extraFields[f])].map(label =>
           <div key={label} className="rounded-lg bg-slate-50 p-2 text-slate-600">{label}</div>)}
         {draft.otp !== 'NOT_ENABLED' && <p>Phone verification · {draft.otp === 'OTP_REQUIRED' ? 'Required' : 'Optional'}</p>}
-        {questions.map(q => <div key={q.label}><strong>{q.label}</strong><p>{q.options?.join(' · ') || 'Short answer'}</p></div>)}
+        {questions.map(q => <div key={q.label}><strong>{q.label}</strong><p>{q.conditional_questions_group_id ? 'Conditional group ' + q.conditional_questions_group_id : q.options?.join(' · ') || 'Short answer'}</p></div>)}
         <a target="_blank" rel="noopener noreferrer" className="block text-blue-700 underline" href={draft.privacy_url}>Privacy policy</a>
         {consent && <div>{consent.notice}<p>☐ {consent.checkbox} ({consent.required ? 'Required' : 'Optional'})</p></div>}
         <div className="border-t pt-2">{draft.thanks}
@@ -152,9 +153,13 @@ export default function InstantFormBuilder({ page, campaign, headline, website, 
       {questions.map((q, i) => <div key={i} className="space-y-2 rounded-lg border bg-white p-3">
         <label>Question {i + 1}<input className={input} maxLength={100} value={q.label} onChange={e => edit(i, { ...q, label: e.target.value })} /></label>
         <div className="flex justify-between gap-2">
-          <label><input type="checkbox" checked={!!q.options} onChange={e => edit(i, { ...q, options: e.target.checked ? [''] : undefined })} /> Multiple choice</label>
+          <label><input type="checkbox" disabled={q.conditional_questions_group_id !== undefined} checked={!!q.options} onChange={e => edit(i, { ...q, options: e.target.checked ? [''] : undefined })} /> Multiple choice</label>
+          <label><input type="checkbox" disabled={!!q.options} checked={q.conditional_questions_group_id !== undefined} onChange={e => edit(i, { ...q, conditional_questions_group_id: e.target.checked ? '' : undefined })} /> Reuse conditional answers</label>
           <button className="text-xs text-red-700" type="button" onClick={() => set({ questions: questions.filter((_, index) => index !== i) })}>Remove question</button>
         </div>
+        {q.conditional_questions_group_id !== undefined && <label className="block">Meta conditional question group ID
+          <input className={input} inputMode="numeric" maxLength={32} value={q.conditional_questions_group_id} onChange={e => edit(i, { ...q, conditional_questions_group_id: e.target.value.trim() })} />
+          Use an existing group for this Page. Check the branching in Meta before running the ad.</label>}
         {q.options && <label className="block">One option per line<textarea className={input} value={q.options.join('\n')} onChange={e => edit(i, { ...q, options: e.target.value.split('\n') })} /></label>}
       </div>)}
       <label className="block">Advertiser privacy policy URL *<input className={input} type="url" placeholder="https://yourbusiness.com/privacy" value={draft.privacy_url} onChange={e => set({ privacy_url: e.target.value.trim() })} /></label>

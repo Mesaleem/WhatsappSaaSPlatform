@@ -7,6 +7,9 @@ use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 
+Schedule::call([\App\Support\Observability\BackupMonitor::class, 'check'])
+    ->name('ops:backup-freshness')->hourly()->onOneServer();
+
 /*
  * Phase 12 Task 1 — multi-instance scheduler rules.
  *

@@ -82,6 +82,8 @@ use App\Http\Controllers\Api\CrmLeadBulkController;
 use App\Http\Controllers\Api\CrmAnalyticsController;
 use App\Http\Controllers\Api\V1\CrmLeadController as V1CrmLeadController;
 use App\Http\Controllers\Api\AICopywriterController;
+use App\Http\Controllers\Api\OperationsController;
+use App\Http\Controllers\Api\MetaLibraryController;
 use App\Http\Controllers\Api\KnowledgeBaseController;
 use App\Http\Controllers\Api\AiAgentController;
 use App\Http\Controllers\Api\SocialMediaController;
@@ -452,6 +454,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Website Content (public marketing site sections + contact-form inbox).
     Route::middleware(['role:super_admin'])->group(function () {
+        Route::get('/admin/operations', [OperationsController::class, 'index']);
+        Route::put('/admin/operations/costs/{id}', [OperationsController::class, 'cost'])->whereNumber('id');
+        Route::post('/admin/operations/commissions/{id}', [OperationsController::class, 'review'])->whereNumber('id');
         Route::get('/admin/site-content', [SiteContentController::class, 'index']);
         Route::put('/admin/site-content/{key}', [SiteContentController::class, 'update']);
         Route::delete('/admin/site-content/{key}', [SiteContentController::class, 'reset']);
@@ -992,6 +997,12 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/pixels', [AdCampaignController::class, 'pixels']);
             // QA fixes (2026-10-14): the Page's instant forms, for a lead-generation ad.
             Route::middleware(['permission:launch-meta-ads|social_ads.launch', 'throttle:20,1'])->get('/opportunities', \App\Http\Controllers\Api\AdOpportunitiesController::class);
+            Route::middleware(['permission:launch-meta-ads|social_ads.launch', 'throttle:20,1'])->prefix('library')->group(function () {
+                Route::get('/', [MetaLibraryController::class, 'index']);
+                Route::post('/import', [MetaLibraryController::class, 'import']);
+                Route::post('/studies', [MetaLibraryController::class, 'study']);
+                Route::get('/studies/{id}', [MetaLibraryController::class, 'results'])->whereNumber('id');
+            });
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->get('/lead-forms', [AdCampaignController::class, 'leadForms']);
             Route::middleware(['permission:launch-meta-ads|social_ads.launch', 'throttle:10,1'])->post('/lead-forms', \App\Http\Controllers\Api\AdInstantFormController::class);
             Route::middleware('permission:launch-meta-ads|social_ads.launch')->post('/launch', [AdCampaignController::class, 'launch']);
@@ -1055,6 +1066,8 @@ Route::middleware('auth:sanctum')->group(function () {
             // 2026-12-02 (owner request): CSV / Excel of the list. Before /{id}, which has no whereNumber.
             Route::get('/export', [LeadController::class, 'export']);
             Route::get('/{id}', [LeadController::class, 'show'])->whereNumber('id');
+            Route::post('/{id}/retry', [LeadController::class, 'retry'])->whereNumber('id')
+                ->middleware(['permission:send-messages', 'throttle:10,1']);
         });
 
         /*
@@ -1366,6 +1379,7 @@ Route::middleware('auth:sanctum')->group(function () {
         // Ad Creation Wizard on MetaAdsPage.tsx).
         Route::middleware(['permission:launch-meta-ads', 'target.account'])->prefix('social/ai')->group(function () {
             Route::post('/generate', [AICopywriterController::class, 'generate']);
+            Route::post('/analyse', [AICopywriterController::class, 'analyse'])->middleware('throttle:10,1');
         });
 
         // Social/Ads Launcher Overhaul — Step 2. Multipart media upload
@@ -1617,6 +1631,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
         // Role- and plan-aware Dashboard widgets in one request (aggregates only).
         Route::get('/dashboard/overview', [DashboardOverviewController::class, 'show']);
+        Route::get('/dashboard/setup', [OperationsController::class, 'setup']);
 
         // Module 7: analytics KPIs/charts — same sensitivity tier as
         // ordinary WhatsApp usage (aggregate numbers only, no customer PII).

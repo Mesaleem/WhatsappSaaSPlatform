@@ -4,6 +4,7 @@ import type { LeadDetail, PaginatedLeads } from '../types/leads';
 const BASE = '/social/leads';
 
 export interface ListLeadsParams {
+  campaign_id?: number;
   page?: number;
   per_page?: number;
   search?: string;
@@ -15,6 +16,9 @@ export interface ListLeadsParams {
  * mirrors LeadController, which has no store/update/destroy endpoints.
  */
 const leadsService = {
+  retry(id: number, target: 'owner' | 'welcome') {
+    return axiosInstance.post<LeadDetail>(`${BASE}/${id}/retry`, { target, confirm: true }).then(res => res.data);
+  },
   list(params: ListLeadsParams = {}) {
     return axiosInstance.get<PaginatedLeads>(BASE, { params }).then((res) => res.data);
   },

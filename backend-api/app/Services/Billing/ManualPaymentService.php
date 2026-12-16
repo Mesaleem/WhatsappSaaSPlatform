@@ -173,6 +173,13 @@ class ManualPaymentService
                 throw new WhatsAppNumberException('This plan can no longer be activated. Check the plan with your Super Admin.', 'plan_unavailable', 422);
             }
 
+            // Only a manual entry by the beneficiary needs independent verification.
+            // Keep this in the credit transaction so payouts never see an unreviewed row.
+            if ($role === 'agent') {
+                \App\Models\AgentCommission::where('invoice_id', $locked->id)
+                    ->where('status', 'confirmed')->update(['status' => 'pending']);
+            }
+
             $locked->refresh()->forceFill([
                 'payment_gateway' => 'manual',
                 'paid_at' => Carbon::parse($details['paid_on'])->startOfDay(),
