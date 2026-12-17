@@ -403,10 +403,38 @@ class SuperAdminPlatformAdsTest extends TestCase
         $this->actingAs($this->user($account))->getJson('/api/social/ads/account')->assertOk()
             ->assertJsonPath('data.currency', 'INR')
             ->assertJsonPath('data.amount_spent', 1234.56)
+            ->assertJsonPath('data.uncapped', true)
             ->assertJsonPath('data.spend_cap', null)
             ->assertJsonPath('data.balance', 50)
             ->assertJsonPath('data.runnable', true)
             ->assertJsonPath('data.account_status_label', 'active');
+    }
+
+    public function test_meta_prepaid_cap_is_not_a_wallet_balance_and_missing_spend_stays_unknown(): void
+    {
+        $account = $this->tenant();
+        $this->metaAssets($account);
+        $this->actingAs($this->user($account));
+        $fields = ['currency' => 'INR', 'account_status' => 1, 'is_prepay_account' => true, 'spend_cap' => '8474'];
+        $this->adAccountIs($fields + ['amount_spent' => '0', 'balance' => '0',
+            'funding_source_details' => ['id' => 'private-id', 'display_string' => 'Available funds (₹99.99 INR)']]);
+        $this->getJson('/api/social/ads/account')->assertOk()
+            ->assertJsonPath('data.available_funds_display', '₹99.99 INR')->assertDontSee('private-id')
+            ->assertJsonPath('data.remaining_spend_cap', 84.74)->assertJsonPath('data.balance', 0)
+            ->assertJsonPath('data.is_prepay_account', true)->assertJsonPath('data.uncapped', false)
+            ->assertJsonStructure(['data' => ['provider_id', 'checked_at']]);
+        $this->adAccountIs($fields + ['funding_source_details' => ['display_string' => 'Visa ending in 1234']]);
+        $this->getJson('/api/social/ads/account')->assertOk()
+            ->assertJsonPath('data.available_funds_display', null)->assertDontSee('1234')
+            ->assertJsonPath('data.spend_cap', 84.74)->assertJsonPath('data.remaining_spend_cap', null)
+            ->assertJsonPath('data.balance', null);
+        foreach (['Available funds: ₹0.00' => '₹0.00', 'Prepaid balance (INR 1,23,456.78)' => 'INR 1,23,456.78',
+            'Available funds ($50 USD)' => null, 'Available funds' => null, 'Available funds (₹500) coupon' => null] as $label => $expected) {
+            $this->adAccountIs($fields + ['funding_source_details' => ['display_string' => $label]]);
+            $this->getJson('/api/social/ads/account')->assertOk()->assertJsonPath('data.available_funds_display', $expected);
+        }
+        $this->adAccountIs($fields);
+        $this->getJson('/api/social/ads/account')->assertOk()->assertJsonPath('data.available_funds_display', null);
     }
 
     public function test_the_budget_is_sent_in_the_ad_accounts_currency_units(): void

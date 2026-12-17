@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, Wallet } from 'lucide-react';
 
 /** Meta billing for one ad account when its number is known ("act_123" or "123"), else the billing hub. */
-function metaBillingUrl(adAccountId?: string | null): string {
+export function metaBillingUrl(adAccountId?: string | null): string {
   const number = adAccountId ? adAccountId.replace(/^act_/, '') : '';
   return /^[0-9]+$/.test(number)
     ? `https://business.facebook.com/billing_hub/payment_settings/?asset_id=${number}`
@@ -33,7 +33,7 @@ export default function MetaPaymentSteps({ adAccountId = null, startOpen = false
           </a>
           {onRefresh && <button type="button" onClick={onRefresh} className="font-semibold text-emerald-800 underline">Refresh account status</button>}
         </div>
-        <p>Check available funds in Meta for account {adAccountId.replace(/^act_/, '')}. Spend cap left is a spending limit. WapHub credits are separate.</p>
+        <p>Account {adAccountId.replace(/^act_/, '')} · <a className="font-semibold text-emerald-800 underline" href={metaBillingUrl(adAccountId)} target="_blank" rel="noopener noreferrer">Check available funds in Meta</a>. WapHub credits are separate.</p>
       </div>}
       <button
         type="button"

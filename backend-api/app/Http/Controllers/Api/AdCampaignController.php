@@ -498,7 +498,8 @@ class AdCampaignController extends Controller
         $account = $this->requireTargetAccount($request);
 
         try {
-            return response()->json(['data' => $service->adAccountInfo($account, $this->chosenAsset($request, 'ad_account_id'))]);
+            return response()->json(['data' => $service->adAccountInfo($account, $this->chosenAsset($request, 'ad_account_id'))])
+                ->header('Cache-Control', 'private, no-store');
         } catch (SocialConnectionException $e) {
             return $e->render();
         } catch (\Illuminate\Database\QueryException $e) {

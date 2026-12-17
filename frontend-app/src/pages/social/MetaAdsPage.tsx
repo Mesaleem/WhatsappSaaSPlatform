@@ -39,7 +39,7 @@ import { extractErrorCode, extractErrorMessage, extractFieldErrors } from '../..
 import { socialConnectionError, type SocialConnectionErrorInfo } from '../../utils/socialConnectionError';
 import SocialReconnectNotice from '../../components/social/SocialReconnectNotice';
 import { META_SETUP_ITEMS } from '../../components/social/MetaSetupGuide';
-import MetaPaymentSteps from '../../components/social/MetaPaymentSteps';
+import MetaPaymentSteps, { metaBillingUrl } from '../../components/social/MetaPaymentSteps';
 import MetaOpportunities, { AccountScore } from '../../components/social/MetaOpportunities';
 import CampaignAdvice from '../../components/social/CampaignAdvice';
 import { indigo, activeGradient } from '../../theme/signalIndigo';
@@ -893,7 +893,7 @@ function LaunchWizardModal({
                           </option>
                         ))}
                       </select>
-                      <span className="mt-1 block text-xs font-normal text-slate-500">Meta charges the money in this ad account. Its status and balance are shown below.</span>
+                      <span className="mt-1 block text-xs font-normal text-slate-500">Meta charges this account. Check its spending limit and billing details below.</span>
                     </label>
                   )}
                   {assets.pages.length > 1 && (
@@ -918,30 +918,39 @@ function LaunchWizardModal({
               )}
               <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600" data-testid="ad-account-info">
                 {accountInfo ? (
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className={`grid grid-cols-2 gap-3 ${accountInfo.is_prepay_account === false ? 'lg:grid-cols-4' : 'lg:grid-cols-5'}`}>
                     <div>
-                      <p className="font-medium text-slate-500">Ad account</p>
+                      <p className="font-medium text-slate-500">{accountInfo.is_prepay_account ? 'Prepaid ad account' : 'Ad account'}</p>
                       <p className="text-sm font-semibold text-slate-800">{accountInfo.name ?? '—'}</p>
                       <p className={accountInfo.runnable === false ? 'text-red-600' : 'text-emerald-700'}>{accountInfo.account_status_label ?? 'status unknown'}</p>
                     </div>
+                    {accountInfo.is_prepay_account !== false && <div>
+                      <p className="font-medium text-slate-500">Available funds</p>
+                      {accountInfo.available_funds_display
+                        ? <p className="text-sm font-semibold text-emerald-800">{accountInfo.available_funds_display}</p>
+                        : <a className="font-semibold text-emerald-800 underline" href={metaBillingUrl(accountInfo.provider_id ?? selectedAdAccount?.provider_id)} target="_blank" rel="noopener noreferrer">Check in Meta</a>}
+                    </div>}
                     <div>
-                      <p className="font-medium text-slate-500">Amount spent</p>
+                      <p className="font-medium text-slate-500">{accountInfo.spend_cap != null ? 'Spent toward limit' : 'Account spend'}</p>
                       <p className="text-sm font-semibold text-slate-800">{accountInfo.amount_spent !== null ? formatMoney(accountInfo.amount_spent, currency) : '—'}</p>
                     </div>
                     <div>
-                      <p className="font-medium text-slate-500">Spend cap left</p>
-                      <p className="text-sm font-semibold text-slate-800">{accountInfo.remaining_spend_cap !== null ? formatMoney(accountInfo.remaining_spend_cap, currency) : 'No cap'}</p>
+                      <p className="font-medium text-slate-500">Remaining spending limit</p>
+                      <p className="text-sm font-semibold text-slate-800">{accountInfo.remaining_spend_cap != null ? formatMoney(accountInfo.remaining_spend_cap, currency) : accountInfo.uncapped ? 'No cap' : 'Unavailable'}</p>
+                      {accountInfo.spend_cap != null && <span>Account limit · {formatMoney(accountInfo.spend_cap, currency)}</span>}
                     </div>
                     <div>
-                      <p className="font-medium text-slate-500">Balance due</p>
+                      <p className="font-medium text-slate-500">Unpaid bill</p>
                       <p className="text-sm font-semibold text-slate-800">{accountInfo.balance !== null ? formatMoney(accountInfo.balance, currency) : '—'}</p>
                     </div>
                   </div>
                 ) : (
                   <p>{accountInfoError ? `${accountInfoError} Amounts are assumed to be in INR.` : 'Reading the Meta ad account…'}</p>
                 )}
-                <p className="mt-2 text-[11px] text-slate-500">Meta bills this ad account directly in its own currency.</p>
-                <MetaPaymentSteps adAccountId={selectedAdAccount?.provider_id} onRefresh={() => {
+                <p className="mt-2 text-xs text-slate-600">The spending limit applies across this account. Prepaid funds and unpaid bills are separate.
+                  {accountInfo?.is_prepay_account && !accountInfo.available_funds_display && ' Meta did not provide a readable prepaid amount.'}
+                  {accountInfo?.checked_at && <> Checked {formatDate(accountInfo.checked_at)}.</>}</p>
+                <MetaPaymentSteps adAccountId={accountInfo?.provider_id ?? selectedAdAccount?.provider_id} onRefresh={() => {
                   setAccountInfo(null); setAccountInfoError(null); setBillingRefresh(n => n + 1);
                 }} startOpen={accountInfo?.runnable === false || (accountInfo?.remaining_spend_cap != null && accountInfo.remaining_spend_cap <= 0)} />
                 {selectedAdAccount && <div className="mt-3 border-t pt-3"><AccountScore key={selectedAdAccount.id} asset={selectedAdAccount} /></div>}
@@ -1971,6 +1980,7 @@ export default function MetaAdsPage() {
   const [editingBudget, setEditingBudget] = useState<AdCampaign | null>(null);
   // Phase B: the ad account's own state, so "no money / payment due" is said up front.
   const [adAccountInfo, setAdAccountInfo] = useState<AdAccountInfo | null>(null);
+  const [billingAccountId, setBillingAccountId] = useState<number>();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -2017,6 +2027,7 @@ export default function MetaAdsPage() {
 
   // Phase 10 Task 2 — switching client clears everything that belonged to the previous one.
   useEffect(() => {
+    setBillingAccountId(undefined);
     setCampaigns([]);
     setCampaignPage(1);
     setIsWizardOpen(false);
@@ -2052,10 +2063,10 @@ export default function MetaAdsPage() {
 
   useEffect(() => {
     setAdAccountInfo(null);
-    if (noTenantSelected || !canLaunchAds) return undefined;
+    if (noTenantSelected || !canLaunchAds || isWizardOpen) return undefined;
     let cancelled = false;
     Promise.resolve()
-      .then(() => adsService.account())
+      .then(() => adsService.account(billingAccountId))
       .then((info) => {
         if (!cancelled) setAdAccountInfo(info ?? null);
       })
@@ -2065,7 +2076,7 @@ export default function MetaAdsPage() {
     return () => {
       cancelled = true;
     };
-  }, [noTenantSelected, canLaunchAds, selectedAccountId]);
+  }, [noTenantSelected, canLaunchAds, selectedAccountId, billingAccountId, isWizardOpen]);
 
   const accountProblem = useMemo(() => {
     if (!adAccountInfo) return null;
@@ -2422,13 +2433,13 @@ export default function MetaAdsPage() {
               <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert" data-testid="ads-account-problem">
                 <span className="flex items-start gap-2">
                   <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
-                  {accountProblem}
+                  {adAccountInfo?.name && <strong>{adAccountInfo.name}</strong>} {accountProblem}
                 </span>
-                <MetaPaymentSteps startOpen />
+                <MetaPaymentSteps startOpen adAccountId={adAccountInfo?.provider_id} />
               </div>
             )}
 
-            {canLaunchAds && <MetaOpportunities key={`opportunities-${selectedAccountId ?? 'own'}`} preferred={preferredAccount} />}
+            {canLaunchAds && <MetaOpportunities key={`opportunities-${selectedAccountId ?? 'own'}`} preferred={preferredAccount} onAccount={setBillingAccountId} />}
             {canLaunchAds && <PublishedPages key={`landing-${selectedAccountId ?? 'own'}`} />}
             {canLaunchAds && drafts.length > 0 && (
               <div className="mb-6" data-testid="ad-drafts">

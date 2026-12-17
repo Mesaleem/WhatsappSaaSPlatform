@@ -648,7 +648,7 @@ class MetaAdsService
      * (amount spent, spend cap, balance) in MAJOR units of its own currency.
      * A read — nothing is changed at Meta.
      *
-     * @return array{name: ?string, currency: ?string, account_status: ?int, account_status_label: ?string, runnable: ?bool, amount_spent: ?float, spend_cap: ?float, remaining_spend_cap: ?float, balance: ?float}
+     * @return array<string, mixed>
      */
     public function adAccountInfo(Account $account, ?int $adAccountId = null): array
     {
@@ -660,7 +660,7 @@ class MetaAdsService
         try {
             $response = Http::withToken($accessToken)->timeout(15)->get(
                 'https://graph.facebook.com/'.self::API_VERSION."/{$adAccount->provider_id}",
-                ['fields' => 'name,currency,account_status,amount_spent,spend_cap,balance']
+                ['fields' => 'name,currency,account_status,amount_spent,spend_cap,balance,is_prepay_account']
             );
         } catch (Throwable $e) {
             throw new RuntimeException('Could not reach Meta to read the ad account.', previous: $e);
@@ -670,7 +670,53 @@ class MetaAdsService
             $connections->escalate($adAccount, ProviderRequestFailed::fromResponse($response, 'Meta rejected the ad account request.'), 'ads.account');
         }
 
-        return self::normalizeAccountInfo($response->json() ?? []);
+        $info = self::normalizeAccountInfo($response->json() ?? []);
+        return $info + [
+            'available_funds_display' => $info['is_prepay_account'] === true
+                ? $this->prepaidDisplay($adAccount, $accessToken, $info['currency']) : null,
+            'provider_id' => $adAccount->provider_id,
+            'checked_at' => now()->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Meta sometimes includes a formatted amount in the prepaid payment label.
+     * It is presentation text, never a numeric input to the budget guard.
+     * Read separately so missing billing permissions cannot break account status.
+     */
+    private function prepaidDisplay(SocialAccount $account, string $token, ?string $currency): ?string
+    {
+        if (!$currency || !preg_match('/^[A-Z]{3}$/D', $currency)) {
+            return null;
+        }
+        try {
+            $response = Http::withToken($token)->timeout(5)->get(
+                'https://graph.facebook.com/'.self::API_VERSION."/{$account->provider_id}",
+                ['fields' => 'funding_source_details']
+            );
+            if (!$response->successful() || $response->json('error')) {
+                return null;
+            }
+            $label = $response->json('funding_source_details.display_string');
+        } catch (Throwable) {
+            return null;
+        }
+        if (!is_string($label) || strlen($label) > 180) {
+            return null;
+        }
+
+        // Only return the amount from an explicit funds label. Reject card suffixes,
+        // coupon descriptions and unexpected formats. Preserve Meta's decimal separators.
+        $label = trim((string) preg_replace('/[\p{Z}\s]+/u', ' ', $label));
+        if (!preg_match('/^(?:available (?:funds|balance)|prepaid (?:funds|balance)|उपलब्ध (?:फ़ंड|फंड|राशि|बैलेंस))\s*[:\-]?\s*(?:\(([^()]+)\)|([^()]+))$/iuD', $label, $match)) {
+            return null;
+        }
+        $amount = trim($match[2] ?? $match[1]);
+        $symbol = ['INR' => '₹', 'USD' => '$', 'EUR' => '€', 'GBP' => '£', 'JPY' => '¥'][$currency] ?? '';
+        $unit = $currency.($symbol !== '' ? '|'.preg_quote($symbol, '/') : '');
+        $number = '[0-9]+(?:[., ][0-9]+)*';
+        $pattern = "/^(?:(?:{$unit}) ?{$number}(?: ?{$currency})?|{$number} ?(?:{$unit}))$/iuD";
+        return preg_match($pattern, $amount) ? $amount : null;
     }
 
     /**
@@ -747,6 +793,9 @@ class MetaAdsService
             throw new RuntimeException("The connected Meta ad account is {$info['account_status_label']}, so campaigns cannot run. Resolve it in Meta Ads Manager first.");
         }
 
+        if ($info['remaining_spend_cap'] === null && $info['spend_cap'] !== null && $budget > $info['spend_cap']) {
+            throw new RuntimeException('The budget exceeds the full Meta account spending limit. Check the limit in Meta Billing.');
+        }
         if ($info['remaining_spend_cap'] !== null && $budget > $info['remaining_spend_cap']) {
             throw new RuntimeException(sprintf(
                 'The %s (%s %s) is more than the %s %s left before the ad account reaches its spend cap. Lower the budget or raise the spend cap in Meta Ads Manager.',
@@ -763,6 +812,7 @@ class MetaAdsService
         $money = fn (string $key) => isset($raw[$key]) && is_numeric($raw[$key]) ? round(((float) $raw[$key]) / $offset, 2) : null;
         $status = isset($raw['account_status']) && is_numeric($raw['account_status']) ? (int) $raw['account_status'] : null;
         $spendCap = $money('spend_cap');
+        $uncapped = $spendCap === 0.0;
         $spendCap = $spendCap !== null && $spendCap > 0 ? $spendCap : null; // 0 = no cap
         $spent = $money('amount_spent');
 
@@ -774,7 +824,11 @@ class MetaAdsService
             'runnable' => $status !== null ? in_array($status, self::RUNNABLE_ACCOUNT_STATUSES, true) : null,
             'amount_spent' => $spent,
             'spend_cap' => $spendCap,
-            'remaining_spend_cap' => $spendCap !== null ? max(0.0, round($spendCap - ($spent ?? 0.0), 2)) : null,
+            // Missing counters cannot establish the remaining spending limit. Neither
+            // this limit nor balance (bill due) represents prepaid available funds.
+            'uncapped' => $uncapped,
+            'is_prepay_account' => is_bool($raw['is_prepay_account'] ?? null) ? $raw['is_prepay_account'] : null,
+            'remaining_spend_cap' => $spendCap !== null && $spent !== null ? max(0.0, round($spendCap - $spent, 2)) : null,
             'balance' => $money('balance'),
         ];
     }

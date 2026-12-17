@@ -82,6 +82,29 @@ beforeEach(() => {
 });
 
 describe('Ad account and Page pickers', () => {
+  it('separates the prepaid spending limit from the actual billing link for the selected account', async () => {
+    const user = userEvent.setup();
+    ads.account.mockImplementation((id?: number) => Promise.resolve(id === 12 ? {
+      ...info('KGF'), spend_cap: 84.74, remaining_spend_cap: 84.74, is_prepay_account: true, provider_id: 'act_222',
+      available_funds_display: '₹99.99 INR',
+    } : info('Default')));
+    renderPage();
+    await user.click(screen.getByTestId('open-paid-campaign'));
+    await screen.findByTestId('ad-asset-pickers');
+    await user.selectOptions(screen.getByLabelText('Ad account'), '12');
+    const card = within(screen.getByTestId('ad-account-info'));
+    expect(await card.findByText('Prepaid ad account')).toBeTruthy();
+    expect(card.getByText('Available funds').parentNode?.textContent).toContain('₹99.99 INR');
+    expect(card.getByText('Remaining spending limit').parentNode?.textContent).toContain('₹84.74');
+    expect(card.getByText('Unpaid bill').parentNode?.textContent).toContain('₹0.00');
+    expect(card.getByText('Check available funds in Meta').getAttribute('href')).toContain('asset_id=222');
+    ads.account.mockResolvedValueOnce({ ...info('KGF'), is_prepay_account: true, remaining_spend_cap: 84.74 });
+    await user.click(card.getByText('Refresh account status'));
+    expect((await card.findByText('Check in Meta')).getAttribute('href')).toContain('asset_id=222');
+    expect(card.queryByText('₹99.99 INR')).toBeNull();
+    expect(card.getByText('Available funds').parentNode?.textContent).not.toContain('₹84.74');
+  });
+
   it('shows matched CRM leads during delivery failure and calculates cost from Meta results alone', async () => {
     const user = userEvent.setup();
     ads.list.mockResolvedValue({ rows: [{

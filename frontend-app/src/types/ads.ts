@@ -247,6 +247,11 @@ export const AD_CTAS_BY_OBJECTIVE: Record<AdObjective, AdCallToAction[]> = {
 
 /** GET /social/ads/account — the connected Meta ad account, amounts in major units of its currency. */
 export interface AdAccountInfo {
+  provider_id?: string;
+  checked_at?: string;
+  is_prepay_account?: boolean | null;
+  available_funds_display?: string | null;
+  uncapped?: boolean;
   name: string | null;
   currency: string | null;
   account_status: number | null;

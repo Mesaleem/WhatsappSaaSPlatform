@@ -44,7 +44,7 @@ export function AccountScore({ asset }: { asset: AdAssetOption }) {
   </div>;
 }
 
-export default function MetaOpportunities({ preferred }: { preferred?: number | null }) {
+export default function MetaOpportunities({ preferred, onAccount }: { preferred?: number | null; onAccount?: (id: number) => void }) {
   const [accounts, setAccounts] = useState<AdAssetOption[]>([]);
   const [id, setId] = useState<number>();
   useEffect(() => {
@@ -55,6 +55,9 @@ export default function MetaOpportunities({ preferred }: { preferred?: number | 
     return () => { active = false; };
   }, []);
   const selected = accounts.find(a => a.id === (id ?? preferred)) ?? accounts[0];
+  useEffect(() => {
+    if (selected?.id) onAccount?.(selected.id);
+  }, [selected?.id, onAccount]);
   if (!selected) return null;
   return <section className="mb-4 flex flex-wrap items-start gap-4 rounded-xl border border-slate-200 bg-white p-3">
     <label className="max-w-full space-y-1 text-xs text-slate-600">Account for recommendations
