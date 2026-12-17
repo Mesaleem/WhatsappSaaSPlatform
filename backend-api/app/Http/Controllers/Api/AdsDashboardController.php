@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Concerns\ResolvesTenantAccount;
 use App\Http\Controllers\Controller;
 use App\Services\Ads\AdsDashboardService;
+use App\Services\Ads\MetaCampaignHistory;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,11 +43,35 @@ class AdsDashboardController extends Controller
         return response()->json(['data' => $this->dashboard->dashboard($account->id, $from, $to)]);
     }
 
+    public function sync(Request $request, MetaCampaignHistory $history): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+        [$from, $to] = $this->range($request);
+        $input = $request->validate(['after_id' => ['sometimes', 'integer', 'min:0']]);
+        $batch = $history->campaigns()->forAccount($account->id)
+            ->where('id', '>', $input['after_id'] ?? 0)->orderBy('id')->limit(4)->get();
+        $days = $failed = $empty = 0;
+        foreach ($batch->take(3) as $campaign) {
+            $count = $history->sync($campaign, $from->toDateString(), $to->toDateString());
+            if ($count === null) {
+                $failed++;
+            } elseif ($count === 0) {
+                $empty++;
+            } else {
+                $days += $count;
+            }
+        }
+        return response()->json(['data' => [
+            'days' => $days, 'failed' => $failed, 'empty' => $empty,
+            'next_after' => $batch->count() > 3 ? $batch[2]->id : null,
+        ]]);
+    }
+
     /** @return array{0: CarbonImmutable, 1: CarbonImmutable} */
     private function range(Request $request): array
     {
         $data = $request->validate([
-            'range' => ['nullable', 'string', Rule::in(['7d', '30d', '90d', 'custom'])],
+            'range' => ['nullable', 'string', Rule::in(['7d', '30d', 'previous30', '90d', 'custom'])],
             'from' => ['required_if:range,custom', 'nullable', 'date_format:Y-m-d'],
             'to' => ['required_if:range,custom', 'nullable', 'date_format:Y-m-d'],
         ]);
@@ -54,6 +79,9 @@ class AdsDashboardController extends Controller
         $today = CarbonImmutable::now()->startOfDay();
         $range = $data['range'] ?? '30d';
 
+        if ($range === 'previous30') {
+            return [$today->subDays(30), $today->subDay()];
+        }
         if ($range !== 'custom') {
             return [$today->subDays((int) rtrim($range, 'd') - 1), $today];
         }

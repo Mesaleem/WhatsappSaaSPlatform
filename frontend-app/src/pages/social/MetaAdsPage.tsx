@@ -21,6 +21,7 @@ import { useTenant } from '../../core/context/TenantContext';
 import adsService, { newLaunchKey } from '../../services/adsService';
 import { AdDeliveryStatus } from '../../components/social/AdDeliveryStatus';
 import { setupHint, useAdDelivery } from '../../components/social/useAdDelivery';
+import SyncMetaReports from './SyncMetaReports';
 import { AdPageSetup } from '../../components/social/AdPageSetup';
 import socialService from '../../services/socialService';
 import { GateNoticeModal, SelectClientNotice, type GateNoticeAction } from '../../components/common/ActionGate';
@@ -289,16 +290,22 @@ function CampaignResults({ campaign, row, failed }: { campaign: AdCampaign; row?
   const unit = goalUnits[campaign.objective];
   const leadAd = campaign.objective === 'LEAD_GENERATION';
   const crm = row?.crm_leads === undefined ? campaign.crm_leads : row.crm_leads;
-  const hasGuardData = !!campaign.last_checked_at || campaign.spend > 0 || campaign.leads > 0 || campaign.impressions > 0;
+  const latest = !row?.report || (campaign.report && campaign.report.refreshed_at > row.report.refreshed_at) ? campaign.report : row.report;
+  const report = leadAd ? latest : null;
+  const hasGuardData = (!leadAd && !!campaign.last_checked_at) || campaign.spend > 0 || campaign.leads > 0 || campaign.impressions > 0;
   // If the guard has never synced, use only paired figures from the linked ad's own daily report.
-  const ad = !hasGuardData && leadAd && row?.snapshot?.spend != null ? row.snapshot : null;
-  const spend = ad ? ad.spend : hasGuardData ? campaign.spend : null;
-  const count = ad ? ad.leads : unit ? campaign.objective_results : hasGuardData ? campaign.leads : null;
-  const cost = ad || unit ? (count && spend != null ? spend / count : null) : hasGuardData ? campaign.cpl : null;
-  const pending = !hasGuardData && !ad && (campaign.status === 'ACTIVE' || campaign.status === 'PAUSED');
+  const ad = !report && !hasGuardData && leadAd && row?.snapshot?.spend != null ? row.snapshot : null;
+  const spend = report ? report.spend : ad ? ad.spend : hasGuardData ? campaign.spend : null;
+  const count = report ? report.leads : ad ? ad.leads : unit ? campaign.objective_results : hasGuardData ? campaign.leads : null;
+  const cost = report || ad || unit ? (count && spend != null ? spend / count : null) : hasGuardData ? campaign.cpl : null;
+  const pending = !report && !hasGuardData && !ad && (campaign.status === 'ACTIVE' || campaign.status === 'PAUSED');
   return <>
     <td className="px-4 py-3 text-slate-700">
       {spend != null ? formatMoney(spend, campaign.currency) : pending ? 'Sync pending' : '—'}
+      {report && <span className="block text-xs text-slate-500" title={'Last record updated ' + formatDate(report.refreshed_at)}>
+        {report.from} to {report.to}<br />{report.impressions.toLocaleString('en-IN')} impressions
+      </span>}
+      {leadAd && !report && hasGuardData && <span className="block text-xs text-slate-500">Last daily check</span>}
       {ad && <span className="block text-xs text-slate-500">{failed || row?.error ? 'Last known ad' : 'Ad'} · {ad.report_date || formatDate(ad.checked_at)}</span>}
     </td>
     <td className="px-4 py-3 text-slate-700">
@@ -2486,18 +2493,24 @@ export default function MetaAdsPage() {
 
             {hasCampaigns && (
               <p className="mb-2 text-xs" style={{ color: indigo.muted }}>
-                {lastRefreshedAt ? 'Metrics last refreshed by the Auto-Budget Guard: ' + formatDate(lastRefreshedAt)
+                {lastRefreshedAt ? 'Last Auto-Budget Guard check · ' + formatDate(lastRefreshedAt)
                   : 'No Auto-Budget Guard check recorded for these campaigns yet.'}
                 {' '}CRM totals count form submissions matched by ad ID. Cost per result uses Meta figures only.
               </p>
             )}
-            {delivery.visible && (
+            {hasCampaigns && (
               <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                Meta delivery updates every minute while this list is open.
-                <button type="button" className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 font-medium text-emerald-800 disabled:opacity-60"
-                  onClick={delivery.refresh} disabled={delivery.loading}>
-                  {delivery.loading ? 'Checking Meta…' : 'Refresh delivery'}
-                </button>
+                {delivery.visible && <>
+                  Meta delivery updates every minute while this list is open.
+                  <button type="button" className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 font-medium text-emerald-800 disabled:opacity-60"
+                    onClick={delivery.refresh} disabled={delivery.loading}>
+                    {delivery.loading ? 'Checking Meta…' : 'Refresh delivery'}
+                  </button>
+                </>}
+                {canLaunchAds && <>
+                  <SyncMetaReports key={selectedAccountId} query={{ range: '30d' }} onDone={loadCampaigns} />
+                  <span>All linked campaigns · 30 days including today</span>
+                </>}
               </div>
             )}
 
@@ -2563,7 +2576,7 @@ export default function MetaAdsPage() {
                           {(campaign.status === 'ACTIVE' || campaign.status === 'PAUSED') && (
                             <p className="mt-1 text-xs text-slate-500">
                               WapHub · {campaign.status === 'ACTIVE' ? 'Campaign enabled' : 'Campaign paused'}
-                              {campaign.impressions > 0 && ` · ${campaign.impressions.toLocaleString('en-IN')} impressions recorded to date`}
+                              {campaign.impressions > 0 && !(campaign.objective === 'LEAD_GENERATION' && (campaign.report || delivery.rows[campaign.id]?.report)) && ` · ${campaign.impressions.toLocaleString('en-IN')} impressions recorded to date`}
                             </p>
                           )}
                         </td>

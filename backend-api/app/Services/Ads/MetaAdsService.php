@@ -1231,7 +1231,7 @@ class MetaAdsService
                     // since Meta's Insights API has no first-class 'leads'
                     // field, only the generic 'actions' array.
                     // 2026-10-19: + clicks, for CTR / CPC (CPM comes from spend / impressions).
-                    'fields' => 'spend,impressions,clicks,actions'.($campaign->objective === 'VIDEO_VIEWS' ? ',video_thruplay_watched_actions' : ''),
+                    'fields' => 'spend,impressions,clicks,actions,date_start'.($campaign->objective === 'VIDEO_VIEWS' ? ',video_thruplay_watched_actions' : ''),
                     'date_preset' => 'today',
                 ]
             );
@@ -1253,9 +1253,14 @@ class MetaAdsService
             // No spend yet today (e.g. a campaign that just launched) —
             // Meta's Insights API returns an empty data set rather than a
             // zeroed row in this case, not an error.
-            return ['spend' => 0.0, 'impressions' => 0, 'clicks' => 0, 'leads' => 0, 'conversations' => 0, 'cpl' => null];
+            return ['spend' => 0.0, 'impressions' => 0, 'clicks' => 0, 'leads' => 0, 'conversations' => 0, 'cpl' => null, 'metric_date' => null];
         }
 
+        return self::dailyInsights($campaign, $row);
+    }
+
+    public static function dailyInsights(AdCampaign $campaign, array $row): array
+    {
         $spend = (float) ($row['spend'] ?? 0);
         $impressions = (int) ($row['impressions'] ?? 0);
 
@@ -1277,6 +1282,11 @@ class MetaAdsService
         // App install aliases can represent the same conversions. Do not add them together
         // or let these non-lead events inflate CRM lead counts and attribution reports.
         $actions = array_column((array) ($row['actions'] ?? []), 'value', 'action_type');
+        // Instant forms can also appear in the broader "lead" aggregate. Keep
+        // the narrower reporting count separate from the live budget rule.
+        if ($campaign->objective === 'LEAD_GENERATION') {
+            $insights['form_leads'] = (int) ($actions['onsite_conversion.lead_grouped'] ?? $actions['leadgen_grouped'] ?? $leads);
+        }
         $results = match ($campaign->objective) {
             'APP_PROMOTION' => max((int) ($actions['omni_app_install'] ?? 0), (int) ($actions['mobile_app_install'] ?? 0), (int) ($actions['app_install'] ?? 0)),
             'ENGAGEMENT' => (int) ($actions['post_engagement'] ?? 0),
@@ -1286,6 +1296,7 @@ class MetaAdsService
         if ($results !== null) {
             $insights['objective_results'] = $results;
         }
+        $insights['metric_date'] = $row['date_start'] ?? now()->toDateString();
         return $insights;
     }
 

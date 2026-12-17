@@ -23,7 +23,7 @@ const asCampaignPage = (rows: unknown[]) => ({ rows, page: 1, lastPage: 1, total
  */
 
 vi.mock('../../components/layout/Header', () => ({ default: () => null }));
-vi.mock('../../services/adsDashboardService', () => ({ default: { dashboard: vi.fn() } }));
+vi.mock('../../services/adsDashboardService', () => ({ default: { dashboard: vi.fn(), sync: vi.fn() } }));
 vi.mock('../../services/socialService', () => ({
   default: { listAccounts: () => Promise.resolve([]), listProviders: vi.fn(), checkConnection: vi.fn(), getOAuthRedirectUrl: vi.fn(), bindAccounts: vi.fn(), disconnect: vi.fn() },
 }));
@@ -209,6 +209,22 @@ describe('Ads access for view-only users', () => {
 });
 
 describe('Ads Dashboard', () => {
+  it('syncs the selected Meta period and separates the Meta and CRM costs', async () => {
+    auth.permissions.push('social_ads.launch');
+    const user = userEvent.setup();
+    vi.mocked(adsDashboardService.sync).mockResolvedValue({ days: 2, empty: 0, failed: 0, next_after: null });
+    renderDashboard();
+    await screen.findByTestId('ads-summary');
+    await user.selectOptions(screen.getByLabelText('Period'), 'previous30');
+    await screen.findByTestId('ads-summary');
+    dash.dashboard.mockResolvedValue(dashboard({ spend: { ...dashboard().spend, meta_leads: 17, meta_cpl: 7.48, meta_currency: 'INR' } }));
+    await user.click(screen.getByRole('button', { name: 'Sync Meta reports' }));
+    expect(adsDashboardService.sync).toHaveBeenCalledWith({ range: 'previous30' }, 0, expect.anything());
+    await waitFor(() => expect(screen.getByTestId('card-meta-cpl').textContent).toContain('₹7.48'));
+    expect(screen.getByTestId('card-meta-leads').textContent).toContain('17');
+    expect(screen.getByTestId('card-cpl').textContent).toContain('₹20.00');
+  });
+
   it('renders summary cards, spend trend, funnel and campaign table from the response', async () => {
     renderDashboard();
 

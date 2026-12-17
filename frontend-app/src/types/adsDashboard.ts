@@ -4,7 +4,7 @@
  */
 import type { AdCampaignStatus, AdObjective } from './ads';
 
-export type AdsRange = '7d' | '30d' | '90d' | 'custom';
+export type AdsRange = '7d' | '30d' | 'previous30' | '90d' | 'custom';
 
 export type AdsDashboardQuery = { range: Exclude<AdsRange, 'custom'> } | { range: 'custom'; from: string; to: string };
 
@@ -28,6 +28,8 @@ export interface AdsCampaignReportRow {
   status: AdCampaignStatus;
   spend: number | null;
   spend_status: AdsMetricStatus;
+  meta_leads?: number | null;
+  meta_cpl?: number | null;
   impressions: number | null;
   referrals: number;
   conversations: number;
@@ -80,6 +82,9 @@ export interface AdsDashboard {
     total: AdsMetric;
     impressions: AdsMetric;
     campaigns_with_spend: number;
+    meta_leads?: number | null;
+    meta_cpl?: number | null;
+    meta_currency?: string | null;
     daily: { date: string; spend: number | null }[];
     /** 2026-10-19 (optional for older backends). CTR in %, CPM per 1,000 impressions. */
     clicks?: AdsMetric;

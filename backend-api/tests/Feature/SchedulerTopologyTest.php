@@ -18,6 +18,8 @@ class SchedulerTopologyTest extends TestCase
     /** Singleton operations: dispatchers, sweepers, settlers, provider pollers. */
     private const SINGLETONS = [
         'ads:check-performance-rules',
+        'ads:sync-history',
+        'ops:backup-freshness',
         'journeys:resume-due',
         'group-dispatch:recover-stale',
         'credits:release-expired-reservations',
@@ -56,6 +58,9 @@ class SchedulerTopologyTest extends TestCase
 
     private function commandName(Event $event): string
     {
+        if ($event->command === null) {
+            return (string) $event->description;
+        }
         return trim((string) preg_replace('/^.*artisan[\'"]?\s+/', '', (string) $event->command));
     }
 

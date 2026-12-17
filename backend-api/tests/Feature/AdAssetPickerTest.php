@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Account;
 use App\Models\AccountEntitlement;
 use App\Models\AdCampaign;
+use App\Models\AdCampaignDailyMetric;
 use App\Models\Capability;
 use App\Models\Lead;
 use App\Models\SocialAccount;
@@ -29,6 +30,7 @@ class AdAssetPickerTest extends TestCase
     private int $seq = 0;
     private int $deliveryError = 0;
     private array $deliveryQueries = [];
+    private array $historyRows = [];
 
     protected function setUp(): void
     {
@@ -40,6 +42,9 @@ class AdAssetPickerTest extends TestCase
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
             $n = ++$this->seq;
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            if (str_ends_with($path, '/12345/insights')) {
+                return Http::response(['data' => $this->historyRows]);
+            }
             if (($query['fields'] ?? '') === 'id,name,campaign{id,name},effective_status') {
                 return Http::response(['data' => [
                     ['id' => '111', 'name' => 'Video', 'campaign' => ['id' => '90', 'name' => 'School']],
@@ -134,6 +139,71 @@ class AdAssetPickerTest extends TestCase
         }
 
         return [$account->fresh(), $assets];
+    }
+
+    public function test_paused_history_replaces_partial_days_without_changing_guard_or_other_tenants(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 17)->setTime(14, 0));
+        [$account, $assets] = $this->tenant();
+        [$other, $otherAssets] = $this->tenant();
+        $make = fn ($owner, $asset, $id) => AdCampaign::create([
+            'account_id' => $owner->id, 'social_account_id' => $asset->id, 'meta_campaign_id' => $id,
+            'name' => 'Test campaign', 'objective' => 'LEAD_GENERATION', 'status' => 'PAUSED',
+            'currency' => 'INR', 'daily_budget' => 100, 'last_spend' => 0, 'last_leads' => 0,
+        ]);
+        $campaign = $make($account, $assets['ad2'], '12345');
+        $make($other, $otherAssets['ad1'], '67890');
+        AdCampaignDailyMetric::create([
+            'account_id' => $account->id, 'ad_campaign_id' => $campaign->id, 'metric_date' => '2026-12-15',
+            'spend' => 25.65, 'impressions' => 205, 'leads' => 0,
+        ]);
+        $day = fn ($date, $spend, $impressions, $leads) => [
+            'date_start' => $date, 'campaign_id' => '12345', 'spend' => $spend, 'impressions' => $impressions,
+            'clicks' => '12', 'actions' => [['action_type' => 'lead', 'value' => $leads + 1],
+                ['action_type' => 'onsite_conversion.lead_grouped', 'value' => $leads]],
+        ];
+        $this->historyRows = [$day('2026-12-15', '101.46', 886, 14), $day('2026-12-16', '25.65', 205, 3)];
+        $this->actingAs($this->user($account));
+        $path = '/api/social/ads/dashboard';
+        foreach (range(1, 2) as $i) {
+            $this->postJson($path.'/sync', ['range' => 'previous30'])->assertOk()
+                ->assertJsonPath('data.days', 2)->assertJsonPath('data.failed', 0);
+        }
+        Http::assertSentCount(2);
+        Http::assertSent(function (HttpRequest $request) {
+            parse_str(parse_url($request->url(), PHP_URL_QUERY), $query);
+            return $request->method() === 'GET' && $query['time_increment'] === '1'
+                && json_decode($query['time_range'], true) === ['since' => '2026-11-17', 'until' => '2026-12-16'];
+        });
+        $this->historyRows = [$day('2026-12-15', '0', 0, 0), $day('2026-11-16', '1', 1, 1)];
+        $this->postJson($path.'/sync', ['range' => 'previous30'])->assertOk()->assertJsonPath('data.failed', 1);
+        $this->assertDatabaseCount('ad_campaign_daily_metrics', 2);
+        $this->getJson($path.'?range=previous30')->assertOk()
+            ->assertJsonPath('data.spend.total.value', 127.11)->assertJsonPath('data.spend.meta_leads', 17)
+            ->assertJsonPath('data.spend.meta_cpl', 7.48)->assertJsonPath('data.spend.impressions.value', 1091)
+            ->assertJsonPath('data.campaigns.0.meta_cpl', 7.48)->assertJsonPath('data.attribution.leads', 0);
+        $this->getJson('/api/social/ads')->assertOk()->assertJsonPath('data.0.report.spend', 127.11)
+            ->assertJsonPath('data.0.report.leads', 17)->assertJsonPath('data.0.report.impressions', 1091);
+        $this->assertSame('PAUSED', $campaign->refresh()->status);
+        $this->assertEquals(0, $campaign->last_spend);
+        $this->assertEquals(100, $campaign->daily_budget);
+    }
+
+    public function test_hourly_history_can_refresh_a_paused_campaign_without_a_guard_check(): void
+    {
+        [$account, $assets] = $this->tenant();
+        $campaign = AdCampaign::create([
+            'account_id' => $account->id, 'social_account_id' => $assets['ad2']->id, 'meta_campaign_id' => '12345',
+            'name' => 'Paused store', 'objective' => 'LEAD_GENERATION', 'status' => 'PAUSED', 'daily_budget' => 100,
+        ]);
+        $this->historyRows = [[
+            'campaign_id' => '12345', 'date_start' => now()->subDay()->toDateString(),
+            'spend' => '8.50', 'clicks' => '1', 'impressions' => '100',
+        ]];
+        $this->artisan('ads:sync-history')->assertSuccessful();
+        $this->assertDatabaseHas('ad_campaign_daily_metrics', ['ad_campaign_id' => $campaign->id, 'spend' => 8.5, 'leads' => 0]);
+        $this->assertNull($campaign->refresh()->last_checked_at);
+        Http::assertSentCount(1);
     }
 
     private function user(Account $account): User

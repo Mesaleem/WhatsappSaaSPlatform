@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\ResolvesTenantAccount;
 use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\AdCampaign;
+use App\Models\AdCampaignDailyMetric;
 use App\Models\AdCampaignDraft;
 use App\Models\AdLandingPage;
 use App\Models\Lead;
@@ -71,7 +72,11 @@ class AdCampaignController extends Controller
             ->latest()->orderByDesc('id')
             ->paginate((int) ($data['per_page'] ?? 50));
         $counts = $this->capturedLeads($account->id, $page->getCollection());
-        $page->through(fn (AdCampaign $c) => $this->present($c) + ['crm_leads' => $counts[$c->id] ?? null]);
+        $reports = $this->reports($account->id, $page->getCollection()->pluck('id')->all());
+        $page->through(fn (AdCampaign $c) => $this->present($c) + [
+            'crm_leads' => $counts[$c->id] ?? null,
+            'report' => $reports[$c->id] ?? null,
+        ]);
 
         return response()->json($page);
     }
@@ -97,6 +102,21 @@ class AdCampaignController extends Controller
         return $counts;
     }
 
+    private function reports(int $accountId, array $ids): array
+    {
+        $today = now();
+        $to = $today->toDateString();
+        $from = $today->subDays(29)->toDateString();
+        return AdCampaignDailyMetric::totals($accountId, $from, $to, $ids)->map(fn ($row) => [
+            'from' => $from,
+            'to' => $to,
+            'spend' => round((float) $row->spend, 2),
+            'impressions' => (int) $row->impressions,
+            'leads' => (int) $row->meta_leads,
+            'refreshed_at' => Carbon::parse($row->refreshed_at)->toIso8601String(),
+        ])->all();
+    }
+
     /** Only local campaign IDs are accepted. Resolve Meta IDs and tokens within the tenant. */
     public function delivery(Request $request, MetaAdDelivery $delivery): JsonResponse
     {
@@ -112,9 +132,11 @@ class AdCampaignController extends Controller
             ->get(['id', 'account_id', 'social_account_id', 'meta_ad_id', 'status']);
 
         $counts = $this->capturedLeads($account->id, $rows);
+        $reports = $this->reports($account->id, $rows->pluck('id')->all());
         $results = $delivery->read($rows, $request->boolean('refresh'));
         foreach ($results as $i => $result) {
             $results[$i]['crm_leads'] = $counts[$result['campaign_id']] ?? null;
+            $results[$i]['report'] = $reports[$result['campaign_id']] ?? null;
         }
         return response()->json(['data' => $results])
             ->header('Cache-Control', 'private, no-store');

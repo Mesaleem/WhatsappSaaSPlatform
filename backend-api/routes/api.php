@@ -983,6 +983,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/', [AdCampaignController::class, 'index']);
             // Phase 10 Task 3 — Ads dashboard: stored campaign / spend / attribution data only, same read gates as the list.
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/dashboard', [AdsDashboardController::class, 'show']);
+            Route::middleware(['permission:launch-meta-ads|social_ads.launch', 'throttle:30,1'])->post('/dashboard/sync', [AdsDashboardController::class, 'sync']);
             Route::middleware(['permission:launch-meta-ads|social_ads.view', 'throttle:60,1'])->get('/delivery', [AdCampaignController::class, 'delivery']);
             // Owner request (2026-09-30): ad account currency / balance, and Meta location search for the launch form (reads).
             Route::middleware('permission:launch-meta-ads|social_ads.view')->get('/account', [AdCampaignController::class, 'account']);

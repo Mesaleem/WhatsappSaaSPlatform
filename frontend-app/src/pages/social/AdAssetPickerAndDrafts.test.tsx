@@ -105,6 +105,22 @@ describe('Ad account and Page pickers', () => {
     expect(card.getByText('Available funds').parentNode?.textContent).not.toContain('₹84.74');
   });
 
+  it('uses period totals for a paused lead campaign even when today is zero', async () => {
+    ads.list.mockResolvedValue({ rows: [{
+      id: 8, name: 'Paused launch', status: 'PAUSED', objective: 'LEAD_GENERATION', ad_account_id: 12,
+      currency: 'INR', daily_budget: 100, last_checked_at: new Date().toISOString(), spend: 0,
+      leads: 0, crm_leads: 12, impressions: 0, cpl: null,
+      report: { from: '2026-11-18', to: '2026-12-17', refreshed_at: new Date().toISOString(), leads: 17, spend: 127.11, impressions: 1091 },
+    }], page: 1, lastPage: 1, total: 1, perPage: 50 });
+    ads.delivery.mockResolvedValue([]);
+    renderPage();
+    await screen.findByText('₹127.11');
+    expect(screen.getByText('12 CRM leads · all time')).toBeTruthy();
+    expect(screen.getByText('Meta leads · 17')).toBeTruthy();
+    expect(screen.getByText('₹7.48')).toBeTruthy();
+    expect(screen.getByText(/1,091 impressions/)).toBeTruthy();
+  });
+
   it('shows matched CRM leads during delivery failure and calculates cost from Meta results alone', async () => {
     const user = userEvent.setup();
     ads.list.mockResolvedValue({ rows: [{

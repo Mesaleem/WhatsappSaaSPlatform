@@ -4,6 +4,7 @@ namespace App\Services\Ads;
 
 use App\Models\AdAttribution;
 use App\Models\AdCampaign;
+use App\Models\AdCampaignDailyMetric;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -56,12 +57,12 @@ class AdsDashboardService
         $campaignTotal = (int) $statusCounts->sum();
 
         // 2. Spend per campaign over the range (one grouped query).
-        $spendByCampaign = DB::table('ad_campaign_daily_metrics')
-            ->where('account_id', $accountId)
-            ->whereBetween('metric_date', [$fromDate, $toDate.' 23:59:59'])
-            ->selectRaw('ad_campaign_id, SUM(spend) as spend, SUM(impressions) as impressions, SUM(clicks) as clicks, COUNT(clicks) as click_days, SUM(leads) as meta_leads, COUNT(*) as days')
-            ->groupBy('ad_campaign_id')
-            ->get()->keyBy('ad_campaign_id');
+        $spendByCampaign = AdCampaignDailyMetric::totals($accountId, $fromDate, $toDate);
+        // Use all form campaigns, including those beyond the visible table limit.
+        $forms = AdCampaign::forAccount($accountId)->where('objective', 'LEAD_GENERATION')
+            ->whereIn('id', $spendByCampaign->keys())->pluck('currency', 'id');
+        $formMetrics = $spendByCampaign->only($forms->keys()->all());
+        $formLeads = $formMetrics->isEmpty() ? null : (int) $formMetrics->sum('meta_leads');
 
         // 3. Daily spend trend (one grouped query; missing days stay NULL, not 0).
         $daily = DB::table('ad_campaign_daily_metrics')
@@ -179,6 +180,9 @@ class AdsDashboardService
                     $spendByCampaign->isEmpty() ? ($campaignTotal === 0 ? self::NOT_APPLICABLE : self::NOT_FETCHED) : self::AVAILABLE,
                 ),
                 'campaigns_with_spend' => $spendByCampaign->count(),
+                'meta_leads' => $formLeads,
+                'meta_cpl' => $formLeads && $forms->unique()->count() === 1 ? round($formMetrics->sum('spend') / $formLeads, 2) : null,
+                'meta_currency' => $forms->first(),
                 // 2026-10-19 (like Connexxa's insights): clicks, CTR, CPM, CPC from the stored daily figures.
                 ...$this->deliveryRatios($spendByCampaign->isEmpty() ? null : $totalSpend, $spendByCampaign->isEmpty() ? null : (int) $spendByCampaign->sum('impressions'), $this->clicksOf($spendByCampaign->all())),
                 'daily' => $this->dailySeries($from, $to, $daily),
@@ -219,8 +223,8 @@ class AdsDashboardService
             'campaigns' => $campaigns->all(),
             'campaigns_truncated' => $truncated,
             'notes' => [
-                'source' => 'Figures come from stored data only; the dashboard never calls Meta.',
-                'spend' => 'Spend exists only for campaigns created by the Meta Ads launcher, from the insights stored every 15 minutes.',
+                'source' => 'Stored Meta insights for WapHub campaigns. Recent activity may take time to appear.',
+                'spend' => 'Meta CPL uses spend and reported leads from lead generation campaigns in the selected period. CRM CPL uses linked CRM leads.',
                 'campaign_status' => 'Campaign counts show each campaign\'s current status, not the status during the period.',
                 'funnel' => 'The funnel counts click-to-WhatsApp referrals received in the period and how far each has got; each stage is counted on its own.',
                 'conversion' => 'A conversion is an attributed CRM lead currently in status "converted".',
@@ -257,6 +261,8 @@ class AdsDashboardService
             'status' => $c->status,
             'spend' => $spendValue,
             'spend_status' => $spendStatus,
+            'meta_leads' => $c->objective === 'LEAD_GENERATION' && $spend ? (int) $spend->meta_leads : null,
+            'meta_cpl' => $c->objective === 'LEAD_GENERATION' && ($spend->meta_leads ?? 0) > 0 ? round($spendValue / $spend->meta_leads, 2) : null,
             'impressions' => $spend !== null ? (int) $spend->impressions : null,
             ...array_map(fn (array $m) => $m['value'], $this->deliveryRatios($spendValue, $spend !== null ? (int) $spend->impressions : null, $spend !== null ? $this->clicksOf([$spend]) : null)),
             'new_contacts' => (int) ($attribution->new_contacts ?? 0),

@@ -9,6 +9,7 @@ import { useClientGate } from '../../components/common/actionGateHooks';
 import { TableCard, inputClass } from '../../components/common/Card';
 import { useCrmQuery } from '../../components/crm/crmHooks';
 import AdsConversionValues from './AdsConversionValues';
+import SyncMetaReports from './SyncMetaReports';
 import adsDashboardService from '../../services/adsDashboardService';
 import { indigo } from '../../theme/signalIndigo';
 import { AD_OBJECTIVE_LABELS, formatAdMoney } from '../../types/ads';
@@ -26,7 +27,8 @@ import DismissibleAlert from '../../components/common/DismissibleAlert';
 
 const RANGES: { value: AdsRange; label: string }[] = [
   { value: '7d', label: 'Last 7 days' },
-  { value: '30d', label: 'Last 30 days' },
+  { value: '30d', label: '30 days including today' },
+  { value: 'previous30', label: '30 days through yesterday' },
   { value: '90d', label: 'Last 90 days' },
   { value: 'custom', label: 'Custom range' },
 ];
@@ -122,6 +124,7 @@ export default function AdsDashboardPage() {
   // the route is also behind the lead_crm module; a Super Admin must have a client selected. An absent capability map is not an invented denial (same as ProtectedRoute).
   const hasCrmCapability = user?.capabilities ? Boolean(user.capabilities.crm) : true;
   const readOnly = typeof isReadOnly === 'function' && isReadOnly();
+  const canSync = !readOnly && (superAdmin || hasPermission('launch-meta-ads') || hasPermission('social_ads.launch'));
   const canEditValues = !readOnly && (superAdmin ? selectedAccountId !== null : hasPermission('manage-crm') && hasModule('lead_crm') && hasCrmCapability);
 
   const [range, setRange] = useState<AdsRange>('30d');
@@ -191,6 +194,7 @@ export default function AdsDashboardPage() {
           <SelectClientNotice message="Ads reporting belongs to a client. Select one to view their Ads dashboard." onSelect={() => openPicker('view the Ads dashboard')} />
         ) : (
           <>
+            {canSync && query && <SyncMetaReports key={key} query={query} onDone={reload} />}
             {customError && <p className="text-sm text-slate-500">{customError}</p>}
             {error && (
               <DismissibleAlert className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
@@ -256,7 +260,13 @@ export default function AdsDashboardPage() {
                   <Card label="Conversions" testId="card-conversions" sub={<>Rate: <MetricValue metric={a.conversion_rate} format={percent} /></>}>
                     {a.conversions.toLocaleString()}
                   </Card>
-                  <Card label="Cost per lead" testId="card-cpl">
+                  <Card label="Meta form leads" testId="card-meta-leads">
+                    {data.spend.meta_leads?.toLocaleString() ?? '—'}
+                  </Card>
+                  <Card label="Cost per Meta lead" testId="card-meta-cpl" sub="Lead generation campaigns">
+                    {data.spend.meta_cpl == null ? '—' : formatAdMoney(data.spend.meta_cpl, data.spend.meta_currency ?? data.currency)}
+                  </Card>
+                  <Card label="Cost per CRM lead" testId="card-cpl">
                     <MetricValue metric={a.cost_per_lead} format={money} />
                   </Card>
                   <Card
@@ -337,7 +347,7 @@ export default function AdsDashboardPage() {
                     <table className="min-w-full divide-y divide-slate-200 text-sm" data-testid="ads-campaign-table">
                       <thead className="bg-slate-50">
                         <tr>
-                          {['Campaign', 'Status', 'Spend', 'Impressions', 'Clicks', 'CTR', 'CPM', 'New / existing', 'Referrals', 'Conversations', 'Leads', 'Journeys', 'Conversions', 'Conv. rate', 'Cost / lead', 'Cost / conv.', 'Conv. value', 'ROAS'].map((h) => (
+                          {['Campaign', 'Status', 'Spend', 'Meta form leads', 'Meta CPL', 'Impressions', 'Clicks', 'CTR', 'CPM', 'New / existing', 'Referrals', 'Conversations', 'CRM leads', 'Journeys', 'Conversions', 'Conv. rate', 'CRM CPL', 'Cost / conv.', 'Conv. value', 'ROAS'].map((h) => (
                             <th key={h} className="whitespace-nowrap px-4 py-3 text-left font-semibold text-slate-600">
                               {h}
                             </th>
@@ -347,7 +357,7 @@ export default function AdsDashboardPage() {
                       <tbody className="divide-y divide-slate-100">
                         {data.campaigns.length === 0 ? (
                           <tr>
-                            <td colSpan={14} className="px-4 py-8 text-center text-slate-500" data-testid="ads-campaigns-empty">
+                            <td colSpan={20} className="px-4 py-8 text-center text-slate-500" data-testid="ads-campaigns-empty">
                               No campaigns yet.
                             </td>
                           </tr>
@@ -362,6 +372,8 @@ export default function AdsDashboardPage() {
                               <td className="px-4 py-3 text-slate-700">
                                 {c.spend !== null ? money(c.spend) : <span className="text-xs text-slate-400" title={SPEND_REASON[c.spend_status]}>{STATUS_TEXT[c.spend_status === 'available' ? 'unavailable' : c.spend_status]}</span>}
                               </td>
+                              <td className="px-4 py-3 tabular-nums text-slate-700">{c.meta_leads?.toLocaleString() ?? '—'}</td>
+                              <td className="px-4 py-3 tabular-nums text-slate-700">{c.meta_cpl == null ? '—' : formatAdMoney(c.meta_cpl, c.currency ?? data.currency)}</td>
                               <td className="px-4 py-3 tabular-nums text-slate-700"><Cell value={c.impressions} format={(v) => v.toLocaleString()} reason="No insights stored for this campaign in the period" /></td>
                               <td className="px-4 py-3 tabular-nums text-slate-700"><Cell value={c.clicks ?? null} format={(v) => v.toLocaleString()} reason="No clicks stored for this campaign in the period" /></td>
                               <td className="px-4 py-3 tabular-nums text-slate-700"><Cell value={c.ctr ?? null} format={(v) => `${v}%`} reason="Needs stored clicks and impressions" /></td>

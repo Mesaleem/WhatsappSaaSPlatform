@@ -135,32 +135,8 @@ class CheckAdPerformanceRules extends Command
             'last_checked_at' => now(),
         ])->save();
 
-        // Social Media Marketing & Meta Ads Automation Expansion — Final
-        // Phase. Daily history snapshot for SocialReportController's
-        // monthly PDF/summary — see ad_campaign_daily_metrics' creating
-        // migration for why this is necessary (the columns above are
-        // TODAY-only and get overwritten on every tick, so nothing else
-        // in this schema can answer a "this month" query). updateOrCreate
-        // on (ad_campaign_id, metric_date) makes repeated ticks within
-        // the same day idempotent — this OVERWRITES today's row with
-        // today's latest cumulative figures each time, it does not add
-        // them up across ticks (Meta's date_preset=today insight is
-        // itself already a running total for the day, so summing ticks
-        // would double count).
-        AdCampaignDailyMetric::updateOrCreate(
-            [
-                'ad_campaign_id' => $campaign->id,
-                'metric_date' => now()->toDateString(),
-            ],
-            [
-                'account_id' => $campaign->account_id,
-                'spend' => $insights['spend'],
-                'impressions' => $insights['impressions'],
-                'clicks' => $insights['clicks'] ?? null,
-                'leads' => $insights['leads'],
-                'cpl' => $insights['cpl'],
-            ]
-        );
+        // Store the ad account's reporting day. An empty response has no dated snapshot.
+        AdCampaignDailyMetric::recordDays($campaign, [$insights]);
 
         // Phase B: past its end date Meta delivers nothing more — keep the final figures
         // above, then stop polling it (no rule to apply any more).

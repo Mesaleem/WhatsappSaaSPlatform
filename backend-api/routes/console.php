@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::call([\App\Support\Observability\BackupMonitor::class, 'check'])
-    ->name('ops:backup-freshness')->hourly()->onOneServer();
+    ->name('ops:backup-freshness')->hourly()->onOneServer()->withoutOverlapping(60);
 
 /*
  * Phase 12 Task 1 — multi-instance scheduler rules.
@@ -49,6 +49,13 @@ Schedule::command('ads:check-performance-rules')
     ->everyFifteenMinutes()
     ->onOneServer()
     ->withoutOverlapping(30);
+
+// Backfill reporting independently of the guard, including recently paused campaigns.
+Schedule::command('ads:sync-history')
+    ->hourlyAt(7)
+    ->onOneServer()
+    ->withoutOverlapping(120)
+    ->runInBackground();
 
 // Anti-Spam Bulk Dispatch -- SendWhatsAppTemplateJob is enqueued onto
 // the 'database' connection's 'whatsapp-bulk' queue (never the app's

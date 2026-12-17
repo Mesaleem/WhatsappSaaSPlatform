@@ -403,7 +403,17 @@ export interface AdAssets {
   whatsapp_configured?: boolean;
 }
 
+export interface MetaCampaignReport {
+  from: string;
+  to: string;
+  spend: number;
+  impressions: number;
+  leads: number;
+  refreshed_at: string;
+}
+
 export interface AdDelivery {
+  report?: MetaCampaignReport | null;
   campaign_id: number;
   crm_leads?: number | null;
   ad_id: string | null;
@@ -436,6 +446,7 @@ export interface AdCampaignDraft {
 }
 
 export interface AdCampaign {
+  report?: MetaCampaignReport | null;
   ad_account_id?: number | null;
   crm_leads?: number | null;
   objective_results?: number | null;
