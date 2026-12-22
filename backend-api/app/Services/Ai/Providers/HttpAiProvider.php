@@ -70,10 +70,15 @@ abstract class HttpAiProvider implements AiProvider
      * @param callable(PendingRequest): Response $send
      * @param null|callable(Response): AiException $onFailure Return only sanitized errors.
      */
-    protected function call(PendingRequest $request, callable $send, ?callable $onFailure = null): Response
-    {
-        $request = $request->acceptJson()->asJson()->timeout(max(1, (int) config('ai.timeout', 30)));
-        $retries = max(0, (int) config('ai.retries', 0));
+    protected function call(
+        PendingRequest $request,
+        callable $send,
+        ?callable $onFailure = null,
+        ?int $singleAttemptTimeout = null,
+    ): Response {
+        $request = $request->acceptJson()->asJson()->timeout(max(1, $singleAttemptTimeout ?? (int) config('ai.timeout', 30)));
+        // A long generation can already be billable when we lose its response.
+        $retries = $singleAttemptTimeout === null ? max(0, (int) config('ai.retries', 0)) : 0;
 
         if ($retries > 0) {
             // Connection failures only: a vendor ANSWER (even an error) is never

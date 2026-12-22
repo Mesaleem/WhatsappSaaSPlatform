@@ -246,6 +246,26 @@ class AdCopywriterMeteredAiTest extends TestCase
         $this->assertSame([100, 0], $this->balance($account));
     }
 
+    public function test_gemini_campaign_timeout_is_one_attempt_and_releases_the_credit_hold(): void
+    {
+        config([
+            'ai.default' => 'gemini', 'ai.enabled' => ['gemini'], 'ai.retries' => 2,
+            'ai.providers.gemini.api_key' => 'test-only', 'ai.providers.gemini.model' => 'gemini-3.6-flash',
+            'ai.timeout' => 30, 'ai.gemini_campaign_timeout' => 70, 'ai.credits.stale_after_seconds' => 900,
+        ]);
+        $attempts = [];
+        Http::fake(function ($request, $options) use (&$attempts) {
+            $attempts[] = [$options['timeout'], $request['generationConfig']['thinkingConfig']['thinkingLevel'] ?? null];
+            throw new \Illuminate\Http\Client\ConnectionException('cURL error 28: timeout with private details');
+        });
+        $account = $this->tenant();
+        $this->generate($this->user($account), payload: ['mode' => 'campaign'] + self::BRIEF)
+            ->assertStatus(504)->assertJsonPath('error_code', 'AI_PROVIDER_TIMEOUT')
+            ->assertJsonPath('message', 'WapHub timed out waiting for Gemini (request limit 70s). Try again later.');
+        $this->assertSame([[70, 'LOW']], $attempts);
+        $this->assertSame([100, 0], $this->balance($account));
+    }
+
     private function vendorCalls(): array
     {
         return collect(Http::recorded())->map(fn ($pair) => $pair[0]->url())->values()->all();

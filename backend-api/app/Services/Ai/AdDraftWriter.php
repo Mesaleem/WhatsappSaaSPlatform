@@ -132,6 +132,7 @@ final class AdDraftWriter
             system: implode("\n", $instructions), maxTokens: $campaign ? 1900 : 1600, temperature: 0.55,
             operation: CopywriterService::OPERATION, requiredKeys: ['headline', 'primary_text', 'button'],
             image: $image,
+            campaignDraft: $campaign,
         );
         $result = $this->metered->generateStructured($auth, $request, $key,
             provider: app(AiManager::class)->adsProvider(),

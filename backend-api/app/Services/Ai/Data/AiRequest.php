@@ -31,6 +31,7 @@ final class AiRequest
         public readonly ?string $operationId = null,
         /** @var array{mime:string,data:string}|null Validated, tenant-owned image. Never log this payload. */
         public readonly ?array $image = null,
+        public readonly bool $campaignDraft = false,
     ) {
         if (trim($prompt) === '') {
             throw AiException::invalidRequest('The AI prompt must not be empty.');
@@ -43,7 +44,7 @@ final class AiRequest
 
     public function withOperationId(string $operationId): self
     {
-        return new self($this->prompt, $this->system, $this->maxTokens, $this->temperature, $this->model, $this->operation, $this->requiredKeys, $operationId, $this->image);
+        return new self($this->prompt, $this->system, $this->maxTokens, $this->temperature, $this->model, $this->operation, $this->requiredKeys, $operationId, $this->image, $this->campaignDraft);
     }
 
     public function chatContent(): string|array

@@ -115,6 +115,7 @@ class GeminiProvider extends HttpAiProvider implements EmbeddingProvider
     protected function complete(AiRequest $request, bool $json): AiResponse
     {
         $model = $this->modelId($request);
+        $campaign = $request->campaignDraft && $request->operation === CopywriterService::OPERATION;
 
         $system = trim(implode("\n\n", array_filter([
             $request->system,
@@ -130,6 +131,9 @@ class GeminiProvider extends HttpAiProvider implements EmbeddingProvider
         if ($json) {
             $generation['responseMimeType'] = 'application/json';
         }
+        if ($campaign && in_array($model, ['gemini-3.6-flash', 'gemini-3.8-flash'], true)) {
+            $generation['thinkingConfig'] = ['thinkingLevel' => 'LOW'];
+        }
 
         $body = [
             'contents' => [['role' => 'user', 'parts' => [['text' => $request->prompt]]]],
@@ -144,11 +148,27 @@ class GeminiProvider extends HttpAiProvider implements EmbeddingProvider
             $body['systemInstruction'] = ['parts' => [['text' => $system]]];
         }
 
-        $response = $this->call(
-            $this->http()->withHeaders(['x-goog-api-key' => trim((string) $this->config['api_key'])]),
-            fn ($http) => $http->post($this->modelEndpoint($model).':generateContent', $body),
-            $request->operation === CopywriterService::OPERATION ? self::safeFailure(...) : null,
-        );
+        $timeout = $campaign ? max(1, min(
+            75, (int) config('ai.gemini_campaign_timeout', 70),
+            (int) config('ai.credits.stale_after_seconds', 900) - 10,
+        )) : null;
+        try {
+            $response = $this->call(
+                $this->http()->withHeaders(['x-goog-api-key' => trim((string) $this->config['api_key'])]),
+                fn ($http) => $http->post($this->modelEndpoint($model).':generateContent', $body),
+                $request->operation === CopywriterService::OPERATION ? self::safeFailure(...) : null,
+                singleAttemptTimeout: $timeout,
+            );
+        } catch (AiException $e) {
+            if (!$campaign || $e->errorCode !== AiException::PROVIDER_TIMEOUT) {
+                throw $e;
+            }
+            $reason = $e->vendorHttpStatus
+                ? "Gemini returned HTTP {$e->vendorHttpStatus} while generating the draft."
+                : "WapHub timed out waiting for Gemini (request limit {$timeout}s).";
+            $hint = $request->image ? 'Try again later or turn off photo analysis and use the text brief.' : 'Try again later.';
+            throw new AiException(AiException::PROVIDER_TIMEOUT, "$reason $hint", 504, vendorHttpStatus: $e->vendorHttpStatus);
+        }
 
         $parts = $response->json('candidates.0.content.parts');
 

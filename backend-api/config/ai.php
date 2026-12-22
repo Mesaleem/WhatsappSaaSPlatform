@@ -30,6 +30,8 @@ return [
 
     // Per-request HTTP timeout, seconds.
     'timeout' => (int) env('AI_TIMEOUT', 30),
+    // Leave time for uploads and validation inside the campaign builder's 90s deadline.
+    'gemini_campaign_timeout' => (int) env('AI_GEMINI_CAMPAIGN_TIMEOUT', 70),
 
     // Automatic retries of a CONNECTION failure only (never of a provider
     // answer, which may already have been billed by the vendor), with no

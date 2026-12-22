@@ -253,6 +253,28 @@ class GeminiProviderTest extends TestCase
         }
     }
 
+    public function test_only_campaign_drafts_extend_the_timeout_and_report_upstream_timeouts(): void
+    {
+        config(['ai.timeout' => 23, 'ai.gemini_campaign_timeout' => 120, 'ai.credits.stale_after_seconds' => 900]);
+        $sent = [];
+        Http::fake(function ($request, $options) use (&$sent) {
+            $sent[] = [$options['timeout'], $request['generationConfig']['thinkingConfig'] ?? null];
+            return Http::response(['error' => ['message' => self::SECRET]], 504);
+        });
+        $params = ['operation' => 'ads.copywriter', 'model' => 'models/gemini-3.6-flash'];
+        $generate = fn (array $overrides) => $this->assertAiError(AiException::PROVIDER_TIMEOUT,
+            fn () => $this->provider()->generateStructured($this->request($overrides + $params)));
+        $generate([]);
+        $error = $generate(['campaignDraft' => true, 'image' => ['mime' => 'image/jpeg', 'data' => 'YWJj']]);
+        $this->assertSame(504, $error->vendorHttpStatus);
+        $this->assertStringContainsString('Gemini returned HTTP 504', $error->getMessage());
+        $this->assertStringContainsString('photo analysis', $error->getMessage());
+        $this->assertStringNotContainsString(self::SECRET, $error->getMessage());
+        config(['ai.credits.stale_after_seconds' => 60]);
+        $generate(['campaignDraft' => true, 'model' => 'gemini-test']);
+        $this->assertSame([[23, null], [75, ['thinkingLevel' => 'LOW']], [50, null]], $sent);
+    }
+
     public function test_text_is_sent_in_the_gemini_format_and_normalized(): void
     {
         $this->geminiReturns($this->answer([['text' => 'internal reasoning', 'thought' => true], ['text' => 'Hello '], ['text' => 'there']]));
