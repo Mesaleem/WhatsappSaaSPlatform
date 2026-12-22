@@ -34,7 +34,7 @@ class OpenAiProvider extends HttpAiProvider implements EmbeddingProvider
             // OpenAI's JSON mode requires the word "JSON" in the conversation.
             $messages[] = ['role' => 'system', 'content' => $this->jsonInstruction()];
         }
-        $messages[] = ['role' => 'user', 'content' => $request->prompt];
+        $messages[] = ['role' => 'user', 'content' => $request->chatContent()];
 
         $body = [
             'model' => $model,

@@ -58,7 +58,7 @@ class AICopywriterController extends Controller
     {
         $account = $this->requireTargetAccount($request);
         $data = $request->validate(['campaign_id' => 'required|integer|min:1']);
-        $auth = $authorizer->forUser($request->user(), $account->id, self::MODULE, self::PERMISSION, 'ads', requireCapability: false);
+        $auth = $authorizer->forUser($request->user(), $account->id, self::MODULE, $this->adsPermission($request), 'ads', requireCapability: false);
         if (!app(\App\Services\Access\AccessControlService::class)->canTenant($auth->account, self::CAPABILITY)) {
             throw \App\Services\Ai\AiException::featureNotInPlan();
         }
@@ -67,36 +67,43 @@ class AICopywriterController extends Controller
         return response()->json(['data' => $advisor->analyse($auth, $key, $campaign)]);
     }
 
+    private function adsPermission(Request $request): string
+    {
+        return $request->user()->can(self::PERMISSION) ? self::PERMISSION : 'social_ads.launch';
+    }
+
     public function generate(Request $request, CopywriterService $service, AiAuthorizer $authorizer): JsonResponse
     {
         // Unchanged first step: a Super Admin with no client selected gets the
         // same 422 as before.
         $account = $this->requireTargetAccount($request);
 
+        $campaign = $request->input('mode') === 'campaign';
         $data = $request->validate([
             // Renamed from the prior 'product_name' — the frontend was
             // actually sending the CAMPAIGN name under that key, not a
             // real business/product name; this refactor gives it its own
             // honest field instead of perpetuating that mislabeling.
-            'business_name' => ['required', 'string', 'max:255'],
-            'target_industry' => ['required', 'string', 'max:255'],
+            'business_name' => [$campaign ? 'nullable' : 'required', 'string', 'max:255'],
+            'target_industry' => [$campaign ? 'nullable' : 'required', 'string', 'max:255'],
             // New. Optional — a tenant with no specific promotion running
             // still gets useful copy (see CopywriterService::userPrompt()'s
             // "No specific promotion" fallback phrasing).
-            'offer_details' => ['nullable', 'string', 'max:500'],
+            'offer_details' => [$campaign ? 'required' : 'nullable', 'string', $campaign ? 'max:8000' : 'max:500'],
             // New. Shapes tone/CTA framing (organic engagement vs a paid
             // lead ad's conversion push) — see CopywriterService::TARGET_GOALS.
             'target_goal' => ['required', 'string', Rule::in(CopywriterService::TARGET_GOALS)],
             'tone' => ['required', 'string', 'max:100'],
-            'mode' => ['sometimes', 'in:autofill'],
-            ...($request->input('mode') === 'autofill' ? AdDraftWriter::rules() : []),
+            'mode' => ['sometimes', 'in:autofill,campaign'],
+            ...($request->has('mode') ? AdDraftWriter::rules() : []),
+            ...($campaign ? ['image_path' => ['nullable', 'string', 'max:180']] : []),
         ]);
 
         // 2026-12-05 (owner: "daily ka 10 de rahe hain to heading, text generate ho; image ke liye permission wala
         // rakho"): ad TEXT (headline, primary text, CTA) is a basic writing helper like a template draft — it needs
         // the Ads module, launch-meta-ads and credits (the free daily allowance first, then the wallet), not the
         // plan's `ai` capability. Image generation, when it is built, must keep requireCapability: true.
-        $authorization = $authorizer->forUser($request->user(), $account->id, self::MODULE, self::PERMISSION, 'ads', requireCapability: false);
+        $authorization = $authorizer->forUser($request->user(), $account->id, self::MODULE, $this->adsPermission($request), 'ads', requireCapability: false);
         // Red-team 2026-12-05: without the `ai` check, the plan must still sell the Ads feature itself — a CRM-only
         // client must not get ad copy just because the module list is open.
         if (! app(\App\Services\Access\AccessControlService::class)->canTenant($authorization->account, self::CAPABILITY)) {

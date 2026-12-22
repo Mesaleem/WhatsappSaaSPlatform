@@ -29,6 +29,7 @@ import { useClientGate } from '../../components/common/actionGateHooks';
 import { connectionStatusOf, type SocialAccount } from '../../types/social';
 import aiService from '../../services/aiService';
 import AdAutofill from '../../components/social/AdAutofill';
+import CampaignAssistant, { type CampaignPlan } from '../../components/social/CampaignAssistant';
 import mediaService from '../../services/mediaService';
 import { TableCard, inputClass } from '../../components/common/Card';
 import { ClearFiltersButton, Pagination, SearchInput, StatusFilterSelect } from '../../components/common/DataTableControls';
@@ -348,6 +349,8 @@ function LaunchWizardModal({
   onDraftSaved?: () => void;
 }) {
   const [step, setStep] = useState(0);
+  const [assistant, setAssistant] = useState(false);
+  const [building, setBuilding] = useState(false);
   const [form, setForm] = useState<WizardState>(() => ({ ...WIZARD_DEFAULTS, ...initial }));
   const format = form.options?.format ?? 'single';
   const upload = usesUpload(format);
@@ -512,6 +515,32 @@ function LaunchWizardModal({
     return next;
   });
 
+  function fillCampaign({ draft, locations, language, start, media, website, privacy }: CampaignPlan) {
+    // Only whitelist creative and planning fields. Keep the user's account, spend controls and identity.
+    update({
+      campaign_name: draft.campaign_name, business_name: draft.business_name, target_industry: draft.industry,
+      ai_language: language, headline: draft.headline, primary_text: draft.primary_text, call_to_action: draft.button,
+      locations, custom_locations: [], start_time: form.start_time || start,
+      ...(website && showWebsite && !form.link_url ? { link_url: website } : {}),
+      ...(media && form.objective !== 'VIDEO_VIEWS' ? {
+        media_url: media.url, media_type: media.type, image_size: null, cover_url: null,
+      } : {}),
+      ...(draft.greeting ? { welcome_message: draft.greeting, autofill_message: draft.customer_message ?? '' } : {}),
+      ...(leadAd && draft.form && selectedPageId ? {
+        facebook_page_id: selectedPageId, lead_gen_form_id: '',
+        instant_draft: {
+          locale: language === 'Hindi' ? 'HI_IN' : 'EN_GB', mode: 'volume',
+          email: 'none', city: false, otp: 'NOT_ENABLED', follow_up: '',
+          ...form.instant_draft, ...draft.form,
+          privacy_url: form.instant_draft?.privacy_url || privacy || '',
+        },
+      } : {}),
+    });
+    setStepError(null);
+    setFieldErrors({});
+    if (media && form.objective !== 'VIDEO_VIEWS') readDimensions(media.url);
+  }
+
   const handleGenerateAi = () => {
     if (!form.business_name.trim() || !form.target_industry.trim()) {
       setAiError('Enter a business name and a target industry above before generating.');
@@ -539,6 +568,14 @@ function LaunchWizardModal({
     update({ headline: variant.hook, primary_text: `${variant.caption}\n\n${variant.cta}` });
   };
 
+  function readDimensions(url: string) {
+    if (typeof Image === 'undefined') return;
+    const img = new Image();
+    img.onload = () => setForm(prev => prev.media_url === url
+      ? { ...prev, image_size: { width: img.naturalWidth, height: img.naturalHeight } } : prev);
+    img.src = url;
+  }
+
   const handleFileSelected = (file: File | undefined | null) => {
     if (!file) return;
 
@@ -551,11 +588,7 @@ function LaunchWizardModal({
       .then((uploaded) => {
         update({ media_url: uploaded.url, media_type: uploaded.type, image_size: null });
         // 2026-12-02: read the image's pixel size to check it against the placements (AdCreativeSpecs).
-        if (uploaded.type !== 'video' && typeof Image !== 'undefined') {
-          const img = new Image();
-          img.onload = () => update({ image_size: { width: img.naturalWidth, height: img.naturalHeight } });
-          img.src = uploaded.url;
-        }
+        if (uploaded.type !== 'video') readDimensions(uploaded.url);
       })
       .catch((err: unknown) => setMediaError(extractErrorMessage(err, 'Failed to upload media.')))
       .finally(() => setIsUploadingMedia(false));
@@ -763,7 +796,7 @@ function LaunchWizardModal({
           <h2 className="font-display text-base font-bold" style={{ color: indigo.ink }}>
             Launch Meta Ads Campaign
           </h2>
-          <button onClick={onClose} disabled={publishing || preparingMedia || isSubmitting} className="flex items-center gap-1 rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+          <button onClick={onClose} disabled={building || publishing || preparingMedia || isSubmitting} className="flex items-center gap-1 rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
             <X className="h-4 w-4" /> Cancel
           </button>
         </div>
@@ -818,18 +851,26 @@ function LaunchWizardModal({
 
           {step === 0 && (
             <>
+              <div role="group" aria-label="Campaign setup" className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-sm font-semibold">
+                {[false, true].map(ai => <button key={String(ai)} type="button" aria-pressed={assistant === ai}
+                  disabled={building} onClick={() => setAssistant(ai)}
+                  className={`flex-1 rounded-lg px-4 py-2 ${assistant === ai ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-700'}`}>
+                  {ai ? 'Create with AI' : 'Manual setup'}
+                </button>)}
+              </div>
               <label className="block text-sm font-medium text-slate-700">
                 Campaign Name <span className="text-red-500">*</span>
                 <input
                   type="text"
+                  disabled={building}
                   className={inputClass}
                   value={form.campaign_name}
                   onChange={(e) => update({ campaign_name: e.target.value })}
-                  placeholder="Spring Lead Gen Push"
+                  placeholder={assistant ? 'AI will fill the campaign name' : 'Spring Lead Gen Push'}
                 />
                 {fieldError('campaign_name') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('campaign_name')}</p>}
               </label>
-              <fieldset className="text-sm text-slate-700" data-testid="ad-objective">
+              <fieldset disabled={building} className="text-sm text-slate-700" data-testid="ad-objective">
                 <legend className="font-medium">
                   What do you want from this ad? <span className="text-red-500">*</span>
                 </legend>
@@ -890,6 +931,7 @@ function LaunchWizardModal({
                       Ad account <span className="text-red-500">*</span>
                       <select
                         aria-label="Ad account"
+                        disabled={building}
                         className={inputClass}
                         value={selectedAdAccountId ?? ''}
                         onChange={(e) => chooseAdAccount(Number(e.target.value))}
@@ -906,7 +948,7 @@ function LaunchWizardModal({
                   {assets.pages.length > 1 && (
                     <label className="block text-sm font-medium text-slate-700">
                       Facebook Page <span className="text-red-500">*</span>
-                      <select aria-label="Facebook Page" className={inputClass} value={selectedPageId ?? ''} onChange={(e) => choosePage(Number(e.target.value))}>
+                      <select aria-label="Facebook Page" disabled={building} className={inputClass} value={selectedPageId ?? ''} onChange={(e) => choosePage(Number(e.target.value))}>
                         {assets.pages.map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.name}
@@ -918,6 +960,11 @@ function LaunchWizardModal({
                   )}
                 </div>
               )}
+              {assistant && (format === 'single' ? (
+                <CampaignAssistant objective={form.objective} pageId={selectedPage?.id ?? null}
+                  hasForm={!!form.lead_gen_form_id || !!form.instant_draft} language={form.ai_language}
+                  busy={building} setBusy={setBuilding} apply={fillCampaign} />
+              ) : <p className="text-sm">This creative has its own assets. Use the copy tools in step 3 or start a new single-image campaign.</p>)}
               {selectedPage && assets && (
                 <AdPageSetup key={selectedPage.id} page={selectedPage} assets={assets} objective={form.objective}
                   canConnect={canManageSocialAccounts} usesInstagram={usesInstagram} profiles={profiles}
@@ -1009,7 +1056,7 @@ function LaunchWizardModal({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block text-sm font-medium text-slate-700">
                   Start (optional)
-                  <input type="datetime-local" className={inputClass} value={form.start_time} onChange={(e) => update({ start_time: e.target.value })} />
+                  <input type="datetime-local" disabled={building} className={inputClass} value={form.start_time} onChange={(e) => update({ start_time: e.target.value })} />
                   <span className="mt-1 block text-xs font-normal text-slate-500">Empty = starts right after launch.</span>
                   {fieldError('start_time') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('start_time')}</p>}
                 </label>
@@ -1615,7 +1662,7 @@ function LaunchWizardModal({
           <button
             type="button"
             onClick={() => void saveDraft()}
-            disabled={isSavingDraft || isSubmitting || publishing || preparingMedia}
+            disabled={building || isSavingDraft || isSubmitting || publishing || preparingMedia}
             data-testid="save-ad-draft"
             title="Save everything filled in so far and launch it later"
             className="flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
@@ -1627,6 +1674,7 @@ function LaunchWizardModal({
             <button
               type="button"
               onClick={goNext}
+              disabled={building}
               className="rounded-lg px-4 py-2 text-sm font-semibold text-white"
               style={{ background: activeGradient }}
             >

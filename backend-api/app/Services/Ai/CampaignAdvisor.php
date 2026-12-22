@@ -32,7 +32,7 @@ final class CampaignAdvisor
             system: 'Analyse only these aggregate Meta snapshots from the last seven days. Missing days are unknown and today may be partial. Leads are not sales or other objectives. No assumed demographics, sensitive targeting, promises or invented benchmarks. Return JSON with four short plain text strings. performance: quantify a supported observation. budget: compare costs to the configured limit if relevant and recommend a cautious action, never scale on thin data. audience: propose a broad, policy-safe experiment. creative: suggest one variable to test for this objective. State uncertainty. No links.',
             maxTokens: 850, temperature: 0.25, operation: CopywriterService::OPERATION, requiredKeys: self::PARTS
         );
-        $result = $this->metered->generateStructured($auth, $request, $key, accept: static function (AiResponse $reply) {
+        $result = $this->metered->generateStructured($auth, $request, $key, provider: app(AiManager::class)->adsProvider(), accept: static function (AiResponse $reply) {
             foreach (self::PARTS as $part) {
                 $value = $reply->data[$part] ?? null;
                 if (!is_string($value) || !trim($value) || mb_strlen($value) > 600 || preg_match('~https?://|www\.|<[^>]+>~i', $value)) {

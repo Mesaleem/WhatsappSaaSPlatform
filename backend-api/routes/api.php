@@ -1378,7 +1378,7 @@ Route::middleware('auth:sanctum')->group(function () {
         // Phase. AI Ad Copywriter — gated the SAME tier as
         // launch-meta-ads (it is embedded in, and only useful from, the
         // Ad Creation Wizard on MetaAdsPage.tsx).
-        Route::middleware(['permission:launch-meta-ads', 'target.account'])->prefix('social/ai')->group(function () {
+        Route::middleware(['permission:launch-meta-ads|social_ads.launch', 'target.account'])->prefix('social/ai')->group(function () {
             Route::post('/generate', [AICopywriterController::class, 'generate']);
             Route::post('/analyse', [AICopywriterController::class, 'analyse'])->middleware('throttle:10,1');
         });
@@ -1390,7 +1390,7 @@ Route::middleware('auth:sanctum')->group(function () {
         // QA fixes (2026-10-14): the upload serves both the ads wizard and the organic post
         // composer — either permission (manage-social-accounts could not attach media). The
         // plan check lives in the menu / composer (a plan client's modules follow its plan).
-        Route::middleware(['permission:launch-meta-ads|manage-social-accounts', 'target.account'])->prefix('social/media')->group(function () {
+        Route::middleware(['permission:launch-meta-ads|manage-social-accounts|social_ads.launch', 'target.account'])->prefix('social/media')->group(function () {
             // Red-team 2026-12-05: 50 MB per file — rate limited (the plan check is in the controller).
             Route::post('/upload', [SocialMediaController::class, 'upload'])->middleware('throttle:30,1');
         });

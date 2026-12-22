@@ -78,6 +78,11 @@ class GeminiProvider extends HttpAiProvider implements EmbeddingProvider
             'contents' => [['role' => 'user', 'parts' => [['text' => $request->prompt]]]],
             'generationConfig' => $generation,
         ];
+        if ($request->image) {
+            $body['contents'][0]['parts'][] = ['inlineData' => [
+                'mimeType' => $request->image['mime'], 'data' => $request->image['data'],
+            ]];
+        }
         if ($system !== '') {
             $body['systemInstruction'] = ['parts' => [['text' => $system]]];
         }

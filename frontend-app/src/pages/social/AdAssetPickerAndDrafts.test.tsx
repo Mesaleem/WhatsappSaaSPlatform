@@ -6,6 +6,8 @@ import MetaAdsPage from './MetaAdsPage';
 import socialService from '../../services/socialService';
 import adsService from '../../services/adsService';
 import aiService from '../../services/aiService';
+import mediaService from '../../services/mediaService';
+import { matchArea, nextStart } from '../../components/social/CampaignAssistant';
 import type { AdAccountInfo, AdAssets, AdCampaignDraft } from '../../types/ads';
 
 /**
@@ -24,7 +26,7 @@ vi.mock('../../services/adsService', () => ({
   },
   newLaunchKey: () => 'adlaunch-test',
 }));
-vi.mock('../../services/aiService', () => ({ default: { generate: vi.fn(), autofill: vi.fn() } }));
+vi.mock('../../services/aiService', () => ({ default: { generate: vi.fn(), autofill: vi.fn(), campaign: vi.fn() } }));
 vi.mock('../../services/mediaService', () => ({ default: { upload: vi.fn() } }));
 vi.mock('../../services/organicPostService', () => ({ default: { list: () => Promise.resolve([]), insightsSummary: () => Promise.reject(new Error('not mocked')), publish: vi.fn(), cancel: vi.fn(), retry: vi.fn() } }));
 vi.mock('../../core/context/AuthContext', () => ({
@@ -79,6 +81,76 @@ beforeEach(() => {
     { id: 11, asset_type: 'meta_ad_account', provider_id: 'act_111', name: 'Surendra Prajapati', avatar_url: null, health_status: 'connected', connection_status: 'connected' },
     { id: 21, asset_type: 'facebook_page', provider_id: 'p1', name: 'Santosh Interior', avatar_url: null, health_status: 'connected', connection_status: 'connected' },
   ]);
+});
+
+describe('Campaign from a brief', () => {
+  it('uses the selected account, resolves only exact Meta matches and drafts an editable form without publishing', async () => {
+    const user = userEvent.setup();
+    vi.mocked(mediaService.upload).mockResolvedValue({ type: 'image', url: 'https://example.org/creative.jpg',
+      path: 'social-media/7/photo.jpg', mime: 'image/jpeg', size: 100 });
+    vi.mocked(aiService.campaign).mockResolvedValue({ provider: 'openai', draft: {
+      business_name: 'Meridian', industry: 'Housing', campaign_name: 'Meridian homes',
+      areas: [{ name: 'Sion', country_code: 'IN', region: 'Maharashtra' }, { name: 'Matunga', country_code: 'IN' }],
+      start_time: '19:30', rationale: 'Try evenings', headline: 'Explore homes in Sion',
+      primary_text: 'Compare layouts and request a visit.', button: 'LEARN_MORE',
+      form: { name: 'Meridian enquiries', intro: 'Plan a visit', description: 'We will call to arrange a time.',
+        thanks: 'Thank you', questions: [{ label: 'Preferred layout?', options: ['2 BHK', '3 BHK'] }] },
+    } });
+    ads.locations.mockImplementation(async (q: string) => q === 'Sion' ? [
+      { key: '1', name: 'Sion', type: 'city', country_code: 'CH' },
+      { key: '2', name: 'Sion', type: 'neighborhood', country_code: 'IN', region: 'Maharashtra' },
+    ] : []);
+    renderPage();
+    await user.click(screen.getByTestId('open-paid-campaign'));
+    await screen.findByTestId('ad-asset-pickers');
+    await user.click(screen.getByText('Create with AI'));
+    await user.selectOptions(screen.getByLabelText('Ad account'), '12');
+    await user.selectOptions(screen.getByLabelText('Facebook Page'), '22');
+    await user.upload(screen.getByLabelText(/Ad photo/), new File(['test'], 'poster.jpg', { type: 'image/jpeg' }));
+    await user.type(screen.getByLabelText(/Client brief/), 'Meridian homes in Sion https://example.org/homes https://example.org/privacy');
+    await user.click(screen.getByText('Autofill campaign'));
+    expect(await screen.findByDisplayValue('Meridian homes')).toBeTruthy();
+    expect(aiService.campaign).toHaveBeenCalledWith(expect.objectContaining({ include_form: true, image_path: 'social-media/7/photo.jpg' }));
+    expect(screen.getByLabelText('Ad account')).toHaveValue('12');
+    expect(screen.getByLabelText(/Daily Budget/)).toHaveValue(null);
+    await user.type(screen.getByLabelText(/Daily Budget/), '100');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText(/Sion/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByDisplayValue('Meridian enquiries')).toBeTruthy();
+    expect(screen.getByDisplayValue('https://example.org/homes')).toBeTruthy();
+    expect(screen.getByDisplayValue('https://example.org/privacy')).toBeTruthy();
+    expect(screen.getByDisplayValue('Explore homes in Sion')).toBeTruthy();
+    expect(ads.publishForm).not.toHaveBeenCalled();
+    expect(ads.launch).not.toHaveBeenCalled();
+  });
+
+  it('keeps form creation optional and leaves unknown areas for manual selection', async () => {
+    const user = userEvent.setup();
+    vi.mocked(aiService.campaign).mockResolvedValue({ provider: 'openai', draft: {
+      business_name: 'City School', industry: 'Education', campaign_name: 'Course enquiries',
+      areas: [], start_time: '09:00', rationale: 'Test mornings', headline: 'Compare courses',
+      primary_text: 'Request our course timetable.', button: 'LEARN_MORE',
+    } });
+    renderPage();
+    await user.click(screen.getByTestId('open-paid-campaign'));
+    await screen.findByTestId('ad-asset-pickers');
+    await user.click(screen.getByText('Create with AI'));
+    await user.click(screen.getByLabelText(/Draft a new Instant Form/));
+    await user.type(screen.getByLabelText(/Client brief/), 'Course timetable');
+    await user.click(screen.getByText('Autofill campaign'));
+    await screen.findByDisplayValue('Course enquiries');
+    expect(aiService.campaign).toHaveBeenCalledWith(expect.objectContaining({ include_form: false }));
+    expect(screen.getByText(/Choose locations in step 2/)).toBeTruthy();
+    expect(ads.locations).not.toHaveBeenCalled();
+    expect(ads.publishForm).not.toHaveBeenCalled();
+  });
+
+  it('avoids ambiguous cities and rolls a past time forward', () => {
+    const place = { name: 'Springfield', country_code: 'US' };
+    expect(matchArea(place, [{ ...place, key: '1', type: 'city' }, { ...place, key: '2', type: 'city' }])).toBeUndefined();
+    expect(nextStart('15:00', new Date(2026, 11, 31, 15, 10))).toBe('2027-01-01T15:00');
+  });
 });
 
 describe('Ad account and Page pickers', () => {

@@ -57,7 +57,7 @@ class GroqProvider extends HttpAiProvider
             // "JSON" must appear somewhere in the conversation.
             $messages[] = ['role' => 'system', 'content' => $this->jsonInstruction()];
         }
-        $messages[] = ['role' => 'user', 'content' => $request->prompt];
+        $messages[] = ['role' => 'user', 'content' => $request->chatContent()];
 
         $body = [
             'model' => $model,

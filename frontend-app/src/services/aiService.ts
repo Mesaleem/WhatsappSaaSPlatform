@@ -2,6 +2,8 @@ import axiosInstance from '../core/api/axiosInstance';
 import { AI_CREDITS_CHANGED_EVENT } from './aiCreditService';
 import type {
   AdBrief,
+  CampaignBrief,
+  CampaignDraft,
   AiAdDraft,
   GenerateAdCopyPayload,
   GenerateAdCopyResult,
@@ -21,6 +23,12 @@ const BASE = '/social/ai';
  * LaunchWizardModal — "✨ Generate with AI").
  */
 const aiService = {
+  campaign(brief: CampaignBrief) {
+    return axiosInstance.post<{ data: { provider: string; draft: CampaignDraft } }>(BASE + '/generate',
+      { ...brief, mode: 'campaign', target_goal: 'PAID_LEAD_AD', tone: 'Professional', format: 'single' },
+      { headers: { 'Idempotency-Key': newIdempotencyKey('campaign') }, timeout: 90000 },
+    ).then(res => creditsChanged(res.data.data));
+  },
   analyse(campaign_id: number, key = newIdempotencyKey('analysis')) {
     return axiosInstance.post<{ data: { advice: Record<string, string>; days: number; through: string } }>(
       BASE + '/analyse', { campaign_id }, { headers: { 'Idempotency-Key': key } }

@@ -57,6 +57,23 @@ class AiManager
         unset($this->resolved[$name]);
     }
 
+    /** Ads only. A single enabled platform key can supply a missing environment default. */
+    public function adsProvider(): ?string
+    {
+        $default = $this->defaultProviderName();
+        if ($default && $this->available($default)) {
+            return $default;
+        }
+        $ready = [];
+        foreach (AiProviderSettings::PROVIDERS as $name) {
+            $settings = $this->dbSettingsFor($name);
+            if ($settings && $settings->is_enabled !== false && $settings->api_key && $this->available($name)) {
+                $ready[] = $name;
+            }
+        }
+        return count($ready) === 1 ? $ready[0] : $default;
+    }
+
     public function defaultProviderName(): ?string
     {
         $name = config('ai.default');

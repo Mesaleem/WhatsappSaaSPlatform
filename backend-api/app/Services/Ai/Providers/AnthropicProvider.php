@@ -33,7 +33,10 @@ class AnthropicProvider extends HttpAiProvider
             'model' => $model,
             'max_tokens' => $request->maxTokens(),
             'temperature' => $request->temperature(),
-            'messages' => [['role' => 'user', 'content' => $request->prompt]],
+            'messages' => [['role' => 'user', 'content' => $request->image ? [
+                ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $request->image['mime'], 'data' => $request->image['data']]],
+                ['type' => 'text', 'text' => $request->prompt],
+            ] : $request->prompt]],
         ];
         if ($system !== '') {
             $body['system'] = $system;

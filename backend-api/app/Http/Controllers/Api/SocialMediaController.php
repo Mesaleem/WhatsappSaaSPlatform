@@ -74,6 +74,10 @@ class SocialMediaController extends Controller
         // even with both modules switched off — 50 MB files with no plan behind them.
         $gate = app(\App\Services\Social\SocialTargetGate::class);
         $adsDenial = $gate->denialFor($account, 'meta_ads', 'ads', 'upload ad media');
+        // A granular ads-only grant does not entitle the user to organic uploads.
+        if ($adsDenial !== null && !$request->user()->canAny(['launch-meta-ads', 'manage-social-accounts'])) {
+            throw new \Illuminate\Http\Exceptions\HttpResponseException(\App\Services\Social\Publishing\Exceptions\PublishingDenied::target($adsDenial)->render());
+        }
         if ($adsDenial !== null && ($postDenial = $gate->denialFor($account, 'social_accounts', 'social', 'upload post media')) !== null) {
             throw new \Illuminate\Http\Exceptions\HttpResponseException(\App\Services\Social\Publishing\Exceptions\PublishingDenied::target($postDenial)->render());
         }

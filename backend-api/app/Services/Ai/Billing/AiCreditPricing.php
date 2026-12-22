@@ -31,6 +31,10 @@ final class AiCreditPricing
     public function estimate(AiRequest $request, string $provider, ?string $model): int
     {
         $inputUpperBound = strlen($request->prompt) + strlen((string) $request->system) + self::INSTRUCTION_BYTES;
+        // One bounded campaign reference image. Settlement uses reported token usage.
+        if ($request->image) {
+            $inputUpperBound += 2048;
+        }
 
         return $this->credits($inputUpperBound + $request->maxTokens(), $provider, $model);
     }

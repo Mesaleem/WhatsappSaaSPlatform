@@ -29,6 +29,8 @@ final class AiRequest
         public readonly array $requiredKeys = [],
         // Phase 8 Task 5 — correlation id for logs/events (set by MeteredAiService).
         public readonly ?string $operationId = null,
+        /** @var array{mime:string,data:string}|null Validated, tenant-owned image. Never log this payload. */
+        public readonly ?array $image = null,
     ) {
         if (trim($prompt) === '') {
             throw AiException::invalidRequest('The AI prompt must not be empty.');
@@ -41,7 +43,18 @@ final class AiRequest
 
     public function withOperationId(string $operationId): self
     {
-        return new self($this->prompt, $this->system, $this->maxTokens, $this->temperature, $this->model, $this->operation, $this->requiredKeys, $operationId);
+        return new self($this->prompt, $this->system, $this->maxTokens, $this->temperature, $this->model, $this->operation, $this->requiredKeys, $operationId, $this->image);
+    }
+
+    public function chatContent(): string|array
+    {
+        if (!$this->image) {
+            return $this->prompt;
+        }
+        return [
+            ['type' => 'text', 'text' => $this->prompt],
+            ['type' => 'image_url', 'image_url' => ['url' => 'data:'.$this->image['mime'].';base64,'.$this->image['data']]],
+        ];
     }
 
     public function maxTokens(): int

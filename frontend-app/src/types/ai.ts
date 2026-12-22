@@ -18,6 +18,24 @@ export interface AdBrief extends GenerateAdCopyPayload {
   locations: string[];
 }
 
+export interface CampaignBrief {
+  objective: import('./ads').AdObjective;
+  language: string;
+  intent: string;
+  include_form: boolean;
+  offer_details: string;
+  image_path?: string;
+}
+
+export interface CampaignDraft extends AiAdDraft {
+  campaign_name: string;
+  business_name: string;
+  industry: string;
+  areas: { name: string; region?: string; country_code: string }[];
+  start_time: string;
+  rationale: string;
+}
+
 export interface AiAdDraft {
   headline: string;
   primary_text: string;

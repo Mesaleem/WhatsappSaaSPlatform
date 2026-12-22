@@ -128,6 +128,81 @@ class AdCopywriterMeteredAiTest extends TestCase
         $this->assertEquals(100, $campaign->refresh()->daily_budget);
     }
 
+    public function test_admin_login_and_full_campaign_from_a_tenant_photo_and_long_brief_with_platform_key(): void
+    {
+        \App\Models\PlatformSetting::put(\App\Models\PlatformSetting::AI_FREE_DAILY_CLIENT, '10');
+        $account = $this->tenant(attributes: ['account_type' => 'client'], credits: 0);
+        $user = $this->user($account);
+        config(['ai.default' => null, 'ai.providers.openai.api_key' => null, 'social.media.disk' => 'public']);
+        \App\Models\AiProviderSettings::create(['provider' => 'openai', 'is_enabled' => true, 'api_key' => 'test-platform-only']);
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $result = [
+            'campaign_name' => 'Meridian | Sion | Enquiries', 'business_name' => 'TransIndia Meridian', 'industry' => 'Housing',
+            'areas' => [['name' => 'Sion', 'region' => 'Maharashtra', 'country_code' => 'IN']],
+            'start_time' => '18:30', 'rationale' => 'Try an evening slot for viewing plans.',
+            'headline' => 'Explore homes in Sion', 'primary_text' => 'Compare 2 and 3 BHK layouts. Request a visit.',
+            'button' => 'LEARN_MORE', 'form' => [
+                'name' => 'Meridian enquiries', 'intro' => 'Explore the layouts', 'description' => 'Ask our team for availability.',
+                'thanks' => 'Thanks for your enquiry', 'questions' => [['label' => 'Preferred layout?', 'options' => ['2 BHK', '3 BHK']]],
+            ],
+        ];
+        $this->openAiAnswers(answer: $result + ['daily_budget' => 5000, 'ad_account_id' => 99, 'link_url' => 'https://invalid.example']);
+        $token = $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'password'])->assertOk()->json('token');
+        $this->assertNotEmpty($token);
+        $path = $this->withToken($token)->post('/api/social/media/upload', [
+            'media' => \Illuminate\Http\UploadedFile::fake()->image('creative.jpg', 200, 100),
+        ], ['Accept' => 'application/json'])->assertSuccessful()->json('data.path');
+        $input = ['mode' => 'campaign', 'image_path' => $path, 'offer_details' => str_repeat('TransIndia Meridian in Sion. ', 30),
+            'target_goal' => 'PAID_LEAD_AD', 'tone' => 'Professional'] + self::BRIEF;
+        $this->withToken($token)->postJson(self::URL, ['image_path' => 'social-media/999/test.jpg'] + $input)->assertUnprocessable();
+        Http::assertNothingSent();
+        $this->withToken($token)->postJson(self::URL, $input)->assertOk()
+            ->assertExactJson(['data' => ['provider' => 'openai', 'draft' => $result]]);
+        Http::assertSent(fn ($r) => $r->hasHeader('Authorization', 'Bearer test-platform-only')
+            && str_starts_with(collect($r['messages'])->last()['content'][1]['image_url']['url'], 'data:image/jpeg;base64,'));
+        Http::assertSentCount(1);
+        $this->assertSame([0, 0], $this->balance($account));
+        $this->assertDatabaseCount('ad_campaigns', 0);
+    }
+
+    public function test_campaign_traffic_uses_launch_permission_and_discards_a_form_and_untrusted_fields(): void
+    {
+        $user = $this->user($this->tenant());
+        $user->syncRoles([]);
+        $user->givePermissionTo('social_ads.launch');
+        $answer = [
+            'headline' => 'Compare courses', 'primary_text' => 'Visit our website to compare course schedules.',
+            'button' => 'LEARN_MORE', 'business_name' => 'City Training', 'industry' => 'Education',
+            'campaign_name' => 'Course visits', 'areas' => [], 'start_time' => '11:00', 'rationale' => 'Test late mornings.',
+        ];
+        $this->openAiAnswers(answer: $answer + ['form' => ['name' => 'Unwanted'], 'budget' => 300]);
+        $this->actingAs($user)->postJson(self::URL, $this->payload([
+            'mode' => 'campaign', 'objective' => 'TRAFFIC', 'offer_details' => 'City Training course schedules',
+        ] + self::BRIEF))->assertOk()->assertExactJson(['data' => ['provider' => 'openai', 'draft' => $answer]]);
+    }
+
+    public function test_vision_requests_keep_the_image_in_provider_media_blocks(): void
+    {
+        $text = '{"headline":"Draft"}';
+        Http::fake(['*' => Http::response([
+            'content' => [['type' => 'text', 'text' => $text]],
+            'candidates' => [['content' => ['parts' => [['text' => $text]]]]],
+            'choices' => [['message' => ['content' => $text]]],
+        ])]);
+        $request = new \App\Services\Ai\Data\AiRequest(prompt: 'Course', image: ['mime' => 'image/jpeg', 'data' => 'YWJj']);
+        $config = ['model' => 'test', 'api_key' => 'test', 'base_url' => 'https://test.invalid'];
+        foreach ([
+            new \App\Services\Ai\Providers\GeminiProvider($config),
+            new \App\Services\Ai\Providers\GroqProvider($config),
+            new \App\Services\Ai\Providers\AnthropicProvider($config),
+        ] as $provider) {
+            $this->assertSame('Draft', $provider->generateStructured($request)->data['headline']);
+        }
+        Http::assertSent(fn ($r) => data_get($r->data(), 'contents.0.parts.1.inlineData.data') === 'YWJj');
+        Http::assertSent(fn ($r) => data_get($r->data(), 'messages.1.content.1.image_url.url') === 'data:image/jpeg;base64,YWJj');
+        Http::assertSent(fn ($r) => data_get($r->data(), 'messages.0.content.0.source.data') === 'YWJj');
+    }
+
     public function test_autofill_gives_an_industry_specific_editable_form_and_only_charges_once(): void
     {
         $draft = ['headline' => 'Request a dental appointment', 'primary_text' => 'Ask about your first check-up.',

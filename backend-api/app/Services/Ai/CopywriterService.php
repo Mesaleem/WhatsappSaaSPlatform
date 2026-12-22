@@ -103,6 +103,7 @@ class CopywriterService
                 $authorization,
                 $request,
                 $operationKey,
+                provider: app(AiManager::class)->adsProvider(),
                 accept: fn (AiResponse $response) => $this->usableVariants($response->data) !== [],
             );
 
