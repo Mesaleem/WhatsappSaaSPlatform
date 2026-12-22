@@ -67,7 +67,7 @@ return [
             'api_key' => env('GEMINI_API_KEY'),
             'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com'),
             'api_version' => env('GEMINI_API_VERSION', 'v1beta'),
-            'model' => env('AI_GEMINI_MODEL', 'gemini-3.5-flash'),
+            'model' => env('AI_GEMINI_MODEL', 'gemini-3.6-flash'),
             // Phase 8 Task 9 — embeddings (knowledge bases)
             'embedding_model' => env('AI_GEMINI_EMBEDDING_MODEL', 'gemini-embedding-001'),
             'embedding_dimensions' => env('AI_GEMINI_EMBEDDING_DIMENSIONS'),

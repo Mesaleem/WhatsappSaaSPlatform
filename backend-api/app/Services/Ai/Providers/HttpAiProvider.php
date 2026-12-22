@@ -30,7 +30,7 @@ abstract class HttpAiProvider implements AiProvider
         }
     }
 
-    protected function model(AiRequest $request): string
+    protected function model(?AiRequest $request = null): string
     {
         $model = $request->model ?? ($this->config['model'] ?? null);
 
@@ -66,8 +66,11 @@ abstract class HttpAiProvider implements AiProvider
         return rtrim((string) ($this->config['base_url'] ?? ''), '/');
     }
 
-    /** @param callable(PendingRequest): Response $send */
-    protected function call(PendingRequest $request, callable $send): Response
+    /**
+     * @param callable(PendingRequest): Response $send
+     * @param null|callable(Response): AiException $onFailure Return only sanitized errors.
+     */
+    protected function call(PendingRequest $request, callable $send, ?callable $onFailure = null): Response
     {
         $request = $request->acceptJson()->asJson()->timeout(max(1, (int) config('ai.timeout', 30)));
         $retries = max(0, (int) config('ai.retries', 0));
@@ -97,7 +100,7 @@ abstract class HttpAiProvider implements AiProvider
         }
 
         if (! $response->successful()) {
-            throw AiException::providerFailed($this->name());
+            throw ($onFailure ? $onFailure($response) : AiException::providerFailed($this->name()));
         }
 
         if (! is_array($response->json())) {

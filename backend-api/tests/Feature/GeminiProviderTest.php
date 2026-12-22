@@ -212,6 +212,47 @@ class GeminiProviderTest extends TestCase
     // 2. Text
     // ==================================================================
 
+    public function test_gemini_model_check_is_metadata_only_and_uses_the_saved_model(): void
+    {
+        \App\Models\AiProviderSettings::create(['provider' => 'gemini', 'model' => 'models/gemini-3.6-flash', 'is_enabled' => true]);
+        $this->geminiReturns(['supportedGenerationMethods' => ['generateContent']]);
+        $this->artisan('ai:check-gemini')->expectsOutputToContain('Gemini model accessible: gemini-3.6-flash')->assertSuccessful();
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($r) => $r->method() === 'GET' && $r->url() === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash'
+            && $r->hasHeader('x-goog-api-key', self::SECRET) && $r->body() === '');
+    }
+
+    public function test_ad_generation_gets_an_actionable_error_without_exposing_vendor_data(): void
+    {
+        foreach ([400 => 'request parameter', 401 => 'API key', 403 => 'permissions', 404 => 'model ID', 429 => 'quota', 503 => 'unavailable'] as $code => $expected) {
+            $this->geminiReturns(['error' => ['message' => self::SECRET.' '.self::PROMPT]], $code);
+            $error = $this->assertAiError(AiException::PROVIDER_FAILED, fn () => $this->provider()->generateStructured(
+                $this->request(['operation' => 'ads.copywriter'])
+            ));
+            $this->assertSame($code, $error->vendorHttpStatus);
+            $this->assertStringContainsString($expected, $error->getMessage());
+            $this->assertStringNotContainsString(self::SECRET, $error->render()->getContent());
+            $this->assertStringNotContainsString(self::PROMPT, $error->render()->getContent());
+        }
+    }
+
+    public function test_multimodal_flash_ad_copy_omits_deprecated_sampling_parameters(): void
+    {
+        $this->geminiReturns($this->answer([['text' => '{"headline":"Explore Meridian"}']]));
+        foreach (['gemini-3.5-flash', 'models/gemini-3.6-flash', 'gemini-3.8-flash'] as $model) {
+            $this->provider()->generateStructured($this->request([
+                'operation' => 'ads.copywriter', 'temperature' => 0.55, 'model' => $model,
+                'image' => ['mime' => 'image/jpeg', 'data' => 'YWJj'],
+            ]));
+        }
+        Http::assertSentCount(3);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertArrayNotHasKey('temperature', $request['generationConfig']);
+            $this->assertSame('application/json', $request['generationConfig']['responseMimeType']);
+            $this->assertSame('image/jpeg', $request['contents'][0]['parts'][1]['inlineData']['mimeType']);
+        }
+    }
+
     public function test_text_is_sent_in_the_gemini_format_and_normalized(): void
     {
         $this->geminiReturns($this->answer([['text' => 'internal reasoning', 'thought' => true], ['text' => 'Hello '], ['text' => 'there']]));
@@ -597,7 +638,7 @@ class GeminiProviderTest extends TestCase
             $this->markTestSkipped('Live Gemini smoke test disabled (set GEMINI_LIVE_SMOKE=1 and GEMINI_API_KEY to run it).');
         }
 
-        config(['ai.providers.gemini.api_key' => $key, 'ai.providers.gemini.model' => getenv('AI_GEMINI_MODEL') ?: 'gemini-3.5-flash']);
+        config(['ai.providers.gemini.api_key' => $key, 'ai.providers.gemini.model' => getenv('AI_GEMINI_MODEL') ?: 'gemini-3.6-flash']);
         app(AiManager::class)->flush();
         Http::preventStrayRequests(false);
 
