@@ -7,7 +7,7 @@ import socialService from '../../services/socialService';
 import adsService from '../../services/adsService';
 import aiService from '../../services/aiService';
 import mediaService from '../../services/mediaService';
-import { matchArea, nextStart } from '../../components/social/CampaignAssistant';
+import { matchArea, matchInterest, nextStart } from '../../components/social/CampaignAssistant';
 import type { AdAccountInfo, AdAssets, AdCampaignDraft } from '../../types/ads';
 
 /**
@@ -21,7 +21,7 @@ vi.mock('../../services/socialService', () => ({
 vi.mock('../../services/adsService', () => ({
   default: {
     list: vi.fn(), launch: vi.fn(), pause: vi.fn(), resume: vi.fn(), account: vi.fn(), assets: vi.fn(), leadForms: vi.fn(), locations: vi.fn(), opportunities: vi.fn(), delivery: vi.fn(),
-    publishLanding: vi.fn(), landingPages: vi.fn(), unpublishLanding: vi.fn(), pageSetup: vi.fn(), publishForm: vi.fn(),
+    publishLanding: vi.fn(), landingPages: vi.fn(), unpublishLanding: vi.fn(), pageSetup: vi.fn(), publishForm: vi.fn(), targetingSearch: vi.fn(),
     reachEstimate: vi.fn(), updateBudget: vi.fn(), updateCplThreshold: vi.fn(), drafts: vi.fn(), draft: vi.fn(), saveDraft: vi.fn(), deleteDraft: vi.fn(),
   },
   newLaunchKey: () => 'adlaunch-test',
@@ -74,6 +74,7 @@ beforeEach(() => {
   ads.pageSetup.mockResolvedValue({ leadgen_tos_accepted: true, has_whatsapp_business_number: false });
   ads.leadForms.mockImplementation((pageId?: number) => Promise.resolve(pageId === 22 ? [{ id: '900', name: 'PR form', status: 'ACTIVE' }] : [{ id: '800', name: 'Santosh form', status: 'ACTIVE' }]));
   ads.locations.mockResolvedValue([]);
+  ads.targetingSearch.mockResolvedValue([]);
   ads.reachEstimate.mockResolvedValue(null);
   ads.launch.mockResolvedValue({ message: 'Campaign launched.', data: {} });
   ads.drafts.mockResolvedValue([]);
@@ -90,12 +91,18 @@ describe('Campaign from a brief', () => {
       path: 'social-media/7/photo.jpg', mime: 'image/jpeg', size: 100 });
     vi.mocked(aiService.campaign).mockResolvedValue({ provider: 'openai', draft: {
       business_name: 'Meridian', industry: 'Housing', campaign_name: 'Meridian homes',
+      interests: ['Apartment (property)', 'Real Estate', 'Property finder'],
       areas: [{ name: 'Sion', country_code: 'IN', region: 'Maharashtra' }, { name: 'Matunga', country_code: 'IN' }],
       start_time: '19:30', rationale: 'Try evenings', headline: 'Explore homes in Sion',
       primary_text: 'Compare layouts and request a visit.', button: 'LEARN_MORE',
       form: { name: 'Meridian enquiries', intro: 'Plan a visit', description: 'We will call to arrange a time.',
         thanks: 'Thank you', questions: [{ label: 'Preferred layout?', options: ['2 BHK', '3 BHK'] }] },
     } });
+    ads.targetingSearch.mockImplementation(async (_category: string, term: string) => {
+      if (term === 'Property finder') throw new Error('Search unavailable');
+      return term === 'Real Estate' ? [{ id: '44', name: 'Real Estate (band)' }, { id: '55', name: 'Real estate investing' }]
+        : [{ id: '33', name: 'Apartment (property)', path: 'Interests > Housing' }];
+    });
     ads.locations.mockImplementation(async (q: string) => q === 'Sion' ? [
       { key: '1', name: 'Sion', type: 'city', country_code: 'CH' },
       { key: '2', name: 'Sion', type: 'neighborhood', country_code: 'IN', region: 'Maharashtra' },
@@ -116,6 +123,15 @@ describe('Campaign from a brief', () => {
     await user.type(screen.getByLabelText(/Daily Budget/), '100');
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText(/Sion/)).toBeTruthy();
+    expect(screen.getByLabelText('Remove Apartment (property)')).toBeTruthy();
+    expect(screen.queryByLabelText('Remove Real Estate (band)')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Property finder' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Real Estate' }));
+    await user.click(await screen.findByRole('button', { name: 'Real estate investing' }));
+    expect(screen.getByLabelText('Remove Real estate investing')).toBeTruthy();
+    await waitFor(() => expect(ads.reachEstimate.mock.calls.some(([spec]) =>
+      JSON.stringify(spec.detailed?.interests) === JSON.stringify([{ id: '33', name: 'Apartment (property)' }, { id: '55', name: 'Real estate investing' }])
+    )).toBe(true), { timeout: 2500 });
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByDisplayValue('Meridian enquiries')).toBeTruthy();
     expect(screen.getByDisplayValue('https://example.org/homes')).toBeTruthy();
@@ -142,8 +158,17 @@ describe('Campaign from a brief', () => {
     await screen.findByDisplayValue('Course enquiries');
     expect(aiService.campaign).toHaveBeenCalledWith(expect.objectContaining({ include_form: false }));
     expect(screen.getByText(/Choose locations in step 2/)).toBeTruthy();
+    expect(ads.targetingSearch).toHaveBeenCalledWith('interests', 'Education');
     expect(ads.locations).not.toHaveBeenCalled();
     expect(ads.publishForm).not.toHaveBeenCalled();
+  });
+
+  it('only accepts a single exact Meta interest ID and preserves category qualifiers', () => {
+    const item = { id: '123', name: 'Online learning' };
+    expect(matchInterest('ONLINE  learning', [item, item])).toEqual(item);
+    expect(matchInterest('Online learning', [item, { ...item, id: '456' }])).toBeUndefined();
+    expect(matchInterest('Online learning', [{ ...item, id: 'ai-id' }])).toBeUndefined();
+    expect(matchInterest('Real estate', [{ id: '12', name: 'Real Estate (band)' }])).toBeUndefined();
   });
 
   it('avoids ambiguous cities and rolls a past time forward', () => {

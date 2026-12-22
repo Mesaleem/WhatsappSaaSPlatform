@@ -32,6 +32,7 @@ export interface CampaignDraft extends AiAdDraft {
   business_name: string;
   industry: string;
   areas: { name: string; region?: string; country_code: string }[];
+  interests?: string[];
   start_time: string;
   rationale: string;
 }

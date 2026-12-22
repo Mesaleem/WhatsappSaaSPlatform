@@ -16,7 +16,11 @@ const people = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFrac
  * interests, job titles and employers as you type and pick exact options (Meta ids). A person matching ANY
  * picked option is in the audience, as in Facebook's default.
  */
-export default function AdDetailedTargetingPicker({ value, onChange }: { value: AdDetailedTargeting; onChange: (next: AdDetailedTargeting) => void }) {
+export default function AdDetailedTargetingPicker({ value, onChange, suggestions = [] }: {
+  value: AdDetailedTargeting;
+  onChange: (next: AdDetailedTargeting) => void;
+  suggestions?: string[];
+}) {
   const [category, setCategory] = useState<AdTargetingCategory>('interests');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<AdTargetingOption[]>([]);
@@ -27,13 +31,11 @@ export default function AdDetailedTargetingPicker({ value, onChange }: { value: 
   useEffect(() => {
     const mine = ++seq.current;
     const q = query.trim();
-    if (q.length < 2) {
-      setResults([]);
-      setError(null);
-      return undefined;
-    }
+    setResults([]);
+    setError(null);
+    setLoading(q.length >= 2);
+    if (q.length < 2) return;
     const timer = setTimeout(() => {
-      setLoading(true);
       Promise.resolve()
         .then(() => adsService.targetingSearch(category, q))
         .then((rows) => {
@@ -75,6 +77,17 @@ export default function AdDetailedTargetingPicker({ value, onChange }: { value: 
                 <X className="h-3 w-3" />
               </button>
             </span>
+          ))}
+        </div>
+      )}
+      {suggestions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-slate-600">AI suggestions without a unique match. Click to search Meta.</span>
+          {suggestions.map(term => (
+            <button key={term} type="button" className="inline-flex items-center gap-1 rounded-full border border-slate-300 px-2 py-1 hover:bg-slate-50"
+              onClick={() => { setCategory('interests'); setQuery(term); }}>
+              <Search className="h-3 w-3" />{term}
+            </button>
           ))}
         </div>
       )}

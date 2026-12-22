@@ -146,7 +146,9 @@ class AdCopywriterMeteredAiTest extends TestCase
                 'thanks' => 'Thanks for your enquiry', 'questions' => [['label' => 'Preferred layout?', 'options' => ['2 BHK', '3 BHK']]],
             ],
         ];
-        $this->openAiAnswers(answer: $result + ['daily_budget' => 5000, 'ad_account_id' => 99, 'link_url' => 'https://invalid.example']);
+        $this->openAiAnswers(answer: $result + ['daily_budget' => 5000, 'ad_account_id' => 99, 'link_url' => 'https://invalid.example',
+            'interests' => [' Apartment (property) ', 'apartment (property)', 'Housing', ['id' => '123'], '1234567', 'https://invalid.example']]);
+        $result['interests'] = ['Apartment (property)', 'Housing'];
         $token = $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'password'])->assertOk()->json('token');
         $this->assertNotEmpty($token);
         $path = $this->withToken($token)->post('/api/social/media/upload', [
@@ -159,6 +161,7 @@ class AdCopywriterMeteredAiTest extends TestCase
         $this->withToken($token)->postJson(self::URL, $input)->assertOk()
             ->assertExactJson(['data' => ['provider' => 'openai', 'draft' => $result]]);
         Http::assertSent(fn ($r) => $r->hasHeader('Authorization', 'Bearer test-platform-only')
+            && str_contains($r['messages'][0]['content'], 'Include interests')
             && str_starts_with(collect($r['messages'])->last()['content'][1]['image_url']['url'], 'data:image/jpeg;base64,'));
         Http::assertSentCount(1);
         $this->assertSame([0, 0], $this->balance($account));

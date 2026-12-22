@@ -3,7 +3,7 @@ import { Sparkles } from 'lucide-react';
 import adsService from '../../services/adsService';
 import aiService from '../../services/aiService';
 import mediaService from '../../services/mediaService';
-import { AD_OBJECTIVE_LABELS, type AdObjective, type AdLocation } from '../../types/ads';
+import { AD_OBJECTIVE_LABELS, type AdObjective, type AdLocation, type AdTargetingOption } from '../../types/ads';
 import type { CampaignDraft } from '../../types/ai';
 import type { UploadedMedia } from '../../types/media';
 import { extractErrorMessage } from '../../utils/apiError';
@@ -22,6 +22,28 @@ export function matchArea(area: Area, rows: AdLocation[]) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+// Keep qualifiers. "Real Estate (band)" is not a match for "Real estate".
+export function matchInterest(term: string, rows: AdTargetingOption[]) {
+  const exact = rows.filter(row => /^\d{1,64}$/.test(row.id) && normalize(row.name) === normalize(term));
+  if (new Set(exact.map(row => row.id)).size !== 1) return undefined;
+  return { id: exact[0].id, name: exact[0].name };
+}
+
+async function resolveInterests(draft: CampaignDraft) {
+  // Older servers return only industry. Respect an explicit empty list.
+  const terms = [...new Set((draft.interests ?? [draft.industry]).map(term => term.trim()))]
+    .filter(term => term.length >= 2 && term.length <= 100).slice(0, 5);
+  const matches = await Promise.all(terms.map(async term => {
+    try { return matchInterest(term, await adsService.targetingSearch('interests', term)); }
+    catch { return undefined; }
+  }));
+  return {
+    interests: matches.filter((row): row is NonNullable<typeof row> => !!row)
+      .filter((row, i, all) => all.findIndex(other => other.id === row.id) === i),
+    unmatched: terms.filter((_, i) => !matches[i]),
+  };
+}
+
 export function nextStart(time: string, now = new Date()) {
   const [hour, minute] = time.split(':').map(Number);
   const next = new Date(now);
@@ -33,6 +55,7 @@ export function nextStart(time: string, now = new Date()) {
 
 export type CampaignPlan = {
   draft: CampaignDraft;
+  targeting: Awaited<ReturnType<typeof resolveInterests>>;
   locations: AdLocation[];
   start: string;
   media?: UploadedMedia;
@@ -95,11 +118,14 @@ export default function CampaignAssistant({ objective, hasForm, pageId, busy, se
         ...(media && readPhoto ? { image_path: media.path } : {}),
       });
       if (!active.current) return;
-      setProgress('Checking areas with Meta…');
-      const results = await Promise.all(draft.areas.map(async area => {
-        try { return matchArea(area, await adsService.locations(area.name)); }
-        catch { return undefined; }
-      }));
+      setProgress('Checking areas and interests with Meta…');
+      const [results, targeting] = await Promise.all([
+        Promise.all(draft.areas.map(async area => {
+          try { return matchArea(area, await adsService.locations(area.name)); }
+          catch { return undefined; }
+        })),
+        resolveInterests(draft),
+      ]);
       if (!active.current) return;
       const locations = results.filter((row): row is AdLocation => !!row)
         .filter((row, i, all) => all.findIndex(other => other.key === row.key && other.type === row.type) === i);
@@ -116,7 +142,7 @@ export default function CampaignAssistant({ objective, hasForm, pageId, busy, se
       const sites = urls.filter(url => !policies.includes(url));
       const website = sites.length === 1 ? sites[0] : undefined;
       const privacy = policies.length === 1 ? policies[0] : undefined;
-      const plan = { draft, locations, language, media, website, privacy, start: nextStart(draft.start_time), objective, pageId };
+      const plan = { draft, locations, targeting, language, media, website, privacy, start: nextStart(draft.start_time), objective, pageId };
       apply(plan);
       setReview(plan);
     } catch (err) {
@@ -166,7 +192,7 @@ export default function CampaignAssistant({ objective, hasForm, pageId, busy, se
         </label>
       </>}
     </div>
-    <p className="text-xs text-slate-600">Uses AI credits. Fills editable copy and replaces the selected areas with verified matches. Review your schedule and details before launch. Nothing is published.</p>
+    <p className="text-xs text-slate-600">Uses AI credits. Replaces areas and previous AI interests with verified Meta matches. Keeps manual interests. Review the draft before launch. Nothing is published.</p>
     {include && !pageId && <p>Choose a connected Facebook Page to draft a form.</p>}
     {objective === 'VIDEO_VIEWS' && <p>Use a photo for reference here and attach your video in step 3.</p>}
     <button type="button" className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white disabled:opacity-50" onClick={generate}
@@ -177,6 +203,8 @@ export default function CampaignAssistant({ objective, hasForm, pageId, busy, se
       <p className="whitespace-pre-line">{review.draft.primary_text}</p>
       <p>Selected areas · {review.locations.map(row => row.name).join(' · ') || 'Choose locations in step 2'}</p>
       {review.draft.areas.length > review.locations.length && <p className="text-amber-800">Check unmatched or ambiguous suggestions in step 2. Suggested areas · {review.draft.areas.map(a => a.name).join(', ')}</p>}
+      <p>Matched interests · {review.targeting.interests.map(row => row.name).join(' · ') || 'No automatic selections'}</p>
+      {review.targeting.unmatched.length > 0 && <p className="text-amber-800">Review in step 2 · {review.targeting.unmatched.join(', ')}</p>}
       <p>Suggested local start · {review.start.replace('T',' ')} · {review.draft.rationale}</p>
       {review.draft.form && <p>Form draft · {review.draft.form.name} · {review.draft.form.questions.map(q => q.label).join(' · ')}</p>}
       {lead && !review.website && <p>For lead ads, confirm the website or create a WapHub landing page in step 3.</p>}

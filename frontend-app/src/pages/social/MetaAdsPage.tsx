@@ -141,6 +141,8 @@ interface WizardState {
   interests: string;
   /** 2026-12-02 — interests / job titles / employers picked from Meta's search. */
   detailed: AdDetailedTargeting;
+  aiInterestIds?: string[];
+  interestSuggestions?: string[];
   /** Uploaded creative — see mediaService/SocialMediaController. Replaces the prior free-text "Image URL" field. */
   media_url: string | null;
   media_type: MediaType | null;
@@ -515,9 +517,13 @@ function LaunchWizardModal({
     return next;
   });
 
-  function fillCampaign({ draft, locations, language, start, media, website, privacy }: CampaignPlan) {
+  function fillCampaign({ draft, locations, targeting, language, start, media, website, privacy }: CampaignPlan) {
+    const manual = (form.detailed.interests ?? []).filter(item => !form.aiInterestIds?.includes(item.id));
+    const added = targeting.interests.filter(item => !manual.some(old => old.id === item.id)).slice(0, Math.max(0, 50 - manual.length));
     // Only whitelist creative and planning fields. Keep the user's account, spend controls and identity.
     update({
+      detailed: { ...form.detailed, interests: [...manual, ...added] },
+      aiInterestIds: added.map(item => item.id), interestSuggestions: targeting.unmatched,
       campaign_name: draft.campaign_name, business_name: draft.business_name, target_industry: draft.industry,
       ai_language: language, headline: draft.headline, primary_text: draft.primary_text, call_to_action: draft.button,
       locations, custom_locations: [], start_time: form.start_time || start,
@@ -1156,7 +1162,8 @@ function LaunchWizardModal({
               <div className="block text-sm font-medium text-slate-700">
                 Detailed targeting (optional)
                 <span className="mb-1 block text-xs font-normal text-slate-500">Search Meta for interests, job titles or employers and pick them. Empty = everyone in the locations above.</span>
-                <AdDetailedTargetingPicker value={form.detailed} onChange={(detailed) => update({ detailed })} />
+                <AdDetailedTargetingPicker value={form.detailed} suggestions={form.interestSuggestions}
+                  onChange={detailed => update({ detailed, aiInterestIds: form.aiInterestIds?.filter(id => detailed.interests?.some(item => item.id === id)) })} />
                 {fieldError('targeting_specs.detailed') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('targeting_specs.detailed')}</p>}
               </div>
               <label className="block text-sm font-medium text-slate-700">
