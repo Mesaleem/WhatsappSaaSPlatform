@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import pino from 'pino';
 import {
   makeWASocket,
+  Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
 } from '@whiskeysockets/baileys';
@@ -36,7 +37,7 @@ const PAIRING_REQUEST_RETRY_MS = 1000;
 // now-stale code as invalid. Below this window a repeat request for the
 // same number just re-emits the existing code instead of restarting.
 const MIN_PAIRING_CODE_REISSUE_MS = 8000;
-// The name the phone shows under Linked Devices for every WapHub link.
+// QR links keep the existing WapHub name. Phone pairing uses a supported browser preset.
 const WAPHUB_BROWSER = ['WapHub', 'Chrome', '22.04.4'];
 
 const logger = pino({ level: process.env.LOG_LEVEL || 'silent' });
@@ -51,6 +52,7 @@ const logger = pino({ level: process.env.LOG_LEVEL || 'silent' });
  * account_id -> { sock, status, qr, reconnectAttempts }
  */
 const sessions = new Map();
+const pendingStarts = new Map();
 
 // [2026-10-17]: set by shutdownAllSessions(). A stopping process must not
 // reconnect or retry: on Render the new instance is taking over.
@@ -68,8 +70,12 @@ export function getQr(accountId) {
   return getSession(accountId)?.qr ?? null;
 }
 
-export function getPairingCode(accountId) {
-  return getSession(accountId)?.pairingCode ?? null;
+export function getPairingState(accountId) {
+  const session = getSession(accountId);
+  return {
+    pairing_code: session?.pairingCode ?? null,
+    pairing_request_id: session?.pairingRequestId ?? null,
+  };
 }
 
 /**
@@ -540,6 +546,7 @@ export async function resumeAllSessions(broadcast) {
  * socket. Never throws, so a failed request cannot take the socket down.
  */
 async function requestPairingCode(record, id, broadcast, attempt = 0) {
+  if (sessions.get(id) !== record || record.retired || record.loggingOut) return;
   if (record.pairingInFlight || record.pairingCode || !record.pairingPhone) return;
   // Not gated on creds.registered: Baileys 7 sets it only for the phone-link flow, so a QR-paired account would look unpaired.
 
@@ -558,10 +565,11 @@ async function requestPairingCode(record, id, broadcast, attempt = 0) {
   record.pairingInFlight = true;
   try {
     const code = await record.sock.requestPairingCode(record.pairingPhone);
+    if (sessions.get(id) !== record || record.retired || record.loggingOut || record.status !== 'connecting') return;
     record.pairingCode = code;
     record.pairingCodeIssuedAt = Date.now();
     console.log(`[qr-engine] PAIRING_CODE_ISSUED account_id=${id}`);
-    broadcast(id, { status: record.status, qr: record.qr, pairing_code: code });
+    broadcast(id, { status: record.status, qr: record.qr, ...getPairingState(id) });
   } catch (err) {
     // [Diagnostic logging, disclosed]: err?.message alone can hide a
     // structured WhatsApp-side status (e.g. an IQ error node's code), which
@@ -583,6 +591,7 @@ async function requestPairingCode(record, id, broadcast, attempt = 0) {
  * reconnect or wipe the account.
  */
 async function retireSocket(record) {
+  record.retired = true;
   clearTimeout(record.pairingTimer);
   record.sock.ev.removeAllListeners();
   try {
@@ -604,10 +613,25 @@ async function retireSocket(record) {
  * is broadcast as `pairing_code` on the same Socket.IO stream as the QR.
  * It is ignored if this account is already paired.
  */
-export async function startSession(
+export async function startSession(accountId, broadcast, options = {}) {
+  // The modal starts QR immediately. A fast phone submit must wait for this
+  // slot's pending auth load so two sockets cannot compete for the same slot.
+  const id = String(accountId);
+  const previous = pendingStarts.get(id);
+  const task = (async () => {
+    if (previous) await previous.catch(() => {});
+    if (options.reconnectFrom && sessions.get(id) !== options.reconnectFrom) return getStatus(id);
+    return openSession(accountId, broadcast, options);
+  })();
+  pendingStarts.set(id, task);
+  try { return await task; }
+  finally { if (pendingStarts.get(id) === task) pendingStarts.delete(id); }
+}
+
+async function openSession(
   accountId,
   broadcast,
-  { isReconnect = false, phoneNumber = null, accountId: ownerAccountId = null, slotBased = false, expectedPhone = null } = {},
+  { isReconnect = false, phoneNumber = null, pairingRequestId = null, accountId: ownerAccountId = null, slotBased = false, expectedPhone = null } = {},
 ) {
   const id = String(accountId);
 
@@ -674,7 +698,8 @@ export async function startSession(
     if (!canSwitchToPhone) {
       // Already running — re-emit current state so a newly opened modal
       // catches up instead of waiting indefinitely for the next event.
-      broadcast(id, { status: existing.status, qr: existing.qr ?? null, pairing_code: existing.pairingCode ?? null });
+      if (sameFreshCode && pairingRequestId) existing.pairingRequestId = pairingRequestId;
+      broadcast(id, { status: existing.status, qr: existing.qr ?? null, ...getPairingState(id) });
       return existing.status;
     }
     await retireSocket(existing);
@@ -722,34 +747,9 @@ export async function startSession(
     version,
     auth: state,
     logger,
-    // [Pairing-code browser, disclosed]: Baileys documents pairing codes with its
-    // default Chrome browser identity. A custom name ("WA SaaS Platform") was
-    // seen to fail with WhatsApp's "couldn't link device" after a correct code.
-    // One identity is used for every session, because the restart that follows
-    // pairing must present the same device as the request that started it.
-    //
-    // A 2026-10-08 rename to ['WapHub WhatsApp', 'Chrome', ...] was reverted
-    // for the same reason: pairing-code login sends
-    // companion_platform_display = `${browser[1]} (${browser[0]})`, which the
-    // custom name turned into "Chrome (WapHub WhatsApp)". QR login never sends
-    // that field, which matches QR still working while pairing-code broke after
-    // the 2026-10-08 rename.
-    //
-    // [Owner request 2026-10-13, scoped]: so Linked Devices shows "WapHub" for a QR
-    // login, the custom name is used ONLY when no phone number is given (QR, and a
-    // resume of saved creds). Verified in Baileys (Utils/validate-connection.js):
-    // browser[0] is read only by generateRegistrationNode (the shown device name,
-    // sent once at linking) and, for the login node, only when syncFullHistory is on
-    // (it is off here); companion_platform_display is built only for a pairing-code
-    // request. A pairing-code session (phoneNumber set, also on its own 515 restart,
-    // which passes pairingPhone through) keeps the proven Browsers.ubuntu('Chrome').
-    // [Owner request 2026-10-17]: every link -- QR and phone number -- shows the
-    // platform name. Supersedes the note above: the pairing-code failures that
-    // note blamed on the name happened while pairing was broken for other reasons
-    // (since fixed). One identity for every session, so the restart after pairing
-    // presents the same device as the request. Linked Devices shows "WapHub"
-    // (QR) / "Chrome (WapHub)" (pairing code).
-    browser: WAPHUB_BROWSER,
+    // The phone receives this browser identity during companion registration.
+    // Keep it stable for the post-pairing restart and preserve the branded QR flow.
+    browser: phoneNumber ? Browsers.macOS('Chrome') : WAPHUB_BROWSER,
     printQRInTerminal: false,
     // [Bug fix 2026-10-17 -- "Waiting for this message"]: these three stay at
     // Baileys' defaults (true), as in the Sept 25 build that delivered fine.
@@ -780,6 +780,7 @@ export async function startSession(
     reconnectAttempts: 0,
     authHandle,
     pairingCode: null,
+    pairingRequestId,
     pairingCodeIssuedAt: null,
     pairingPhone: null,
     pairingInFlight: false,
@@ -802,7 +803,7 @@ export async function startSession(
     record.pairingTimer = setTimeout(() => {
       if (sessions.get(id) !== record || record.pairingCode || record.status === 'connected') return;
       console.log(`[qr-engine] PAIRING_CODE_TIMEOUT account_id=${id}`);
-      broadcast(id, { status: record.status, qr: record.qr, error: 'pairing_code_timeout' });
+      broadcast(id, { status: record.status, qr: record.qr, error: 'pairing_code_timeout', pairing_request_id: record.pairingRequestId });
     }, PAIRING_CODE_TIMEOUT_MS);
     record.pairingTimer.unref?.();
 
@@ -909,24 +910,26 @@ export async function startSession(
   });
 
   sock.ev.on('connection.update', async (update) => {
+    if (sessions.get(id) !== record || record.retired) return;
     const { connection, lastDisconnect, qr } = update;
 
     try {
-      // Pairing-code login: retried on each event until WhatsApp accepts the
-      // request. A failed attempt (socket not ready yet) is not fatal; the
-      // next 'connecting' or 'qr' event tries again.
-      if (record.pairingPhone && (qr || connection === 'connecting')) {
+      // A raw WebSocket can be open before WhatsApp is ready to register a companion.
+      if (record.pairingPhone && qr && !state.creds.registered) {
         await requestPairingCode(record, id, broadcast);
+        if (sessions.get(id) !== record || record.retired) return;
       }
 
       if (qr) {
-        record.qr = await QRCode.toDataURL(qr);
+        const image = await QRCode.toDataURL(qr);
+        if (sessions.get(id) !== record || record.retired || record.status === 'connected') return;
+        record.qr = image;
         record.status = 'connecting';
         // Plain, greppable console output — separate from pino (which runs
         // at LOG_LEVEL=silent by default) so ops can `tail`/`grep` these
         // three events without turning on verbose Baileys logging.
         console.log(`[qr-engine] QR_RECEIVED account_id=${id}`);
-        broadcast(id, { status: 'connecting', qr: record.qr, pairing_code: record.pairingCode });
+        broadcast(id, { status: 'connecting', qr: record.qr, ...getPairingState(id) });
       }
 
       if (connection === 'open') {
@@ -989,6 +992,11 @@ export async function startSession(
         if (sessions.get(id) !== record || record.loggingOut) {
           return;
         }
+        record.retired = true;
+        clearTimeout(record.pairingTimer);
+        record.pairingCode = null;
+        record.pairingCodeIssuedAt = null;
+        record.qr = null;
         if (statusCode === DisconnectReason.connectionReplaced) {
           sessions.delete(id);
           record.sock.ev.removeAllListeners();
@@ -1058,7 +1066,7 @@ export async function startSession(
           return;
         }
 
-        broadcast(id, { status: 'connecting', qr: null });
+        broadcast(id, { status: 'connecting', qr: null, ...getPairingState(id) });
         // Auto-recovery: backend-api's DB otherwise keeps showing the
         // pre-close status (usually 'connected') for the whole reconnect
         // window — 'connecting' is a valid WhatsAppStatusController status,
@@ -1088,7 +1096,8 @@ export async function startSession(
         // but not guaranteed to be immediate) instead of being dropped right
         // away with the socket that owned them.
         record.sock.ev.removeAllListeners();
-        await startSession(id, broadcast, { isReconnect: true, phoneNumber: record.pairingPhone || null });
+        await startSession(id, broadcast, { isReconnect: true, reconnectFrom: record,
+          phoneNumber: record.pairingPhone || null, pairingRequestId: record.pairingRequestId });
       }
     } catch (err) {
       // A failure in this handler must never crash the process or take

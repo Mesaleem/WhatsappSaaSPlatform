@@ -64,6 +64,7 @@ export interface ConnectionUpdatePayload {
    * a start-session call with a phone number. Shown to the user as-is.
    */
   pairing_code?: string | null;
+  pairing_request_id?: string | null;
   error?: string;
 }
 

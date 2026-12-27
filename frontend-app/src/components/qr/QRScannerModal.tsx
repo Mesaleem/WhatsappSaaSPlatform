@@ -16,6 +16,8 @@ const PHONE_PATTERN = /^[1-9][0-9]{7,14}$/;
 const STREAM_SILENCE_MS = 10000;
 // Upper bound for waiting on a pairing code. The engine itself gives up at 45 s.
 const PAIRING_WAIT_MS = 60000;
+// The engine reuses a just-issued code for 8 seconds to absorb double submits.
+const REISSUE_SECONDS = 8;
 // Retries for a transient handshake failure before the modal reports it.
 const SOCKET_RETRIES = 4;
 const SOCKET_RETRY_MS = 2000;
@@ -88,6 +90,46 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
   const [phoneInput, setPhoneInput] = useState(expectedDigits ?? suggestedPhone?.replace(/\D/g, '') ?? '');
   const [phoneDigits, setPhoneDigits] = useState<string | null>(null);
   const [pairingCode, setPairingCode] = useState<string | null>(null);
+  const [retrySeconds, setRetrySeconds] = useState(REISSUE_SECONDS);
+  useEffect(() => {
+    setRetrySeconds(REISSUE_SECONDS);
+    if (!pairingCode) return;
+    const expires = Date.now() + REISSUE_SECONDS * 1000;
+    const timer = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((expires - Date.now()) / 1000));
+      setRetrySeconds(remaining);
+      if (!remaining) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [pairingCode]);
+  // A slot can replay a previous code or deliver a new code before the POST returns.
+  const pairingRequest = useRef<{
+    id?: string | null;
+    early: Map<string | null, ConnectionUpdatePayload>;
+  } | null>(null);
+
+  function receivePairing(payload: ConnectionUpdatePayload) {
+    const request = pairingRequest.current;
+    if (!request) return;
+    const id = payload.pairing_request_id ?? null;
+    if (request.id === undefined) {
+      request.early.set(id, payload);
+      return;
+    }
+    if (request.id !== id) return;
+    if (payload.error === 'pairing_code_timeout') {
+      pairingRequest.current = null;
+      setPhoneBusy(false);
+      setPhoneError('WhatsApp did not return a code. Check the country code or try scanning the QR.');
+    } else if (payload.pairing_code) {
+      setPairingCode(payload.pairing_code);
+      setPhoneBusy(false);
+      setPhoneError(null);
+    } else if (id && payload.pairing_code === null) {
+      setPairingCode(null);
+      setPhoneBusy(true);
+    }
+  }
   const [phoneBusy, setPhoneBusy] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [streamSilent, setStreamSilent] = useState(false);
@@ -145,28 +187,21 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
     });
 
     socket.on('connection:update', (payload: ConnectionUpdatePayload) => {
+      if (socketRef.current !== socket) return;
       markStreamAlive();
       setStatus(payload.status);
       if (payload.qr) {
         setQr(payload.qr);
         setSecondsLeft(QR_TTL_SECONDS);
       }
-      if (payload.pairing_code) {
-        setPairingCode(payload.pairing_code);
-        setPhoneBusy(false);
-        setPhoneError(null);
-      }
+      if (payload.pairing_code !== undefined || payload.error === 'pairing_code_timeout') receivePairing(payload);
       if (payload.status === 'connected') {
+        pairingRequest.current = null;
         setQr(null);
         setPairingCode(null);
-      }
-      if (payload.error === 'pairing_code_timeout') {
         setPhoneBusy(false);
-        setPhoneError(
-          'WhatsApp did not return a code for that number. Check that it includes the country code and is a WhatsApp account, then try again.',
-        );
-        return;
       }
+      if (payload.error === 'pairing_code_timeout') return;
       if (payload.error === 'number_mismatch') {
         // A QR scanned from another WhatsApp account. The engine has logged that account out.
         setQr(null);
@@ -201,6 +236,7 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
     });
 
     return () => {
+      pairingRequest.current = null;
       if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
       socketRef.current?.disconnect();
       socketRef.current = null;
@@ -244,19 +280,32 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
   };
 
   const requestPairingCode = (digits: string) => {
+    if (phoneBusy) return;
+    const request: NonNullable<typeof pairingRequest.current> = { early: new Map() };
+    pairingRequest.current = request;
     setPhoneDigits(digits);
     setPairingCode(null);
     setPhoneError(null);
     setPhoneBusy(true);
     startSessionRequest(digits)
       .then((res) => {
+        if (pairingRequest.current !== request) return;
         // An already-connected account gets no code; say so instead of waiting.
         if ((res as { status?: string })?.status === 'connected') {
+          pairingRequest.current = null;
           setPhoneBusy(false);
           setStatus('connected');
+          return;
         }
+        // A legacy engine sends no ID on either channel.
+        request.id = (res as { pairing_request_id?: string })?.pairing_request_id ?? null;
+        const early = request.early.get(request.id);
+        request.early.clear();
+        if (early) receivePairing(early);
       })
       .catch((err: unknown) => {
+        if (pairingRequest.current !== request) return;
+        pairingRequest.current = null;
         setPhoneBusy(false);
         setPhoneError(extractErrorMessage(err, 'Could not request a pairing code. Please try again.'));
       });
@@ -267,6 +316,7 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
   useEffect(() => {
     if (!phoneBusy) return;
     const timer = setTimeout(() => {
+      pairingRequest.current = null;
       setPhoneBusy(false);
       setPhoneError('No code arrived from the WhatsApp engine. Check the connection and try again.');
     }, PAIRING_WAIT_MS);
@@ -297,6 +347,7 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
   // Back to the number box. The typed number is kept so a fix is quick. Any
   // code already shown is dropped, and a new request replaces it engine-side.
   const backToNumberEntry = () => {
+    pairingRequest.current = null;
     setPairingCode(null);
     setPhoneBusy(false);
     setPhoneError(null);
@@ -372,23 +423,23 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
             <div className="flex w-full flex-col items-center gap-4">
               {phoneStep === 'code' && pairingCode ? (
                 <>
-                  <p className="text-xs text-slate-500">Enter this code on your phone</p>
+                  <p className="text-xs text-slate-500">Use the WhatsApp account ending in {phoneDigits?.slice(-4)} on your primary phone.</p>
                   <p className="font-mono text-3xl font-semibold tracking-[0.2em] text-slate-900">
                     {formatPairingCode(pairingCode)}
                   </p>
                   <ol className="max-w-[260px] list-decimal space-y-1 pl-4 text-left text-xs text-slate-500">
                     <li>Open WhatsApp → Settings → Linked devices</li>
                     <li>Tap Link a device → Link with phone number instead</li>
-                    <li>Type the code above</li>
+                    <li>Enter the latest code shown above</li>
                   </ol>
                   <div className="flex items-center gap-4">
                     <button
                       onClick={() => phoneDigits && requestPairingCode(phoneDigits)}
-                      disabled={phoneBusy}
+                      disabled={phoneBusy || retrySeconds > 0}
                       className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
-                      Get a new code
+                      {retrySeconds ? `New code in ${retrySeconds}s` : 'Get a new code'}
                     </button>
                     <button
                       onClick={backToNumberEntry}

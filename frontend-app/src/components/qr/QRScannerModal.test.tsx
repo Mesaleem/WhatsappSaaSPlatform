@@ -27,7 +27,7 @@ function receive(event: string, data: unknown) {
 describe('QRScannerModal phone number', () => {
   beforeEach(() => localStorage.setItem(AUTH_TOKEN_KEY, 'token'));
 
-  it('receives both the QR and a phone pairing code on the selected slot', () => {
+  it('receives both the QR and a phone pairing code on the selected slot', async () => {
     render(<QRScannerModal accountId={17} numberId={10} onClose={() => {}} onConnected={() => {}} />);
     expect(io).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({
       auth: { accountId: 17, sessionId: 10, token: 'token' },
@@ -39,7 +39,26 @@ describe('QRScannerModal phone number', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Get pairing code' }));
     expect(whatsappService.startSession).toHaveBeenLastCalledWith(17, '919876543210', 10);
     receive('connection:update', { status: 'connecting', pairing_code: 'ABCD1234' });
-    expect(screen.getByText('ABCD-1234')).toBeTruthy();
+    expect(await screen.findByText('ABCD-1234')).toBeTruthy();
+  });
+
+  it('ignores old slot codes even when a fresh event arrives before its HTTP response', async () => {
+    render(<QRScannerModal accountId={17} numberId={10} onClose={() => {}} onConnected={() => {}} />);
+    receive('connection:update', { status: 'connecting', pairing_code: 'OLD10000', pairing_request_id: 'old' });
+    fireEvent.change(openPhoneTab(), { target: { value: '919876543210' } });
+    const response = { message: 'Session starting.', pairing_request_id: 'current' };
+    vi.mocked(whatsappService.startSession).mockResolvedValueOnce(response);
+    fireEvent.click(screen.getByRole('button', { name: 'Get pairing code' }));
+    receive('connection:update', { status: 'connecting', pairing_code: 'GOOD1234', pairing_request_id: 'current' });
+    receive('connection:update', { status: 'connecting', pairing_code: 'OLD10000', pairing_request_id: 'old' });
+    expect(await screen.findByText('GOOD-1234')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /New code in/ })).toBeDisabled();
+    expect(screen.getByText(/ending in 3210/)).toBeTruthy();
+    receive('connection:update', { status: 'connecting', pairing_code: 'OLD10000', pairing_request_id: 'old' });
+    expect(screen.queryByText('OLD1-0000')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Use a different number' }));
+    receive('connection:update', { status: 'connecting', pairing_code: 'GOOD1234', pairing_request_id: 'current' });
+    expect(screen.queryByText('GOOD-1234')).toBeNull();
   });
 
   it('opens a fresh socket when retrying a failed connection', () => {

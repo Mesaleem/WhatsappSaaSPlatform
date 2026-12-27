@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import { Server as SocketIOServer } from 'socket.io';
-import { startSession, logoutSession, getStatus, getQr, getPairingCode, sendMessage, createGroup, addGroupParticipants, listGroups, getGroupMetadata, resumeAllSessions } from './services/sessionManager.js';
+import { startSession, logoutSession, getStatus, getQr, getPairingState, sendMessage, createGroup, addGroupParticipants, listGroups, getGroupMetadata, resumeAllSessions } from './services/sessionManager.js';
 import { verifyAccountAccess, verifyNumberOwner } from './services/backendClient.js';
 import { drainAllAuthStates } from './services/authStore.js';
 import { shutdownAllSessions } from './services/sessionManager.js';
@@ -176,7 +176,7 @@ io.on('connection', (socket) => {
   socket.emit('connection:update', {
     status: getStatus(socket.sessionKey),
     qr: getQr(socket.sessionKey),
-    pairing_code: getPairingCode(socket.sessionKey),
+    ...getPairingState(socket.sessionKey),
   });
 });
 
@@ -257,7 +257,8 @@ app.post('/api/qr/start-session', requireInternalSecret, async (req, res) => {
   // number/pairing-code request actually reach Render at all" -- every
   // start-session hit printed identically before this (QR-only or with a
   // phone number), so there was no way to tell them apart in the log.
-  console.log(`[qr-engine] START_SESSION_REQUEST account_id=${accountId} session_key=${sessionKey} phone_number=${phoneNumber ?? '(none -- QR only)'}`);
+  const pairingRequestId = phoneNumber ? crypto.randomUUID() : null;
+  console.log(`[qr-engine] START_SESSION_REQUEST account_id=${accountId} session_key=${sessionKey} mode=${phoneNumber ? 'phone' : 'qr'}`);
 
   try {
     // Answer at once and start in the background. Loading credentials and
@@ -267,14 +268,16 @@ app.post('/api/qr/start-session', requireInternalSecret, async (req, res) => {
     const alreadyConnected = getStatus(sessionKey) === 'connected';
     startSession(sessionKey, broadcast, {
       phoneNumber,
+      pairingRequestId,
       accountId,
       slotBased: req.body?.session_id != null,
       expectedPhone: req.body?.expected_phone ?? null,
     }).catch((err) => {
       console.error(`[server] start-session failed for session=${sessionKey}:`, err);
-      broadcast(sessionKey, { status: 'disconnected', qr: null, error: 'start_failed' });
+      broadcast(sessionKey, { status: 'disconnected', qr: null, error: 'start_failed', pairing_request_id: pairingRequestId });
     });
-    res.status(202).json({ message: 'Session starting.', status: alreadyConnected ? 'connected' : 'connecting' });
+    res.status(202).json({ message: 'Session starting.', status: alreadyConnected ? 'connected' : 'connecting',
+      ...(pairingRequestId ? { pairing_request_id: pairingRequestId } : {}) });
   } catch (err) {
     console.error(`[server] start-session failed for account_id=${accountId}:`, err);
     res.status(500).json({ message: 'Failed to start WhatsApp session.' });
