@@ -114,6 +114,7 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
     const socket = io(QR_ENGINE_WS_URL, {
       auth: { accountId, token, ...(numberId ? { sessionId: numberId } : {}) },
       transports: ['websocket', 'polling'],
+      tryAllTransports: true,
     });
     socketRef.current = socket;
 
@@ -205,7 +206,7 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
       socketRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountId]);
+  }, [accountId, numberId]);
 
   // Visual QR countdown — purely cosmetic, reset whenever a fresh QR arrives.
   useEffect(() => {
@@ -226,8 +227,17 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
 
   const handleRefresh = () => {
     setSocketError(null);
+    if (!socketRef.current?.connected) {
+      retriesRef.current = 0;
+      socketRef.current?.disconnect();
+      connectSocket();
+    }
     setQr(null);
     setSecondsLeft(QR_TTL_SECONDS);
+    if (mode === 'phone') {
+      backToNumberEntry();
+      return;
+    }
     startSessionRequest().catch((err: unknown) => {
       setSocketError(extractErrorMessage(err, 'Failed to refresh the QR code. Please try again.'));
     });
@@ -341,7 +351,7 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
         )}
 
         <div className="mt-6 flex min-h-[240px] flex-col items-center justify-center">
-          {socketError && mode === 'qr' ? (
+          {socketError ? (
             <div className="flex flex-col items-center gap-3 text-red-600">
               <AlertCircle className="h-8 w-8" />
               <p className="text-sm">{socketError}</p>
@@ -425,7 +435,6 @@ export default function QRScannerModal({ accountId, onClose, onConnected, startS
               )}
 
               {phoneError && <p className="text-xs text-red-600">{phoneError}</p>}
-              {socketError && !phoneError && <p className="text-xs text-red-600">{socketError}</p>}
             </div>
           ) : qr ? (
             <div className="flex flex-col items-center gap-4">
