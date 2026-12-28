@@ -35,16 +35,20 @@ export default function CrmSalesSettingsPage({ leadsOnly = false }: { leadsOnly?
 
   return (
     <div className="p-4 sm:p-6">
-      <div className={leadsOnly ? 'mx-auto max-w-3xl space-y-5' : 'w-full space-y-6'}>
-        <div>
-          {leadsOnly && canViewMetaLeads && <Link to="/social/leads" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-emerald-800 hover:underline">
-            <ArrowLeft className="h-4 w-4" /> Back to Instant Lead CRM
-          </Link>}
-          <h1 className="text-xl font-semibold text-slate-900">{leadsOnly ? 'Lead assignment & alerts' : 'Sales Settings'}</h1>
-          {leadsOnly && selectedClientName && <p className="mt-1 text-sm font-semibold text-emerald-800">{selectedClientName}</p>}
-          <p className="mt-1 text-sm text-slate-600">{leadsOnly
-            ? 'Choose who follows up on each new CRM lead. Your choice applies to all lead sources for this account.'
-            : canRouteLeads ? 'For lead alerts, only complete New leads. Save quotes, invoice and payment settings separately.' : 'Manage your business details for quotes and invoices.'}</p>
+      <div className="w-full space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold text-slate-900">{leadsOnly ? 'Lead assignment & alerts' : 'Sales Settings'}</h1>
+            {leadsOnly && selectedClientName && <p className="mt-1 text-sm font-semibold text-emerald-800">{selectedClientName}</p>}
+            <p className="mt-1 text-sm text-slate-600">{leadsOnly
+              ? 'Set up client alerts and choose who follows up with new leads.'
+              : canRouteLeads ? 'For lead alerts, only complete New leads. Save quotes, invoice and payment settings separately.' : 'Manage your business details for quotes and invoices.'}</p>
+          </div>
+          {leadsOnly && canViewMetaLeads && (
+            <Link to="/social/leads" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-slate-50">
+              <ArrowLeft className="h-4 w-4" /> Back to Instant Lead CRM
+            </Link>
+          )}
         </div>
         {needsClient ? (
           <NoClientSelected what="sales settings" />
@@ -105,18 +109,18 @@ function LeadRoutingCard({ readOnly, hasWhatsApp, onQr, onMessage, leadsOnly, ca
   };
 
   return (
-    <Card>
+    <Card padded={!leadsOnly} className={leadsOnly ? 'p-4 sm:p-6' : ''}>
       <section aria-labelledby="lead-routing-title" className="space-y-4 text-sm text-slate-700">
         <h2 id="lead-routing-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
           <Bell className="h-5 w-5 text-emerald-700" aria-hidden="true" />
           {leadsOnly ? 'New lead notifications' : 'New leads'}
         </h2>
-        <fieldset disabled={readOnly || saving} className="min-w-0 space-y-3">
+        <fieldset disabled={readOnly || saving} className={leadsOnly ? 'grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2 xl:gap-6' : 'min-w-0 space-y-3'}>
           {leadsOnly && (
-            <div className="space-y-4 border-b border-slate-200 pb-5">
+            <div className="min-w-0 space-y-4 border-b border-slate-200 pb-5 xl:border-b-0 xl:border-r xl:pb-0 xl:pr-6">
               <div>
-                <h3 className="font-semibold text-slate-900">Client alerts for Facebook and Instagram forms</h3>
-                <p className="mt-1 text-slate-600">Your connected business WhatsApp sends a welcome to the customer and a separate lead alert to the client.</p>
+                <h3 className="font-semibold text-slate-900">Client alerts</h3>
+                <p className="mt-1 text-slate-600">For Facebook and Instagram forms, your business WhatsApp welcomes the customer and alerts the client separately.</p>
               </div>
               <label className="block font-medium">
                 Client’s personal WhatsApp number (optional)
@@ -125,8 +129,8 @@ function LeadRoutingCard({ readOnly, hasWhatsApp, onQr, onMessage, leadsOnly, ca
                   onChange={e => setS({ ...s, meta_alert_phone: e.target.value })} />
                 <span className="mt-1 block text-xs font-normal text-slate-600">Leave blank to use the account’s Primary Phone. Enter the recipient’s number here, never the customer’s.</span>
               </label>
-              <label className="flex items-center gap-2 font-medium">
-                <input type="checkbox" checked={!!s.meta_email_enabled} onChange={e => setS({ ...s, meta_email_enabled: e.target.checked })} className="h-4 w-4 accent-emerald-700" />
+              <label className="flex items-start gap-2 font-medium">
+                <input type="checkbox" checked={!!s.meta_email_enabled} onChange={e => setS({ ...s, meta_email_enabled: e.target.checked })} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-700" />
                 Email the client a copy of each new form lead
               </label>
               {s.meta_email_enabled && (
@@ -134,27 +138,35 @@ function LeadRoutingCard({ readOnly, hasWhatsApp, onQr, onMessage, leadsOnly, ca
                   Client email (optional)
                   <input type="email" aria-label="Client email" className={fieldClass} value={s.meta_alert_email ?? ''} maxLength={254}
                     placeholder="Use account owner’s email" onChange={e => setS({ ...s, meta_alert_email: e.target.value })} />
-                  <span className="mt-1 block text-xs font-normal text-slate-600">Blank uses the account owner’s email. Enter another address to send the client alert there instead.</span>
+                  <span className="mt-1 block text-xs font-normal text-slate-600">Leave blank to use the account owner’s email.</span>
                 </label>
               )}
             </div>
           )}
-          <label className="block font-medium">
-            Assign new leads to {leadsOnly && <span className="text-xs text-slate-500">(all CRM sources)</span>}
-            <select value={s.assign_mode} onChange={(e) => setS({ ...s, assign_mode: e.target.value as CrmLeadSettings['assign_mode'] })} className={fieldClass} aria-label="Assign new leads to">
-              <option value="none">Assign manually</option>
-              <option value="owner">The account owner</option>
-              <option value="round_robin">Rotate among team members with CRM access</option>
-            </select>
-          </label>
-          {s.assign_mode === 'none' ? (
-            <p className="text-slate-600">Admins see unassigned leads in WapHub notifications. To get an email too, select “The account owner” and tick the notification box that appears.</p>
-          ) : (
-            <label className="flex items-start gap-2 font-medium">
-              <input type="checkbox" checked={s.notify_assignee} onChange={(e) => setS({ ...s, notify_assignee: e.target.checked })} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-700" />
-              Notify {s.assign_mode === 'owner' ? 'the account owner' : 'the assigned team member'} in WapHub and by email
+          <div className={leadsOnly ? 'min-w-0 space-y-4' : 'space-y-3'}>
+            {leadsOnly && (
+              <div>
+                <h3 className="font-semibold text-slate-900">Lead assignment</h3>
+                <p className="mt-1 text-slate-600">This rule applies to new leads from all CRM sources, including ads, WhatsApp and your website.</p>
+              </div>
+            )}
+            <label className="block font-medium">
+              Assign new leads to
+              <select value={s.assign_mode} onChange={(e) => setS({ ...s, assign_mode: e.target.value as CrmLeadSettings['assign_mode'] })} className={fieldClass} aria-label="Assign new leads to">
+                <option value="none">Assign manually</option>
+                <option value="owner">The account owner</option>
+                <option value="round_robin">Rotate among team members with CRM access</option>
+              </select>
             </label>
-          )}
+            {s.assign_mode === 'none' ? (
+              <p className="text-slate-600">Admins see unassigned leads in WapHub notifications. To get an email too, select “The account owner” and tick the notification box that appears.</p>
+            ) : (
+              <label className="flex items-start gap-2 font-medium">
+                <input type="checkbox" checked={s.notify_assignee} onChange={(e) => setS({ ...s, notify_assignee: e.target.checked })} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-700" />
+                Notify {s.assign_mode === 'owner' ? 'the account owner' : 'the assigned team member'} in WapHub and by email
+              </label>
+            )}
+          </div>
           {!leadsOnly && hasWhatsApp && (
             <div className="space-y-3 border-t border-slate-200 pt-4">
               <h3 className="font-semibold">WhatsApp enquiries</h3>
@@ -182,7 +194,7 @@ function LeadRoutingCard({ readOnly, hasWhatsApp, onQr, onMessage, leadsOnly, ca
             </div>
           )}
         </fieldset>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 max-sm:[&>button]:w-full max-sm:[&>button]:justify-center">
           <span className="text-xs text-slate-600">Applies to future leads. Saving won’t resend failed messages.</span>
           <SaveButton label="Save lead settings" saving={saving} disabled={readOnly} onClick={save} />
         </div>
@@ -194,7 +206,7 @@ function LeadRoutingCard({ readOnly, hasWhatsApp, onQr, onMessage, leadsOnly, ca
 function MetaLeadGuide() {
   const { isSuperAdmin, hasPermission } = useAuth();
   return (
-    <Card className="space-y-4 text-sm leading-relaxed text-slate-700">
+    <Card padded={false} className="p-4 sm:p-6 space-y-4 text-sm leading-relaxed text-slate-700">
       <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
         <MessageSquare className="h-5 w-5 text-emerald-700" aria-hidden="true" /> Facebook &amp; Instagram form leads
       </h2>
