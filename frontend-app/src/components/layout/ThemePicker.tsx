@@ -29,7 +29,7 @@ export default function ThemePicker() {
   }, [open]);
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="sm:relative" ref={ref}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -41,7 +41,7 @@ export default function ThemePicker() {
       </button>
 
       {open && (
-        <div role="dialog" aria-label="Appearance" className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
+        <div role="dialog" aria-label="Appearance" className="absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-12rem)] w-72 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-xl sm:max-h-[calc(100dvh-5rem)]">
           <p className="text-sm font-semibold text-slate-900">Appearance</p>
           <p className="mt-0.5 text-xs text-slate-500">Saved for you on this browser.</p>
 

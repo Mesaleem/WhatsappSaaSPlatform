@@ -16,6 +16,24 @@ vi.mock('../../core/context/AuthContext', () => ({
   useAuth: () => ({ user: { account: null }, isSuperAdmin: () => false, hasPermission: () => false, isReadOnly: () => false }),
 }));
 
+describe('Mobile header tools', () => {
+  it('closes on Escape and leaves the navigation button independent', async () => {
+    const user = userEvent.setup();
+    const openMenu = vi.fn();
+    render(<MemoryRouter><Header pageTitle="Dashboard" onOpenMenu={openMenu} /></MemoryRouter>);
+    const more = screen.getByRole('button', { name: 'More tools' });
+    await user.click(more);
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{Escape}');
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(more).toHaveFocus();
+    await user.click(more);
+    await user.click(screen.getByRole('button', { name: 'Open menu' }));
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(openMenu).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Header refresh button', () => {
   it('reloads the page data when clicked', async () => {
     const onRefresh = vi.fn();

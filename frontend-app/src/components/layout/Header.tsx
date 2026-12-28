@@ -1,7 +1,7 @@
 import TourButton from './TourButton';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, Globe, Menu, RefreshCw, Zap } from 'lucide-react';
+import { Building2, Globe, Menu, MoreHorizontal, RefreshCw, Zap } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useTenant } from '../../core/context/TenantContext';
 import { indigo, activeGradient } from '../../theme/signalIndigo';
@@ -169,9 +169,34 @@ export default function Header({
   const { canSwitchClients } = useTenant();
   const theme = useOptionalTheme();
   const [spinning, setSpinning] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const toolsButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const closeOutside = (e: Event) => {
+      if (!toolsRef.current?.contains(e.target as Node)) setToolsOpen(false);
+    };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setToolsOpen(false);
+        toolsButton.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('focusin', closeOutside);
+      document.removeEventListener('keydown', onEscape);
+    };
+  }, [toolsOpen]);
 
   const refresh = () => {
     if (!onRefresh) return;
+    setToolsOpen(false);
     onRefresh();
     setSpinning(true);
     window.setTimeout(() => setSpinning(false), 700);
@@ -180,63 +205,84 @@ export default function Header({
   return (
     <>
       <header
-        className="flex h-14 flex-shrink-0 items-center justify-between gap-2 bg-white px-3 sm:px-6"
+        className="relative flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 bg-white px-2 py-1.5 sm:px-5 xl:gap-x-4"
         style={{ borderBottom: `1px solid ${indigo.border}` }}
       >
-      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-        {onOpenMenu && (
-          <button
-            type="button"
-            onClick={onOpenMenu}
-            className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden"
-            aria-label="Open menu"
-            aria-controls="app-sidebar"
-            aria-expanded={menuOpen}
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-        )}
-        <h1 className="truncate font-display text-base font-bold" style={{ color: indigo.ink }}>
-          {pageTitle}
-        </h1>
-      </div>
+        <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-3">
+          {onOpenMenu && (
+            <button
+              type="button"
+              onClick={onOpenMenu}
+              className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden"
+              aria-label="Open menu"
+              aria-controls="app-sidebar"
+              aria-expanded={menuOpen}
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+          )}
+          <h1 className="truncate font-display text-[13px] font-bold min-[360px]:text-sm sm:text-base" style={{ color: indigo.ink }}>
+            {pageTitle}
+          </h1>
+        </div>
 
-      <div className="flex flex-shrink-0 items-center gap-1.5 sm:gap-4">
-        {canSwitchClients && <ClientSwitcher />}
-        <ExpiryHeaderChip />
-        <QuotaBadge />
-        <AiCreditChip />
-        {/* 2026-12-02 owner request: one button to open the public website (new tab, so the dashboard stays open). */}
-        <a
-          href="/home"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="View website"
-          title="View website"
-          data-testid="view-website"
-          className="flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-        >
-          <Globe className="h-5 w-5" />
-          <span className="hidden lg:inline">View website</span>
-        </a>
-        {onRefresh && (
-          <button
-            type="button"
-            onClick={refresh}
-            disabled={spinning}
-            aria-label="Refresh this page"
-            title="Refresh this page"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-70"
-          >
-            <RefreshCw className={`h-5 w-5 ${spinning ? 'animate-spin' : ''}`} />
-          </button>
-        )}
-        {theme && <ThemePicker />}
-        <TourButton />
-        <NotificationBell />
-        <AvatarMenu />
-      </div>
+        {/* On phones only the expiry notice is visible here. It gets its own row. */}
+        <div className="contents sm:order-last sm:flex sm:w-full sm:flex-wrap sm:items-center sm:gap-2 sm:empty:hidden xl:order-none xl:w-auto xl:max-w-[55%]">
+          {canSwitchClients && <ClientSwitcher />}
+          <ExpiryHeaderChip />
+          <QuotaBadge />
+          <AiCreditChip />
+        </div>
 
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <div ref={toolsRef}>
+            <button
+              ref={toolsButton}
+              type="button"
+              aria-label="More tools"
+              aria-expanded={toolsOpen}
+              aria-controls="header-tools"
+              onClick={() => setToolsOpen(open => !open)}
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 aria-expanded:bg-slate-100 sm:hidden"
+            >
+              <MoreHorizontal className="h-5 w-5" />
+            </button>
+            <div
+              id="header-tools"
+              className={`${toolsOpen ? 'flex' : 'hidden'} absolute right-2 top-full z-50 items-center gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-lg sm:static sm:flex sm:border-0 sm:p-0 sm:shadow-none`}
+            >
+              <a
+                href="/home"
+                onClick={() => setToolsOpen(false)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="View website"
+                title="View website"
+                data-testid="view-website"
+                className="flex h-11 sm:h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+              >
+                <Globe className="h-5 w-5" />
+                <span className="hidden min-[1400px]:inline">View website</span>
+              </a>
+              {onRefresh && (
+                <button
+                  type="button"
+                  onClick={refresh}
+                  disabled={spinning}
+                  aria-label="Refresh this page"
+                  title="Refresh this page"
+                  className="flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-70"
+                >
+                  <RefreshCw className={`h-5 w-5 ${spinning ? 'animate-spin' : ''}`} />
+                </button>
+              )}
+              {theme && <ThemePicker />}
+              <TourButton />
+            </div>
+          </div>
+          <NotificationBell />
+          <AvatarMenu />
+        </div>
       </header>
       {canSwitchClients && (
         <div className="flex-shrink-0 border-b bg-white px-3 py-2 sm:hidden" style={{ borderColor: indigo.border }}>

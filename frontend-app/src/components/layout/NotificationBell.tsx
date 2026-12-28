@@ -127,15 +127,16 @@ export default function NotificationBell() {
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="sm:relative">
       <button
         onClick={openPanel}
         aria-label="Notifications"
-        className="relative flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100"
+        aria-expanded={isOpen}
+        className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 sm:h-9 sm:w-9"
       >
-        <Bell className="h-4 w-4" />
+        <Bell className="h-5 w-5" />
         {unreadCount > 0 && (
-          <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white">
+          <span className="absolute right-0 top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white ring-1 ring-white">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
@@ -143,7 +144,7 @@ export default function NotificationBell() {
 
       {isOpen && (
         <div
-          className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl bg-white shadow-xl"
+          className="absolute right-2 top-full z-50 w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl bg-white shadow-xl sm:right-0 sm:mt-2"
           style={{ border: `1px solid ${indigo.border}` }}
         >
           <div className="flex items-center justify-between border-b px-3 py-2.5" style={{ borderColor: indigo.border }}>
@@ -156,7 +157,7 @@ export default function NotificationBell() {
               </button>
             )}
           </div>
-          <div className="max-h-96 overflow-y-auto">
+          <div className="max-h-[min(24rem,calc(100dvh-11rem))] overflow-y-auto">
             {isLoadingItems ? (
               <div className="px-4 py-6 text-center text-sm text-slate-400">Loading…</div>
             ) : items.length === 0 ? (

@@ -41,16 +41,16 @@ export default function ExpiryHeaderChip() {
     <div
       role="status"
       data-testid="expiry-chip"
-      className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700"
+      className="order-last flex w-full items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 sm:order-none sm:w-auto"
     >
       <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
       <span>{describeExpiry(days)}</span>
       {canRenew ? (
-        <Link to="/billing" className="rounded-md bg-red-600 px-2 py-0.5 text-white hover:bg-red-700">
+        <Link to="/billing" className="ml-auto shrink-0 rounded-md bg-red-600 px-3 py-1.5 text-white hover:bg-red-700 sm:px-2 sm:py-0.5">
           Renew
         </Link>
       ) : (
-        <span className="font-normal">Ask your admin to renew</span>
+        <span className="ml-auto text-right font-normal">Ask your admin to renew</span>
       )}
     </div>
   );
