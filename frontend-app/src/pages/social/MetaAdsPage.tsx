@@ -804,7 +804,7 @@ function LaunchWizardModal({
   // Owner request (2026-09-30): an in-page form instead of a modal, so the whole
   // form and its errors are visible and the page can scroll normally.
   return (
-    <section className="ads-wizard scroll-mt-4 mx-auto w-full max-w-6xl" data-testid="launch-wizard" ref={topRef}>
+    <section className="ads-wizard scroll-mt-4 w-full" data-testid="launch-wizard" ref={topRef}>
       <div className="ads-panel w-full rounded-2xl border bg-white p-6 shadow-sm" style={{ borderColor: indigo.border }}>
         <div className="flex items-center justify-between">
           <h2 className="font-display text-base font-bold" style={{ color: indigo.ink }}>
@@ -1166,121 +1166,127 @@ function LaunchWizardModal({
           )}
 
           {step === 1 && (
-            <div className="mx-auto max-w-3xl space-y-5">
-              <div className="block text-sm font-medium text-slate-700">
-                Locations <span className="text-red-500">*</span>
-                <AdLocationPicker
-                  value={form.locations}
-                  onChange={(locations) => update({ locations })}
-                  customLocations={form.custom_locations}
-                  onCustomChange={(custom_locations) => update({ custom_locations })}
-                  invalid={Boolean(fieldError('targeting_specs.locations', 'targeting_specs.countries'))}
-                />
-                {fieldError('targeting_specs.locations', 'targeting_specs.countries') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('targeting_specs.locations', 'targeting_specs.countries')}</p>}
-              </div>
-              <fieldset className="text-sm text-slate-700" data-testid="ad-gender">
-                <legend className="font-medium">Gender</legend>
-                <div className="mt-1 inline-flex rounded-lg border border-slate-200 p-0.5">
-                  {(Object.keys(AD_GENDER_LABELS) as AdGender[]).map((gender) => (
-                    <label
-                      key={gender}
-                      className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium ${form.gender === gender ? 'bg-emerald-600 text-white' : 'text-slate-700 hover:bg-slate-50'}`}
-                    >
-                      <input type="radio" name="gender" value={gender} checked={form.gender === gender} onChange={() => update({ gender })} className="sr-only" />
-                      {AD_GENDER_LABELS[gender]}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-sm font-medium text-slate-700">
-                  Min Age <span className="text-red-500">*</span>
-                  <input
-                    type="number"
-                    min="13"
-                    max="65"
-                    className={inputClass}
-                    value={form.age_min}
-                    onChange={(e) => update({ age_min: e.target.value })}
-                  />
-                </label>
-                <label className="block text-sm font-medium text-slate-700">
-                  Max Age <span className="text-red-500">*</span>
-                  <input
-                    type="number"
-                    min="13"
-                    max="65"
-                    className={inputClass}
-                    value={form.age_max}
-                    onChange={(e) => update({ age_max: e.target.value })}
-                  />
-                </label>
-              </div>
-              <div className="block text-sm font-medium text-slate-700">
-                Detailed targeting (optional)
-                <span className="mb-1 block text-xs font-normal text-slate-500">Leave blank to reach everyone in your chosen locations.</span>
-                <AdDetailedTargetingPicker value={form.detailed} suggestions={form.interestSuggestions}
-                  onChange={detailed => update({ detailed, aiInterestIds: form.aiInterestIds?.filter(id => detailed.interests?.some(item => item.id === id)) })} />
-                {fieldError('targeting_specs.detailed') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('targeting_specs.detailed')}</p>}
-              </div>
-              <label className="block text-sm font-medium text-slate-700">
-                Other interests (typed, comma-separated, optional)
-                <input
-                  type="text"
-                  className={inputClass}
-                  value={form.interests}
-                  onChange={(e) => update({ interests: e.target.value })}
-                  placeholder="Fitness, Home Loans"
-                />
-                <span className="mt-1 block text-xs font-normal text-slate-500">Meta matches these at launch and skips unknown terms.</span>
-              </label>
-              <fieldset className="text-sm text-slate-700" data-testid="ad-placements">
-                <legend className="font-medium">Placements</legend>
-                <div className="mt-1 flex flex-wrap gap-4">
-                  <label className="flex items-center gap-2">
-                    <input type="radio" name="placement_mode" checked={form.placement_mode === 'automatic'} onChange={() => update({ placement_mode: 'automatic' })} />
-                    Automatic (recommended — Meta shows the ad wherever it performs best)
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input type="radio" name="placement_mode" checked={form.placement_mode === 'manual'} onChange={() => update({ placement_mode: 'manual' })} />
-                    Choose placements
-                  </label>
-                </div>
-                {form.placement_mode === 'manual' && (
-                  <div className="mt-2 space-y-3">
-                    {AD_PLACEMENT_GROUPS.map((group) => (
-                    <div key={group.label}>
-                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}</p>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    {group.placements
-                      // WhatsApp Status runs only on Click-to-WhatsApp ads (Meta Placement targeting).
-                      .filter((placement) => placement !== 'whatsapp_status' || form.objective === 'CLICK_TO_WHATSAPP')
-                      .map((placement) => (
-                        <label key={placement} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
-                          <input
-                            type="checkbox"
-                            checked={form.placements.includes(placement)}
-                            onChange={(e) => {
-                              const next = e.target.checked ? [...form.placements, placement] : form.placements.filter((p) => p !== placement);
-                              // Meta never runs WhatsApp Status on its own: Instagram Stories comes with it.
-                              if (e.target.checked && placement === 'whatsapp_status' && !next.includes('instagram_stories')) next.push('instagram_stories');
-                              update({ placements: next });
-                            }}
-                          />
-                          {AD_PLACEMENT_LABELS[placement]}
+            <div className="w-full space-y-5">
+              <div className="ads-audience grid grid-cols-1 gap-5">
+                <div className="space-y-5">
+                  <div className="block text-sm font-medium text-slate-700">
+                    Locations <span className="text-red-500">*</span>
+                    <AdLocationPicker
+                      value={form.locations}
+                      onChange={(locations) => update({ locations })}
+                      customLocations={form.custom_locations}
+                      onCustomChange={(custom_locations) => update({ custom_locations })}
+                      invalid={Boolean(fieldError('targeting_specs.locations', 'targeting_specs.countries'))}
+                    />
+                    {fieldError('targeting_specs.locations', 'targeting_specs.countries') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('targeting_specs.locations', 'targeting_specs.countries')}</p>}
+                  </div>
+                  <fieldset className="text-sm text-slate-700" data-testid="ad-gender">
+                    <legend className="font-medium">Gender</legend>
+                    <div className="mt-1 inline-flex rounded-lg border border-slate-200 p-0.5">
+                      {(Object.keys(AD_GENDER_LABELS) as AdGender[]).map((gender) => (
+                        <label
+                          key={gender}
+                          className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium ${form.gender === gender ? 'bg-emerald-600 text-white' : 'text-slate-700 hover:bg-slate-50'}`}
+                        >
+                          <input type="radio" name="gender" value={gender} checked={form.gender === gender} onChange={() => update({ gender })} className="sr-only" />
+                          {AD_GENDER_LABELS[gender]}
                         </label>
                       ))}
                     </div>
-                    </div>
-                    ))}
+                  </fieldset>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block text-sm font-medium text-slate-700">
+                      Min Age <span className="text-red-500">*</span>
+                      <input
+                        type="number"
+                        min="13"
+                        max="65"
+                        className={inputClass}
+                        value={form.age_min}
+                        onChange={(e) => update({ age_min: e.target.value })}
+                      />
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Max Age <span className="text-red-500">*</span>
+                      <input
+                        type="number"
+                        min="13"
+                        max="65"
+                        className={inputClass}
+                        value={form.age_max}
+                        onChange={(e) => update({ age_max: e.target.value })}
+                      />
+                    </label>
                   </div>
-                )}
-                {form.placement_mode === 'manual' && form.placements.includes('whatsapp_status') && (
-                  <p className="mt-1 text-xs text-slate-500">WhatsApp Status ads always run together with Instagram Stories (Meta&apos;s rule). Use a 9:16 image.</p>
-                )}
-                <p className="mt-1 text-xs text-slate-500">Stories and Reels show vertical (9:16) media best.</p>
-                {fieldError('placements') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('placements')}</p>}
-              </fieldset>
+                </div>
+                <div className="space-y-5">
+                  <div className="block text-sm font-medium text-slate-700">
+                    Detailed targeting (optional)
+                    <span className="mb-1 block text-xs font-normal text-slate-500">Leave blank to reach everyone in your chosen locations.</span>
+                    <AdDetailedTargetingPicker value={form.detailed} suggestions={form.interestSuggestions}
+                      onChange={detailed => update({ detailed, aiInterestIds: form.aiInterestIds?.filter(id => detailed.interests?.some(item => item.id === id)) })} />
+                    {fieldError('targeting_specs.detailed') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('targeting_specs.detailed')}</p>}
+                  </div>
+                  <label className="block text-sm font-medium text-slate-700">
+                    Other interests (typed, comma-separated, optional)
+                    <input
+                      type="text"
+                      className={inputClass}
+                      value={form.interests}
+                      onChange={(e) => update({ interests: e.target.value })}
+                      placeholder="Fitness, Home Loans"
+                    />
+                    <span className="mt-1 block text-xs font-normal text-slate-500">Meta matches these at launch and skips unknown terms.</span>
+                  </label>
+                  <fieldset className="text-sm text-slate-700" data-testid="ad-placements">
+                    <legend className="font-medium">Placements</legend>
+                    <div className="mt-1 flex flex-wrap gap-4">
+                      <label className="flex items-center gap-2">
+                        <input type="radio" name="placement_mode" checked={form.placement_mode === 'automatic'} onChange={() => update({ placement_mode: 'automatic' })} />
+                        Automatic (recommended — Meta shows the ad wherever it performs best)
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input type="radio" name="placement_mode" checked={form.placement_mode === 'manual'} onChange={() => update({ placement_mode: 'manual' })} />
+                        Choose placements
+                      </label>
+                    </div>
+                    {form.placement_mode === 'manual' && (
+                      <div className="mt-2 space-y-3">
+                        {AD_PLACEMENT_GROUPS.map((group) => (
+                        <div key={group.label}>
+                        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}</p>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-3">
+                        {group.placements
+                          // WhatsApp Status runs only on Click-to-WhatsApp ads (Meta Placement targeting).
+                          .filter((placement) => placement !== 'whatsapp_status' || form.objective === 'CLICK_TO_WHATSAPP')
+                          .map((placement) => (
+                            <label key={placement} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
+                              <input
+                                type="checkbox"
+                                checked={form.placements.includes(placement)}
+                                onChange={(e) => {
+                                  const next = e.target.checked ? [...form.placements, placement] : form.placements.filter((p) => p !== placement);
+                                  // Meta never runs WhatsApp Status on its own: Instagram Stories comes with it.
+                                  if (e.target.checked && placement === 'whatsapp_status' && !next.includes('instagram_stories')) next.push('instagram_stories');
+                                  update({ placements: next });
+                                }}
+                              />
+                              {AD_PLACEMENT_LABELS[placement]}
+                            </label>
+                          ))}
+                        </div>
+                        </div>
+                        ))}
+                      </div>
+                    )}
+                    {form.placement_mode === 'manual' && form.placements.includes('whatsapp_status') && (
+                      <p className="mt-1 text-xs text-slate-500">WhatsApp Status ads always run together with Instagram Stories (Meta&apos;s rule). Use a 9:16 image.</p>
+                    )}
+                    <p className="mt-1 text-xs text-slate-500">Stories and Reels show vertical (9:16) media best.</p>
+                    {fieldError('placements') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('placements')}</p>}
+                  </fieldset>
+                </div>
+              </div>
               <AdAudienceEstimate
                 targeting={estimableTargeting(form)}
                 placements={form.placement_mode === 'manual' ? form.placements : []}

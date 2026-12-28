@@ -50,6 +50,16 @@
 }
 
 @container launcher (min-width: 900px) {
+  .ads-audience {
+    grid-template-columns: 50% minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+
+  .ads-audience > :first-child {
+    border-right: 1px solid #e2e8f0;
+    padding-right: 1.5rem;
+  }
+
   .ads-setup {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   }
