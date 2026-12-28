@@ -1,0 +1,267 @@
+/* The sidebar changes the space available to the launcher at the same viewport width. */
+.ads-launcher {
+  container: launcher / inline-size;
+  overflow-wrap: anywhere;
+}
+
+.ads-launcher :where(fieldset, label, input, select, textarea, .grid > *, .flex > *) {
+  min-width: 0;
+}
+
+.ads-launcher :where(select, input, textarea) {
+  max-width: 100%;
+}
+
+.ads-launcher .ads-steps > :last-child {
+  flex: none;
+}
+
+.ads-step-short {
+  display: none;
+}
+
+.ads-wizard .ads-budget {
+  container: budget / inline-size;
+}
+
+.ads-wizard input[type="datetime-local"] {
+  min-height: 40px;
+  appearance: none;
+}
+
+.ads-wizard label:has(input.sr-only:focus-visible) {
+  outline: 2px solid #047857;
+  outline-offset: 2px;
+}
+
+.ads-wizard .ads-footer {
+  margin-bottom: -1.5rem;
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+}
+
+.ads-wizard :is(input, textarea, select, button) {
+  scroll-margin-block: 5rem;
+}
+
+@container budget (min-width: 460px) {
+  .ads-dates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container launcher (min-width: 900px) {
+  .ads-setup {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+
+  .ads-creative {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+
+  .ads-preview {
+    position: sticky;
+    top: 1rem;
+  }
+}
+
+@container launcher (max-width: 1080px) {
+  .ads-table, .ads-table tbody {
+    display: block;
+  }
+
+  .ads-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .ads-table .ads-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.875rem 0.5rem;
+    padding: 1rem;
+    border-color: #dbe3ee;
+  }
+
+  .ads-row td {
+    padding: 0;
+    min-width: 0;
+  }
+
+  .ads-row td:not([data-label]), .ads-row td:nth-last-child(2) {
+    grid-column: 1 / -1;
+  }
+
+  .ads-row td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: #52627a;
+    font-size: 0.75rem;
+    margin-bottom: 0.25rem;
+  }
+
+  .ads-row td:nth-last-child(2) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .ads-row .whitespace-nowrap {
+    white-space: normal;
+  }
+
+  .ads-row td:last-child > div {
+    display: flex;
+    justify-content: flex-start;
+  }
+
+  .ads-row td:last-child button {
+    min-height: 2.5rem;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+@container launcher (max-width: 640px) {
+  .ads-actions, .ads-filters {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ads-actions > *, .ads-filters > * {
+    width: 100%;
+    justify-content: center;
+    padding-inline: 0.375rem;
+    min-height: 42px;
+  }
+
+  .ads-actions [data-testid="open-paid-campaign"] {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .ads-filters > :first-child {
+    grid-column: 1 / -1;
+    padding: 0;
+  }
+
+  .ads-wizard [data-testid="ad-creative-specs"] table {
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .ads-wizard [data-testid="ad-locations-selected"] > span {
+    position: relative;
+    max-width: 100%;
+    padding: 0.5rem 2.5rem 0.5rem 0.75rem;
+  }
+
+  .ads-wizard [data-testid="ad-locations-selected"] > span > button:last-child {
+    position: absolute;
+    inset-inline-end: 0.25rem;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 0.625rem;
+  }
+
+  .ads-wizard [data-testid="ad-locations-selected"] select {
+    margin-left: 0;
+    font-size: 0.875rem;
+  }
+
+  .ads-panel > div:first-child {
+    gap: 0.75rem;
+  }
+
+  .ads-panel > div:first-child button {
+    min-height: 40px;
+  }
+
+  .ads-wizard .ads-panel, .ads-wizard .ads-budget, .ads-goal summary {
+    padding: 0.875rem;
+  }
+
+  .ads-step-long {
+    display: none;
+  }
+
+  .ads-step-short {
+    display: inline;
+  }
+
+  .ads-steps, .ads-steps > div {
+    gap: 0.25rem;
+  }
+
+  .ads-wizard .ads-footer {
+    gap: 0.375rem;
+    margin-bottom: -0.875rem;
+    padding-block: 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
+  }
+
+  .ads-footer > div {
+    gap: 0.375rem;
+  }
+
+  .ads-footer button, .ads-mode button {
+    min-width: 3.25rem;
+    min-height: 44px;
+    font-size: 0.8125rem;
+    padding-inline: 0.5rem;
+    justify-content: center;
+  }
+
+  .ads-footer button > svg:not(.animate-spin) {
+    display: none;
+  }
+
+  .ads-footer button:last-child {
+    padding-inline: 0.875rem;
+  }
+
+  .ads-wizard :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    font-size: 1rem;
+    min-height: 44px;
+  }
+
+  .ads-wizard input[type="file"] {
+    font-size: 0.8125rem;
+  }
+
+  .ads-wizard [data-testid="ad-budget-type"] label {
+    display: grid;
+    place-items: center;
+    padding-inline: 0.5rem;
+    text-align: center;
+  }
+}
+
+@container launcher (max-width: 335px) {
+  .ads-footer {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+  }
+
+  .ads-footer > div {
+    display: contents;
+  }
+
+  .ads-footer > div > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .ads-steps > div {
+    flex-direction: column;
+  }
+
+  .ads-steps .h-px {
+    display: none;
+  }
+
+  .ads-wizard .ads-steps > :last-child {
+    flex: 1;
+  }
+}

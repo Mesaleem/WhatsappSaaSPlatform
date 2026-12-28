@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import './metaAdsLayout.css';
 import {
   AlertCircle,
   BarChart3,
@@ -304,7 +305,7 @@ function CampaignResults({ campaign, row, failed }: { campaign: AdCampaign; row?
   const cost = report || ad || unit ? (count && spend != null ? spend / count : null) : hasGuardData ? campaign.cpl : null;
   const pending = !report && !hasGuardData && !ad && (campaign.status === 'ACTIVE' || campaign.status === 'PAUSED');
   return <>
-    <td className="px-4 py-3 text-slate-700">
+    <td data-label="Spend" className="px-4 py-3 text-slate-700">
       {spend != null ? formatMoney(spend, campaign.currency) : pending ? 'Sync pending' : '—'}
       {report && <span className="block text-xs text-slate-500" title={'Last record updated ' + formatDate(report.refreshed_at)}>
         {report.from} to {report.to}<br />{report.impressions.toLocaleString('en-IN')} impressions
@@ -312,7 +313,7 @@ function CampaignResults({ campaign, row, failed }: { campaign: AdCampaign; row?
       {leadAd && !report && hasGuardData && <span className="block text-xs text-slate-500">Last daily check</span>}
       {ad && <span className="block text-xs text-slate-500">{failed || row?.error ? 'Last known ad' : 'Ad'} · {ad.report_date || formatDate(ad.checked_at)}</span>}
     </td>
-    <td className="px-4 py-3 text-slate-700">
+    <td data-label="Results" className="px-4 py-3 text-slate-700">
       {leadAd && crm != null && <p className="whitespace-nowrap font-medium text-emerald-800">{crm} CRM {crm === 1 ? 'lead' : 'leads'} · all time</p>}
       {leadAd && crm === null && row?.ad_id && <p className="text-xs text-slate-500">CRM match unavailable</p>}
       {leadAd ? <span className="text-xs text-slate-600">{ad ? 'Meta ad' : 'Meta'} leads · {count ?? '—'}</span> : <>
@@ -320,7 +321,7 @@ function CampaignResults({ campaign, row, failed }: { campaign: AdCampaign; row?
         <span className="block text-xs text-slate-500">{unit ? unit + (count === 1 ? '' : 's') : ['MESSAGES', 'CLICK_TO_WHATSAPP'].includes(campaign.objective) ? 'chats' : 'leads'}</span>
       </>}
     </td>
-    <td className="px-4 py-3 text-slate-700">{cost !== null ? formatMoney(cost, campaign.currency) : '—'}</td>
+    <td data-label="Cost per result" className="px-4 py-3 text-slate-700">{cost !== null ? formatMoney(cost, campaign.currency) : '—'}</td>
   </>;
 }
 
@@ -803,20 +804,20 @@ function LaunchWizardModal({
   // Owner request (2026-09-30): an in-page form instead of a modal, so the whole
   // form and its errors are visible and the page can scroll normally.
   return (
-    <section className="w-full" data-testid="launch-wizard" ref={topRef}>
-      <div className="w-full rounded-2xl border bg-white p-6 shadow-sm" style={{ borderColor: indigo.border }}>
+    <section className="ads-wizard scroll-mt-4 mx-auto w-full max-w-6xl" data-testid="launch-wizard" ref={topRef}>
+      <div className="ads-panel w-full rounded-2xl border bg-white p-6 shadow-sm" style={{ borderColor: indigo.border }}>
         <div className="flex items-center justify-between">
           <h2 className="font-display text-base font-bold" style={{ color: indigo.ink }}>
             Launch Meta Ads Campaign
           </h2>
-          <button onClick={onClose} disabled={building || publishing || preparingMedia || isSubmitting} className="flex items-center gap-1 rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+          <button onClick={onClose} disabled={building || publishing || preparingMedia || isSubmitting} className="flex shrink-0 items-center whitespace-nowrap gap-1 rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
             <X className="h-4 w-4" /> Cancel
           </button>
         </div>
 
-        <div className="mt-4 flex items-center gap-2">
+        <div className="ads-steps mt-5 border-b border-slate-100 pb-5 flex items-center gap-2">
           {WIZARD_STEPS.map((label, i) => (
-            <div key={label} className="flex flex-1 items-center gap-2">
+            <div key={label} aria-current={step === i ? 'step' : undefined} className="flex flex-1 items-center gap-2">
               <div
                 className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-xs font-semibold"
                 style={
@@ -827,9 +828,10 @@ function LaunchWizardModal({
               >
                 {i + 1}
               </div>
-              <span className="hidden text-xs font-medium sm:inline" style={{ color: i <= step ? indigo.ink : indigo.muted }}>
+              <span className="ads-step-long text-xs font-medium" style={{ color: i <= step ? indigo.ink : indigo.muted }}>
                 {label}
               </span>
+                <span className="ads-step-short text-xs font-medium">{['Setup', 'Audience', 'Creative'][i]}</span>
               {i < WIZARD_STEPS.length - 1 && <div className="h-px flex-1" style={{ background: indigo.border }} />}
             </div>
           ))}
@@ -863,260 +865,308 @@ function LaunchWizardModal({
           )}
 
           {step === 0 && (
-            <>
-              <div role="group" aria-label="Campaign setup" className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-sm font-semibold">
-                {[false, true].map(ai => <button key={String(ai)} type="button" aria-pressed={assistant === ai}
-                  disabled={building} onClick={() => setAssistant(ai)}
-                  className={`flex-1 rounded-lg px-4 py-2 ${assistant === ai ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-700'}`}>
-                  {ai ? 'Create with AI' : 'Manual setup'}
-                </button>)}
-              </div>
-              <label className="block text-sm font-medium text-slate-700">
-                Campaign Name <span className="text-red-500">*</span>
-                <input
-                  type="text"
-                  disabled={building}
-                  className={inputClass}
-                  value={form.campaign_name}
-                  onChange={(e) => update({ campaign_name: e.target.value })}
-                  placeholder={assistant ? 'AI will fill the campaign name' : 'Spring Lead Gen Push'}
-                />
-                {fieldError('campaign_name') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('campaign_name')}</p>}
-              </label>
-              <fieldset disabled={building} className="text-sm text-slate-700" data-testid="ad-objective">
-                <legend className="font-medium">
-                  What do you want from this ad? <span className="text-red-500">*</span>
-                </legend>
-                <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {(Object.keys(AD_OBJECTIVE_LABELS) as AdObjective[]).map((obj) => (
-                    <label
-                      key={obj}
-                      className={`cursor-pointer rounded-xl border px-3 py-2 ${form.objective === obj ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500' : 'border-slate-200 hover:bg-slate-50'}`}
-                    >
-                      <input type="radio" name="objective" value={obj} checked={form.objective === obj} onChange={() => update({ objective: obj })} className="sr-only" />
-                      <span className="block font-semibold text-slate-800">{AD_OBJECTIVE_LABELS[obj]}</span>
-                      <span className="mt-0.5 block text-xs text-slate-500">{AD_OBJECTIVE_HELP[obj]}</span>
-                    </label>
-                  ))}
+            <div className="ads-setup grid items-start gap-6">
+              <div className="min-w-0 space-y-5">
+                <div role="group" aria-label="Campaign setup" className="ads-mode flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-sm font-semibold">
+                  {[false, true].map(ai => <button key={String(ai)} type="button" aria-pressed={assistant === ai}
+                    disabled={building} onClick={() => setAssistant(ai)}
+                    className={`flex-1 rounded-lg px-2 py-2 ${assistant === ai ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-700'}`}>
+                    {ai ? 'Create with AI' : 'Manual setup'}
+                  </button>)}
                 </div>
-              </fieldset>
-              {form.objective === 'SALES' && (
-                <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2" data-testid="ad-sales-tracking">
-                  <label className="block text-sm font-medium text-slate-700">
-                    Meta pixel <span className="text-red-500">*</span>
-                    <select aria-label="Meta pixel" className={inputClass} value={form.pixel_id} onChange={(e) => update({ pixel_id: e.target.value })} disabled={pixels === null || pixels.length === 0}>
-                      <option value="">{pixels === null ? 'Loading pixels…' : pixels.length === 0 ? 'No pixel in this ad account' : 'Choose the pixel on your website'}</option>
-                      {(pixels ?? []).map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                          {p.last_fired_time ? '' : ' (no activity yet)'}
-                        </option>
+                <details className="ads-goal group rounded-xl border border-slate-200 text-sm">
+                  <summary className="flex cursor-pointer items-center justify-between gap-3 p-4">
+                    <span>
+                      <span className="block text-xs font-medium text-slate-500">Campaign objective</span>
+                      <strong className="block py-1 text-slate-900 group-open:hidden">{AD_OBJECTIVE_LABELS[form.objective]}</strong>
+                      <span className="block text-xs text-slate-600 group-open:hidden">{AD_OBJECTIVE_HELP[form.objective]}</span>
+                    </span>
+                    <span className="shrink-0 font-semibold text-emerald-700">
+                      <span className="group-open:hidden">Change</span>
+                      <span className="hidden group-open:inline">Done</span>
+                    </span>
+                  </summary>
+                  <fieldset disabled={building} className="px-4 pb-4 text-sm text-slate-700" data-testid="ad-objective">
+                    <legend className="font-medium">
+                      What do you want from this ad? <span className="text-red-500">*</span>
+                    </legend>
+                    <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {(Object.keys(AD_OBJECTIVE_LABELS) as AdObjective[]).map((obj) => (
+                        <label
+                          key={obj}
+                          className={`cursor-pointer focus-within:ring-2 focus-within:ring-emerald-600 rounded-xl border px-3 py-2 ${form.objective === obj ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500' : 'border-slate-200 hover:bg-slate-50'}`}
+                        >
+                          <input type="radio" name="objective" value={obj} checked={form.objective === obj}
+                            onChange={() => update({ objective: obj })}
+                            onClick={(e) => {
+                              // Keep the choices open when navigating with the arrow keys.
+                              const picker = e.currentTarget.closest('details');
+                              if (picker && e.detail > 0) {
+                                picker.open = false;
+                                picker.querySelector('summary')?.focus();
+                              }
+                            }}
+                            className="sr-only" />
+                          <span className="block font-semibold text-slate-800">{AD_OBJECTIVE_LABELS[obj]}</span>
+                          <span className="mt-0.5 block text-xs text-slate-500">{AD_OBJECTIVE_HELP[obj]}</span>
+                        </label>
                       ))}
-                    </select>
-                    {pixels !== null && pixels.length === 0 && (
-                      <span className="mt-1 block text-xs font-normal text-slate-500">
-                        {pixelsError ?? 'Create a pixel in Meta Events Manager, add it to your website, then reopen this form.'}{' '}
-                        <a href="https://business.facebook.com/events_manager2" target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-700 underline">
-                          Open Events Manager
-                        </a>
-                      </span>
-                    )}
-                    {fieldError('pixel_id') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('pixel_id')}</p>}
-                  </label>
-                  <label className="block text-sm font-medium text-slate-700">
-                    What counts as a sale <span className="text-red-500">*</span>
-                    <select aria-label="Conversion event" className={inputClass} value={form.conversion_event} onChange={(e) => update({ conversion_event: e.target.value as AdConversionEvent })}>
-                      {(Object.keys(AD_CONVERSION_EVENT_LABELS) as AdConversionEvent[]).map((ev) => (
-                        <option key={ev} value={ev}>
-                          {AD_CONVERSION_EVENT_LABELS[ev]}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="mt-1 block text-xs font-normal text-slate-500">Meta shows the ad to people most likely to do this on your website.</span>
-                    {fieldError('conversion_event') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('conversion_event')}</p>}
-                  </label>
-                </div>
-              )}
-              {assets && (assets.ad_accounts.length > 1 || assets.pages.length > 1) && (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="ad-asset-pickers">
-                  {assets.ad_accounts.length > 1 && (
+                    </div>
+                  </fieldset>
+                </details>
+                {form.objective === 'SALES' && (
+                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2" data-testid="ad-sales-tracking">
                     <label className="block text-sm font-medium text-slate-700">
-                      Ad account <span className="text-red-500">*</span>
-                      <select
-                        aria-label="Ad account"
-                        disabled={building}
-                        className={inputClass}
-                        value={selectedAdAccountId ?? ''}
-                        onChange={(e) => chooseAdAccount(Number(e.target.value))}
-                      >
-                        {assets.ad_accounts.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.name} ({a.provider_id.replace(/^act_/, '')})
-                          </option>
-                        ))}
-                      </select>
-                      <span className="mt-1 block text-xs font-normal text-slate-500">Meta charges this account. Check its spending limit and billing details below.</span>
-                    </label>
-                  )}
-                  {assets.pages.length > 1 && (
-                    <label className="block text-sm font-medium text-slate-700">
-                      Facebook Page <span className="text-red-500">*</span>
-                      <select aria-label="Facebook Page" disabled={building} className={inputClass} value={selectedPageId ?? ''} onChange={(e) => choosePage(Number(e.target.value))}>
-                        {assets.pages.map((p) => (
+                      Meta pixel <span className="text-red-500">*</span>
+                      <select aria-label="Meta pixel" className={inputClass} value={form.pixel_id} onChange={(e) => update({ pixel_id: e.target.value })} disabled={pixels === null || pixels.length === 0}>
+                        <option value="">{pixels === null ? 'Loading pixels…' : pixels.length === 0 ? 'No pixel in this ad account' : 'Choose the pixel on your website'}</option>
+                        {(pixels ?? []).map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.name}
+                            {p.last_fired_time ? '' : ' (no activity yet)'}
                           </option>
                         ))}
                       </select>
-                      <span className="mt-1 block text-xs font-normal text-slate-500">The ad runs in this Page&apos;s name; a lead form must belong to it.</span>
+                      {pixels !== null && pixels.length === 0 && (
+                        <span className="mt-1 block text-xs font-normal text-slate-500">
+                          {pixelsError ?? 'Create a pixel in Meta Events Manager, add it to your website, then reopen this form.'}{' '}
+                          <a href="https://business.facebook.com/events_manager2" target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-700 underline">
+                            Open Events Manager
+                          </a>
+                        </span>
+                      )}
+                      {fieldError('pixel_id') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('pixel_id')}</p>}
                     </label>
-                  )}
-                </div>
-              )}
-              {assistant && (format === 'single' ? (
-                <CampaignAssistant objective={form.objective} pageId={selectedPage?.id ?? null}
-                  hasForm={!!form.lead_gen_form_id || !!form.instant_draft} language={form.ai_language}
-                  busy={building} setBusy={setBuilding} apply={fillCampaign} />
-              ) : <p className="text-sm">This creative has its own assets. Use the copy tools in step 3 or start a new single-image campaign.</p>)}
-              {selectedPage && assets && (
-                <AdPageSetup key={selectedPage.id} page={selectedPage} assets={assets} objective={form.objective}
-                  canConnect={canManageSocialAccounts} usesInstagram={usesInstagram} profiles={profiles}
-                  selected={form.instagram_account_id} choose={id => update({ instagram_account_id: id })} />
-              )}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600" data-testid="ad-account-info">
-                {accountInfo ? (
-                  <div className={`grid grid-cols-2 gap-3 ${accountInfo.is_prepay_account === false ? 'lg:grid-cols-4' : 'lg:grid-cols-5'}`}>
-                    <div>
-                      <p className="font-medium text-slate-500">{accountInfo.is_prepay_account ? 'Prepaid ad account' : 'Ad account'}</p>
-                      <p className="text-sm font-semibold text-slate-800">{accountInfo.name ?? '—'}</p>
-                      <p className={accountInfo.runnable === false ? 'text-red-600' : 'text-emerald-700'}>{accountInfo.account_status_label ?? 'status unknown'}</p>
-                    </div>
-                    {accountInfo.is_prepay_account !== false && <div>
-                      <p className="font-medium text-slate-500">Available funds</p>
-                      {accountInfo.available_funds_display
-                        ? <p className="text-sm font-semibold text-emerald-800">{accountInfo.available_funds_display}</p>
-                        : <a className="font-semibold text-emerald-800 underline" href={metaBillingUrl(accountInfo.provider_id ?? selectedAdAccount?.provider_id)} target="_blank" rel="noopener noreferrer">Check in Meta</a>}
-                    </div>}
-                    <div>
-                      <p className="font-medium text-slate-500">{accountInfo.spend_cap != null ? 'Spent toward limit' : 'Account spend'}</p>
-                      <p className="text-sm font-semibold text-slate-800">{accountInfo.amount_spent !== null ? formatMoney(accountInfo.amount_spent, currency) : '—'}</p>
-                    </div>
-                    <div>
-                      <p className="font-medium text-slate-500">Remaining spending limit</p>
-                      <p className="text-sm font-semibold text-slate-800">{accountInfo.remaining_spend_cap != null ? formatMoney(accountInfo.remaining_spend_cap, currency) : accountInfo.uncapped ? 'No cap' : 'Unavailable'}</p>
-                      {accountInfo.spend_cap != null && <span>Account limit · {formatMoney(accountInfo.spend_cap, currency)}</span>}
-                    </div>
-                    <div>
-                      <p className="font-medium text-slate-500">Unpaid bill</p>
-                      <p className="text-sm font-semibold text-slate-800">{accountInfo.balance !== null ? formatMoney(accountInfo.balance, currency) : '—'}</p>
-                    </div>
+                    <label className="block text-sm font-medium text-slate-700">
+                      What counts as a sale <span className="text-red-500">*</span>
+                      <select aria-label="Conversion event" className={inputClass} value={form.conversion_event} onChange={(e) => update({ conversion_event: e.target.value as AdConversionEvent })}>
+                        {(Object.keys(AD_CONVERSION_EVENT_LABELS) as AdConversionEvent[]).map((ev) => (
+                          <option key={ev} value={ev}>
+                            {AD_CONVERSION_EVENT_LABELS[ev]}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="mt-1 block text-xs font-normal text-slate-500">Meta shows the ad to people most likely to do this on your website.</span>
+                      {fieldError('conversion_event') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('conversion_event')}</p>}
+                    </label>
                   </div>
-                ) : (
-                  <p>{accountInfoError ? `${accountInfoError} Amounts are assumed to be in INR.` : 'Reading the Meta ad account…'}</p>
                 )}
-                <p className="mt-2 text-xs text-slate-600">The spending limit applies across this account. Prepaid funds and unpaid bills are separate.
-                  {accountInfo?.is_prepay_account && !accountInfo.available_funds_display && ' Meta did not provide a readable prepaid amount.'}
-                  {accountInfo?.checked_at && <> Checked {formatDate(accountInfo.checked_at)}.</>}</p>
-                <MetaPaymentSteps adAccountId={accountInfo?.provider_id ?? selectedAdAccount?.provider_id} onRefresh={() => {
-                  setAccountInfo(null); setAccountInfoError(null); setBillingRefresh(n => n + 1);
-                }} startOpen={accountInfo?.runnable === false || (accountInfo?.remaining_spend_cap != null && accountInfo.remaining_spend_cap <= 0)} />
-                {selectedAdAccount && <div className="mt-3 border-t pt-3"><AccountScore key={selectedAdAccount.id} asset={selectedAdAccount} /></div>}
+                {assets && (assets.ad_accounts.length > 1 || assets.pages.length > 1) && (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="ad-asset-pickers">
+                    {assets.ad_accounts.length > 1 && (
+                      <label className="block text-sm font-medium text-slate-700">
+                        Ad account <span className="text-red-500">*</span>
+                        <select
+                          aria-label="Ad account"
+                          disabled={building}
+                          className={inputClass}
+                          value={selectedAdAccountId ?? ''}
+                          onChange={(e) => chooseAdAccount(Number(e.target.value))}
+                        >
+                          {assets.ad_accounts.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name} ({a.provider_id.replace(/^act_/, '')})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {assets.pages.length > 1 && (
+                      <label className="block text-sm font-medium text-slate-700">
+                        Facebook Page <span className="text-red-500">*</span>
+                        <select aria-label="Facebook Page" disabled={building} className={inputClass} value={selectedPageId ?? ''} onChange={(e) => choosePage(Number(e.target.value))}>
+                          {assets.pages.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                )}
+                {assistant && (format === 'single' ? (
+                  <CampaignAssistant objective={form.objective} pageId={selectedPage?.id ?? null}
+                    hasForm={!!form.lead_gen_form_id || !!form.instant_draft} language={form.ai_language}
+                    busy={building} setBusy={setBuilding} apply={fillCampaign} />
+                ) : <p className="text-sm">This creative has its own assets. Use the copy tools in step 3 or start a new single-image campaign.</p>)}
+                <label className="block text-sm font-medium text-slate-700">
+                  Campaign Name <span className="text-red-500">*</span>
+                  <input
+                    type="text"
+                    disabled={building}
+                    className={inputClass}
+                    value={form.campaign_name}
+                    onChange={(e) => update({ campaign_name: e.target.value })}
+                    placeholder={assistant ? 'AI will fill the campaign name' : 'Spring Lead Gen Push'}
+                  />
+                  {fieldError('campaign_name') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('campaign_name')}</p>}
+                </label>
+                {selectedPage && assets && (
+                  <AdPageSetup key={selectedPage.id} page={selectedPage} assets={assets} objective={form.objective}
+                    canConnect={canManageSocialAccounts} usesInstagram={usesInstagram} profiles={profiles}
+                    selected={form.instagram_account_id} choose={id => update({ instagram_account_id: id })} />
+                )}
               </div>
-              <fieldset className="text-sm text-slate-700" data-testid="ad-budget-type">
-                <legend className="font-medium">How much do you want to spend?</legend>
-                <div className="mt-1 inline-flex rounded-lg border border-slate-200 p-0.5">
-                  {(['daily', 'lifetime'] as AdBudgetType[]).map((type) => (
-                    <label
-                      key={type}
-                      className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium ${form.budget_type === type ? 'bg-emerald-600 text-white' : 'text-slate-700 hover:bg-slate-50'}`}
-                    >
-                      <input type="radio" name="budget_type" value={type} checked={form.budget_type === type} onChange={() => update({ budget_type: type })} className="sr-only" />
-                      {type === 'daily' ? 'Per day' : 'Total for the campaign'}
+
+              <div className="ads-budget min-w-0 space-y-4 rounded-xl bg-slate-50 p-5">
+                <h3 className="font-semibold text-slate-900">Budget &amp; schedule</h3>
+                <details className="rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600"
+                  open={!!accountInfoError || accountInfo?.runnable === false || (accountInfo?.remaining_spend_cap != null && accountInfo.remaining_spend_cap <= 0) || undefined}
+                  data-testid="ad-account-info">
+                  <summary className="cursor-pointer py-3 font-medium text-slate-800">
+                    Billing &amp; account details
+                    {accountInfo?.is_prepay_account && accountInfo.available_funds_display && (
+                      <span className="ml-2 text-emerald-700">{accountInfo.available_funds_display} available</span>
+                    )}
+                  </summary>
+                  <div className="border-t border-slate-100 py-3">
+                      {accountInfo ? (
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <p className="font-medium text-slate-500">{accountInfo.is_prepay_account ? 'Prepaid ad account' : 'Ad account'}</p>
+                            <p className="text-sm font-semibold text-slate-800">{accountInfo.name ?? '—'}</p>
+                            <p className={accountInfo.runnable === false ? 'text-red-600' : 'text-emerald-700'}>{accountInfo.account_status_label ?? 'status unknown'}</p>
+                          </div>
+                          {accountInfo.is_prepay_account !== false && <div>
+                            <p className="font-medium text-slate-500">Available funds</p>
+                            {accountInfo.available_funds_display
+                              ? <p className="text-sm font-semibold text-emerald-800">{accountInfo.available_funds_display}</p>
+                              : <a className="font-semibold text-emerald-800 underline" href={metaBillingUrl(accountInfo.provider_id ?? selectedAdAccount?.provider_id)} target="_blank" rel="noopener noreferrer">Check in Meta</a>}
+                          </div>}
+                          <div>
+                            <p className="font-medium text-slate-500">{accountInfo.spend_cap != null ? 'Spent toward limit' : 'Account spend'}</p>
+                            <p className="text-sm font-semibold text-slate-800">{accountInfo.amount_spent !== null ? formatMoney(accountInfo.amount_spent, currency) : '—'}</p>
+                          </div>
+                          <div>
+                            <p className="font-medium text-slate-500">Remaining spending limit</p>
+                            <p className="text-sm font-semibold text-slate-800">{accountInfo.remaining_spend_cap != null ? formatMoney(accountInfo.remaining_spend_cap, currency) : accountInfo.uncapped ? 'No cap' : 'Unavailable'}</p>
+                            {accountInfo.spend_cap != null && <span>Account limit · {formatMoney(accountInfo.spend_cap, currency)}</span>}
+                          </div>
+                          <div>
+                            <p className="font-medium text-slate-500">Unpaid bill</p>
+                            <p className="text-sm font-semibold text-slate-800">{accountInfo.balance !== null ? formatMoney(accountInfo.balance, currency) : '—'}</p>
+                          </div>
+                        </div>
+                      ) : (
+                        <p>{accountInfoError ? `${accountInfoError} Amounts are assumed to be in INR.` : 'Reading the Meta ad account…'}</p>
+                      )}
+                      <p className="mt-2 text-xs text-slate-600">The spending limit applies across this account. Prepaid funds and unpaid bills are separate.
+                        {accountInfo?.is_prepay_account && !accountInfo.available_funds_display && ' Meta did not provide a readable prepaid amount.'}
+                        {accountInfo?.checked_at && <> Checked {formatDate(accountInfo.checked_at)}.</>}</p>
+                      <MetaPaymentSteps adAccountId={accountInfo?.provider_id ?? selectedAdAccount?.provider_id} onRefresh={() => {
+                        setAccountInfo(null); setAccountInfoError(null); setBillingRefresh(n => n + 1);
+                      }} startOpen={accountInfo?.runnable === false || (accountInfo?.remaining_spend_cap != null && accountInfo.remaining_spend_cap <= 0)} />
+                      {selectedAdAccount && <div className="mt-3 border-t pt-3"><AccountScore key={selectedAdAccount.id} asset={selectedAdAccount} /></div>}
+                  </div>
+                </details>
+                <fieldset className="text-sm text-slate-700" data-testid="ad-budget-type">
+                  <legend className="font-medium">How much do you want to spend?</legend>
+                  <div className="mt-1 inline-flex rounded-lg bg-white border border-slate-200 p-0.5">
+                    {(['daily', 'lifetime'] as AdBudgetType[]).map((type) => (
+                      <label
+                        key={type}
+                        className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium ${form.budget_type === type ? 'bg-emerald-600 text-white' : 'text-slate-700 hover:bg-slate-50'}`}
+                      >
+                        <input type="radio" name="budget_type" value={type} checked={form.budget_type === type} onChange={() => update({ budget_type: type })} className="sr-only" />
+                        {type === 'daily' ? 'Per day' : 'Total for the campaign'}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                {form.budget_type === 'daily' ? (
+                  <label className="block text-sm font-medium text-slate-700">
+                    Daily Budget ({currency}) <span className="text-red-500">*</span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      className={inputClass}
+                      value={form.daily_budget}
+                      onChange={(e) => update({ daily_budget: e.target.value })}
+                      placeholder={currency === 'INR' ? '500.00' : '25.00'}
+                    />
+                    {fieldError('daily_budget') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('daily_budget')}</p>}
+                  </label>
+                ) : (
+                  <label className="block text-sm font-medium text-slate-700">
+                    Total Budget ({currency}) <span className="text-red-500">*</span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      className={inputClass}
+                      value={form.lifetime_budget}
+                      onChange={(e) => update({ lifetime_budget: e.target.value })}
+                      placeholder={currency === 'INR' ? '5000.00' : '250.00'}
+                    />
+                    <span className="mt-1 block text-xs font-normal text-slate-500">Meta spreads this amount over the dates below and stops at the end date.</span>
+                    {fieldError('lifetime_budget') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('lifetime_budget')}</p>}
+                  </label>
+                )}
+                <details className="rounded-lg border border-slate-200 bg-white px-3 text-sm"
+                  open={form.budget_type === 'lifetime' || !!form.start_time || !!form.end_time || !!form.cpl_threshold || undefined}>
+                  <summary className="cursor-pointer py-3 font-medium text-slate-800">
+                    Schedule &amp; auto-pause
+                    {form.budget_type === 'daily' && !form.start_time && !form.end_time && (
+                      <span className="mt-1 block text-xs font-normal text-slate-500">Starts on launch · No end date</span>
+                    )}
+                  </summary>
+                  <div className="space-y-3 border-t border-slate-100 py-3">
+                    <div className="ads-dates grid gap-3">
+                      <label className="block text-sm font-medium text-slate-700">
+                        Start (optional)
+                        <input type="datetime-local" disabled={building} className={inputClass} value={form.start_time} onChange={(e) => update({ start_time: e.target.value })} />
+                        <span className="mt-1 block text-xs font-normal text-slate-500">Empty = starts right after launch.</span>
+                        {fieldError('start_time') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('start_time')}</p>}
+                      </label>
+                      <label className="block text-sm font-medium text-slate-700">
+                        End {form.budget_type === 'lifetime' ? <span className="text-red-500">*</span> : '(optional)'}
+                        <input type="datetime-local" className={inputClass} value={form.end_time} onChange={(e) => update({ end_time: e.target.value })} />
+                        <span className="mt-1 block text-xs font-normal text-slate-500">{form.budget_type === 'lifetime' ? 'Required for a total budget.' : 'Empty = runs until you pause it.'}</span>
+                        {fieldError('end_time') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('end_time')}</p>}
+                      </label>
+                    </div>
+                    <label className="block text-sm font-medium text-slate-700">
+                      {goalUnits[form.objective] ? 'Cost per ' + goalUnits[form.objective] : 'CPL'} Auto-Pause Threshold ({currency}, optional)
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className={inputClass}
+                        value={form.cpl_threshold}
+                        onChange={(e) => update({ cpl_threshold: e.target.value })}
+                        placeholder="e.g. 5.00 — leave blank to set later"
+                      />
                     </label>
-                  ))}
-                </div>
-              </fieldset>
-              {form.budget_type === 'daily' ? (
-                <label className="block text-sm font-medium text-slate-700">
-                  Daily Budget ({currency}) <span className="text-red-500">*</span>
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    className={inputClass}
-                    value={form.daily_budget}
-                    onChange={(e) => update({ daily_budget: e.target.value })}
-                    placeholder={currency === 'INR' ? '500.00' : '25.00'}
+                  </div>
+                </details>
+                {estimateBudget(form) ? (
+                  <AdAudienceEstimate
+                    targeting={estimableTargeting(form)}
+                    placements={form.placement_mode === 'manual' ? form.placements : []}
+                    objective={form.objective}
+                    dailyBudget={estimateBudget(form)?.daily ?? null}
+                    campaignDays={estimateBudget(form)?.days ?? null}
+                    currency={currency}
+                    pixelId={form.objective === 'SALES' ? form.pixel_id || null : null}
+                    conversionEvent={form.objective === 'SALES' ? form.conversion_event : null}
+                  adAccountId={form.ad_account_id}
+                  pageId={form.facebook_page_id}
                   />
-                  {fieldError('daily_budget') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('daily_budget')}</p>}
-                </label>
-              ) : (
-                <label className="block text-sm font-medium text-slate-700">
-                  Total Budget ({currency}) <span className="text-red-500">*</span>
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    className={inputClass}
-                    value={form.lifetime_budget}
-                    onChange={(e) => update({ lifetime_budget: e.target.value })}
-                    placeholder={currency === 'INR' ? '5000.00' : '250.00'}
-                  />
-                  <span className="mt-1 block text-xs font-normal text-slate-500">Meta spreads this amount over the dates below and stops at the end date.</span>
-                  {fieldError('lifetime_budget') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('lifetime_budget')}</p>}
-                </label>
-              )}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block text-sm font-medium text-slate-700">
-                  Start (optional)
-                  <input type="datetime-local" disabled={building} className={inputClass} value={form.start_time} onChange={(e) => update({ start_time: e.target.value })} />
-                  <span className="mt-1 block text-xs font-normal text-slate-500">Empty = starts right after launch.</span>
-                  {fieldError('start_time') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('start_time')}</p>}
-                </label>
-                <label className="block text-sm font-medium text-slate-700">
-                  End {form.budget_type === 'lifetime' ? <span className="text-red-500">*</span> : '(optional)'}
-                  <input type="datetime-local" className={inputClass} value={form.end_time} onChange={(e) => update({ end_time: e.target.value })} />
-                  <span className="mt-1 block text-xs font-normal text-slate-500">{form.budget_type === 'lifetime' ? 'Required for a total budget.' : 'Empty = runs until you pause it.'}</span>
-                  {fieldError('end_time') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('end_time')}</p>}
-                </label>
+                ) : (
+                  <p className="text-xs text-slate-500" data-testid="ad-estimate-hint">
+                    {form.budget_type === 'lifetime'
+                      ? 'Enter the total budget and an end date to see how many people Meta estimates it reaches.'
+                      : 'Enter a daily budget to see how many people Meta estimates it reaches each day.'}
+                  </p>
+                )}
               </div>
-              {estimateBudget(form) ? (
-                <AdAudienceEstimate
-                  targeting={estimableTargeting(form)}
-                  placements={form.placement_mode === 'manual' ? form.placements : []}
-                  objective={form.objective}
-                  dailyBudget={estimateBudget(form)?.daily ?? null}
-                  campaignDays={estimateBudget(form)?.days ?? null}
-                  currency={currency}
-                  pixelId={form.objective === 'SALES' ? form.pixel_id || null : null}
-                  conversionEvent={form.objective === 'SALES' ? form.conversion_event : null}
-                adAccountId={form.ad_account_id}
-                pageId={form.facebook_page_id}
-                />
-              ) : (
-                <p className="text-xs text-slate-500" data-testid="ad-estimate-hint">
-                  {form.budget_type === 'lifetime'
-                    ? 'Enter the total budget and an end date to see how many people Meta estimates it reaches.'
-                    : 'Enter a daily budget to see how many people Meta estimates it reaches each day.'}
-                </p>
-              )}
-              <label className="block text-sm font-medium text-slate-700">
-                {goalUnits[form.objective] ? 'Cost per ' + goalUnits[form.objective] : 'CPL'} Auto-Pause Threshold ({currency}, optional)
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className={inputClass}
-                  value={form.cpl_threshold}
-                  onChange={(e) => update({ cpl_threshold: e.target.value })}
-                  placeholder="e.g. 5.00 — leave blank to set later"
-                />
-              </label>
-            </>
+            </div>
           )}
 
           {step === 1 && (
-            <>
+            <div className="mx-auto max-w-3xl space-y-5">
               <div className="block text-sm font-medium text-slate-700">
                 Locations <span className="text-red-500">*</span>
                 <AdLocationPicker
@@ -1168,7 +1218,7 @@ function LaunchWizardModal({
               </div>
               <div className="block text-sm font-medium text-slate-700">
                 Detailed targeting (optional)
-                <span className="mb-1 block text-xs font-normal text-slate-500">Search Meta for interests, job titles or employers and pick them. Empty = everyone in the locations above.</span>
+                <span className="mb-1 block text-xs font-normal text-slate-500">Leave blank to reach everyone in your chosen locations.</span>
                 <AdDetailedTargetingPicker value={form.detailed} suggestions={form.interestSuggestions}
                   onChange={detailed => update({ detailed, aiInterestIds: form.aiInterestIds?.filter(id => detailed.interests?.some(item => item.id === id)) })} />
                 {fieldError('targeting_specs.detailed') && <p className="mt-1 text-xs font-medium text-red-600">{fieldError('targeting_specs.detailed')}</p>}
@@ -1182,7 +1232,7 @@ function LaunchWizardModal({
                   onChange={(e) => update({ interests: e.target.value })}
                   placeholder="Fitness, Home Loans"
                 />
-                <span className="mt-1 block text-xs font-normal text-slate-500">Each is matched to Meta&apos;s closest interest at launch; a word Meta has no interest for (e.g. 1BHK) is skipped. Picking from the search above is exact. Put words like 1BHK / 2BHK in the ad text.</span>
+                <span className="mt-1 block text-xs font-normal text-slate-500">Meta matches these at launch and skips unknown terms.</span>
               </label>
               <fieldset className="text-sm text-slate-700" data-testid="ad-placements">
                 <legend className="font-medium">Placements</legend>
@@ -1243,17 +1293,17 @@ function LaunchWizardModal({
                 adAccountId={form.ad_account_id}
                 pageId={form.facebook_page_id}
               />
-            </>
+            </div>
           )}
 
           {step === 2 && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="ads-creative grid grid-cols-1 gap-6">
               <div className="space-y-4">
-                <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4">
-                  <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: indigo.ink }}>
-                    <Sparkles className="h-4 w-4" style={{ color: indigo.accentSolid }} />
+                <details className="rounded-xl border border-emerald-100 bg-emerald-50/50 px-4 open:pb-4">
+                  <summary className="cursor-pointer py-3 text-sm font-semibold text-emerald-800">
+                    <Sparkles className="mx-1 inline h-4 w-4" />
                     Generate with AI
-                  </div>
+                  </summary>
                   <p className="mt-1 text-xs" style={{ color: indigo.muted }}>
                     Describe this business and what makes its offer useful. Use public details only.
                   </p>
@@ -1378,7 +1428,7 @@ function LaunchWizardModal({
                     </div>
                   )}
                   </details>
-                </div>
+                </details>
 
                 <CreativeFormatPicker key={String(selectedPageId) + '-' + selectedAdAccountId} options={form.options}
                   objective={form.objective} account={selectedAdAccountId} page={selectedPageId}
@@ -1630,7 +1680,7 @@ function LaunchWizardModal({
                 )}
               </div>
 
-              <div className="lg:sticky lg:top-0">
+              <div className="ads-preview min-w-0 self-start">
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: indigo.muted }}>
                   Live Preview
                 </p>
@@ -1669,7 +1719,7 @@ function LaunchWizardModal({
           </p>
         )}
 
-        <div className="mt-6 flex items-center justify-between">
+        <div className="ads-footer sticky bottom-0 z-10 mt-6 border-t border-slate-200 bg-white pt-4 flex items-center justify-between">
           <button
             type="button"
             onClick={goBack}
@@ -2427,58 +2477,57 @@ export default function MetaAdsPage() {
   }, [campaigns]);
 
   return (
-    <div className="p-6">
+    <div className="ads-launcher px-3 py-4 sm:p-6">
       <div className="w-full">
-        <div className="mb-6 flex items-center justify-between">
-          <div>
-            <h1 className="font-display text-lg font-bold" style={{ color: indigo.ink }}>
-              Meta Ads Launcher
-            </h1>
-            <p className="mt-1 text-sm" style={{ color: indigo.muted }}>
-              Launch and monitor Meta ad campaigns, with an automatic budget guard against zero-conversion spend and high CPL.
-            </p>
+        {!isWizardOpen && (
+          <div className="ads-header mb-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 className="font-display text-lg font-bold" style={{ color: indigo.ink }}>
+                Meta Ads Launcher
+              </h1>
+              <p className="mt-1 text-sm" style={{ color: indigo.muted }}>
+                Manage campaigns, track delivery and monitor spend.
+              </p>
+            </div>
+            <div className="ads-actions flex items-center gap-2">
+              <Link
+                to="/social/ads/dashboard"
+                data-testid="open-ads-dashboard"
+                className="flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold"
+                style={{ borderColor: indigo.border, color: indigo.ink }}
+              >
+                <BarChart3 className="h-4 w-4" />
+                Dashboard
+              </Link>
+              {canPostOrganic && (
+              <button
+                onClick={startOrganic}
+                aria-busy={checking === 'organic'}
+                title={noTenantSelected ? 'You will be asked which client to post for.' : undefined}
+                data-testid="open-organic-post"
+                className="flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold"
+                style={{ borderColor: indigo.border, color: indigo.ink }}
+              >
+                {checking === 'organic' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+                Organic Post
+              </button>
+              )}
+              {canLaunchAds && (
+              <button
+                onClick={startPaid}
+                aria-busy={checking === 'paid'}
+                title={noTenantSelected ? 'You will be asked which client to launch it for.' : undefined}
+                data-testid="open-paid-campaign"
+                className="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white"
+                style={{ background: activeGradient }}
+              >
+                {checking === 'paid' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
+                Paid Meta Ad Campaign
+              </button>
+              )}
+            </div>
           </div>
-          {/* Social/Ads Launcher Overhaul — Step 3. Mode Toggle between the
-              free Organic Post flow and the paid Meta Ad Campaign wizard,
-              per this step's explicit spec item. */}
-          <div className="flex items-center gap-2">
-            <Link
-              to="/social/ads/dashboard"
-              data-testid="open-ads-dashboard"
-              className="flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold"
-              style={{ borderColor: indigo.border, color: indigo.ink }}
-            >
-              <BarChart3 className="h-4 w-4" />
-              Dashboard
-            </Link>
-            {canPostOrganic && (
-            <button
-              onClick={startOrganic}
-              aria-busy={checking === 'organic'}
-              title={noTenantSelected ? 'You will be asked which client to post for.' : undefined}
-              data-testid="open-organic-post"
-              className="flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold"
-              style={{ borderColor: indigo.border, color: indigo.ink }}
-            >
-              {checking === 'organic' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
-              Organic Post
-            </button>
-            )}
-            {canLaunchAds && (
-            <button
-              onClick={startPaid}
-              aria-busy={checking === 'paid'}
-              title={noTenantSelected ? 'You will be asked which client to launch it for.' : undefined}
-              data-testid="open-paid-campaign"
-              className="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white"
-              style={{ background: activeGradient }}
-            >
-              {checking === 'paid' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
-              Paid Meta Ad Campaign
-            </button>
-            )}
-          </div>
-        </div>
+        )}
 
         {followUp && followUp.account === selectedAccountId && <LeadFollowUp draft={followUp.draft} close={() => setFollowUp(null)} />}
         {isWizardOpen ? (
@@ -2518,8 +2567,19 @@ export default function MetaAdsPage() {
               </div>
             )}
 
-            {canLaunchAds && <MetaOpportunities key={`opportunities-${selectedAccountId ?? 'own'}`} preferred={preferredAccount} onAccount={setBillingAccountId} />}
-            {canLaunchAds && <PublishedPages key={`landing-${selectedAccountId ?? 'own'}`} />}
+            {canLaunchAds && (
+              <div className="mb-5 flex flex-wrap items-start gap-x-6 gap-y-2">
+                <details className="min-w-0 open:w-full">
+                  <summary className="cursor-pointer text-sm font-semibold text-emerald-800">
+                    Meta recommendations &amp; campaign library
+                  </summary>
+                  <div className="mt-3">
+                    <MetaOpportunities key={`opportunities-${selectedAccountId ?? 'own'}`} preferred={preferredAccount} onAccount={setBillingAccountId} />
+                  </div>
+                </details>
+                <PublishedPages key={`landing-${selectedAccountId ?? 'own'}`} />
+              </div>
+            )}
             {canLaunchAds && drafts.length > 0 && (
               <div className="mb-6" data-testid="ad-drafts">
                 <h2 className="mb-2 text-sm font-semibold text-slate-900">Drafts ({drafts.length})</h2>
@@ -2564,16 +2624,8 @@ export default function MetaAdsPage() {
             )}
 
             {hasCampaigns && (
-              <p className="mb-2 text-xs" style={{ color: indigo.muted }}>
-                {lastRefreshedAt ? 'Last Auto-Budget Guard check · ' + formatDate(lastRefreshedAt)
-                  : 'No Auto-Budget Guard check recorded for these campaigns yet.'}
-                {' '}CRM totals count form submissions matched by ad ID. Cost per result uses Meta figures only.
-              </p>
-            )}
-            {hasCampaigns && (
               <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
                 {delivery.visible && <>
-                  Meta delivery updates every minute while this list is open.
                   <button type="button" className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 font-medium text-emerald-800 disabled:opacity-60"
                     onClick={delivery.refresh} disabled={delivery.loading}>
                     {delivery.loading ? 'Checking Meta…' : 'Refresh delivery'}
@@ -2581,19 +2633,27 @@ export default function MetaAdsPage() {
                 </>}
                 {canLaunchAds && <>
                   <SyncMetaReports key={selectedAccountId} query={{ range: '30d' }} onDone={loadCampaigns} />
-                  <span>All linked campaigns · 30 days including today</span>
                 </>}
+                <details className="open:w-full">
+                  <summary className="cursor-pointer py-2 font-medium">About metrics</summary>
+                  <p>Delivery refreshes every minute. Report sync covers the last 30 days including today across all linked campaigns.</p>
+                  <p className="mt-2 text-xs" style={{ color: indigo.muted }}>
+                    {lastRefreshedAt ? 'Last Auto-Budget Guard check · ' + formatDate(lastRefreshedAt)
+                      : 'No Auto-Budget Guard check recorded for these campaigns yet.'}
+                    {' '}CRM totals count form submissions matched by ad ID. Cost per result uses Meta figures only.
+                  </p>
+                </details>
               </div>
             )}
 
-            <div className="mb-4 flex flex-wrap items-center gap-3">
+            <div className="ads-filters mb-4 flex flex-wrap items-center gap-3">
               <SearchInput value={search} onChange={(v) => { setSearch(v); setCampaignPage(1); }} placeholder="Search campaigns…" />
               <StatusFilterSelect value={statusFilter} onChange={(v) => { setStatusFilter(v); setCampaignPage(1); }} options={CAMPAIGN_STATUS_OPTIONS} allLabel="All campaign states" />
               <ClearFiltersButton active={hasActiveFilters} onClear={clearFilters} />
             </div>
 
             <TableCard>
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <table className="ads-table min-w-full divide-y divide-slate-200 text-sm">
                 <thead className="bg-slate-50">
                   <tr>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Campaign</th>
@@ -2637,7 +2697,7 @@ export default function MetaAdsPage() {
                     </tr>
                   ) : (
                     filteredCampaigns.map((campaign) => (
-                      <tr key={campaign.id}>
+                      <tr className="ads-row" key={campaign.id}>
                         <td className="px-4 py-3">
                           <p className="font-medium text-slate-900">{campaign.name}</p>
                           <p className="text-xs" style={{ color: indigo.muted }}>
@@ -2679,7 +2739,7 @@ export default function MetaAdsPage() {
                           )}
                         </td>
                         <CampaignResults campaign={campaign} row={delivery.rows[campaign.id]} failed={delivery.failed} />
-                        <td className="px-4 py-3">
+                        <td data-label="Auto-pause limit" className="px-4 py-3">
                           {canEditBudget ? (
                             <CplThresholdEditor campaign={campaign} onSaved={updateCampaignInPlace} />
                           ) : (

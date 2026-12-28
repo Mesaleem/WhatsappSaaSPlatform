@@ -87,6 +87,30 @@ beforeEach(() => {
 });
 
 describe('Campaign from a brief', () => {
+  it('keeps the compact setup editable and reveals required lifetime dates in either mode', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByTestId('open-paid-campaign'));
+    await screen.findByTestId('ad-asset-pickers');
+    const objective = screen.getByText('Campaign objective').closest('details')!;
+    const schedule = screen.getByText('Schedule & auto-pause').closest('details')!;
+    expect(objective.open).toBe(false);
+    expect(schedule.open).toBe(false);
+    await user.click(screen.getByText('Change'));
+    expect(objective.open).toBe(true);
+    await user.click(within(objective).getByRole('radio', { name: /Traffic \(website visits\)/ }));
+    expect(objective.open).toBe(false);
+    expect(objective.querySelector('summary')).toHaveTextContent('Traffic (website visits)');
+    await user.type(screen.getByLabelText(/Campaign Name/), 'New enquiries');
+    await user.click(screen.getByText('Create with AI'));
+    await user.click(screen.getByRole('radio', { name: /Total for the campaign/ }));
+    expect(schedule.open).toBe(true);
+    await user.click(screen.getByText('Manual setup'));
+    expect(screen.getByLabelText(/Campaign Name/)).toHaveValue('New enquiries');
+    expect(schedule.open).toBe(true);
+    expect(ads.launch).not.toHaveBeenCalled();
+  });
+
   it('uses the selected account, resolves only exact Meta matches and drafts an editable form without publishing', async () => {
     const user = userEvent.setup();
     vi.mocked(mediaService.upload).mockResolvedValue({ type: 'image', url: 'https://example.org/creative.jpg',

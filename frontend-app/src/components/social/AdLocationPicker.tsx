@@ -300,7 +300,7 @@ export default function AdLocationPicker({
           className={`${inputClass} ${invalid ? 'border-red-400' : ''}`}
           value={query}
           onChange={(e) => changeQuery(e.target.value)}
-          placeholder="Search a city, area or pincode — e.g. Vikhroli, Thane, 400079"
+          placeholder="Search a city, area or pincode"
         />
         {isSearching && <Loader2 className="absolute right-3 top-1/2 mt-0.5 h-4 w-4 -translate-y-1/2 animate-spin text-slate-400" />}
       </div>

@@ -161,12 +161,12 @@ export default function CampaignAssistant({ objective, hasForm, pageId, busy, se
     }
   }
 
-  return <fieldset disabled={busy} className="min-w-0 space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-sm text-slate-800">
+  return <fieldset disabled={busy} className="min-w-0 space-y-3 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4 text-sm text-slate-800">
     <div><h3 className="flex items-center gap-2 font-semibold"><Sparkles size={17} /> Campaign from a brief</h3>
-      <p className="mt-1 text-xs">Paste your client’s offer, location, key benefits and desired action. Include the website if people should visit it.</p>
+      <p className="mt-1 text-xs text-slate-600">Include the offer, area, benefits and any website link.</p>
     </div>
     <label className="block font-medium">Client brief
-      <textarea className={input} rows={5} maxLength={8000} value={notes} onChange={e => { setNotes(e.target.value); setReview(undefined); }}
+      <textarea className={input} rows={4} maxLength={8000} value={notes} onChange={e => { setNotes(e.target.value); setReview(undefined); }}
         placeholder="Paste a WhatsApp message, product details or service description…" />
       <span className="block text-right text-xs text-slate-500">{notes.length} / 8000</span>
     </label>
@@ -192,15 +192,18 @@ export default function CampaignAssistant({ objective, hasForm, pageId, busy, se
         </label>
       </>}
     </div>
-    <p className="text-xs text-slate-600">Uses AI credits. Replaces areas and previous AI interests with verified Meta matches. Keeps manual interests. Review the draft before launch. Nothing is published.</p>
+    <p className="text-xs text-slate-600">Uses AI credits. Replaces areas and AI interests, keeps manual interests. Nothing is published.</p>
     {include && !pageId && <p>Choose a connected Facebook Page to draft a form.</p>}
     {objective === 'VIDEO_VIEWS' && <p>Use a photo for reference here and attach your video in step 3.</p>}
-    <button type="button" className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white disabled:opacity-50" onClick={generate}
+    <button type="button" className="w-full rounded-lg sm:w-auto bg-emerald-700 px-4 py-2 font-semibold text-white disabled:opacity-50" onClick={generate}
       disabled={busy || !notes.trim() || (include && !pageId)}>{progress || 'Autofill campaign'}</button>
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {review && <div role="status" className="space-y-2 rounded-lg border border-slate-200 bg-white p-4">
       <strong>{review.draft.headline}</strong>
-      <p className="whitespace-pre-line">{review.draft.primary_text}</p>
+      <details>
+        <summary className="cursor-pointer text-sm font-medium text-emerald-800">Preview ad copy</summary>
+        <p className="mt-2 whitespace-pre-line">{review.draft.primary_text}</p>
+      </details>
       <p>Selected areas · {review.locations.map(row => row.name).join(' · ') || 'Choose locations in step 2'}</p>
       {review.draft.areas.length > review.locations.length && <p className="text-amber-800">Check unmatched or ambiguous suggestions in step 2. Suggested areas · {review.draft.areas.map(a => a.name).join(', ')}</p>}
       <p>Matched interests · {review.targeting.interests.map(row => row.name).join(' · ') || 'No automatic selections'}</p>
