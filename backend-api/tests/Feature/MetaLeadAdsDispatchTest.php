@@ -128,6 +128,60 @@ class MetaLeadAdsDispatchTest extends TestCase
     // Tests
     // ---------------------------------------------------------------
 
+    public function test_separate_client_phone_and_email_receive_one_alert_per_submission(): void
+    {
+        $account = $this->tenant(primaryPhone: '+91 98123 45678');
+        \App\Models\CrmLeadSetting::for($account->id)->fill([
+            'meta_alert_phone' => '+91 99000 00123', 'meta_email_enabled' => true, 'meta_alert_email' => 'manager@example.test',
+        ])->save();
+        $mailer = $this->mock(\App\Services\Mail\SystemMailer::class);
+        $mailer->shouldReceive('url')->andReturn('https://example.test/social/leads');
+        $mailer->shouldReceive('sendLater')->once()->withArgs(fn ($slug, $to, $vars) =>
+            $slug === 'account.alert' && $to === 'manager@example.test' && str_contains($vars['alert_message'], self::LEAD_PHONE));
+        $this->fakeMeta();
+        $this->deliverLeadgen();
+        $this->deliverLeadgen();
+        $this->assertSame(['919900000123', self::LEAD_PHONE], MessageDispatchLog::where('source', MetaLeadWebhookHandler::DISPATCH_SOURCE)->orderBy('id')->pluck('recipient_phone')->all());
+    }
+
+    public function test_default_email_falls_back_to_owner_even_if_no_client_phone(): void
+    {
+        $account = $this->tenant();
+        $owner = \App\Models\User::factory()->create(['account_id' => $account->id]);
+        $owner->assignRole('admin');
+        \App\Models\CrmLeadSetting::for($account->id)->fill(['meta_email_enabled' => true, 'assign_mode' => 'owner'])->save();
+        $mailer = $this->mock(\App\Services\Mail\SystemMailer::class);
+        $mailer->shouldReceive('url')->andReturn('https://example.test/social/leads');
+        $mailer->shouldReceive('sendLater')->once()->withArgs(fn ($slug, $to, $vars) =>
+            $to === $owner->email && $vars['alert_title'] === 'New Meta lead');
+        $this->fakeMeta();
+        $this->deliverLeadgen();
+        $this->assertSame(1, $this->sendRequests());
+    }
+
+    public function test_qr_sends_client_alert_and_customer_welcome_even_when_mail_queue_fails(): void
+    {
+        $account = $this->tenant(['engine_type' => 'qr'], primaryPhone: '+91 98123 45678');
+        \App\Models\CrmLeadSetting::for($account->id)->fill([
+            'meta_alert_phone' => '+91 99000 00123', 'meta_email_enabled' => true, 'meta_alert_email' => 'client@example.test',
+        ])->save();
+        $mailer = $this->mock(\App\Services\Mail\SystemMailer::class);
+        $mailer->shouldReceive('url')->andReturn('https://example.test/social/leads');
+        $mailer->shouldReceive('sendLater')->once()->andThrow(new \RuntimeException('mail unavailable'));
+        Http::fake([
+            'graph.facebook.com/v27.0/LG-*' => Http::response(['field_data' => [
+                ['name' => 'phone_number', 'values' => ['+91 98765 43210']],
+            ]]),
+            '*' => Http::response(['success' => true, 'messageId' => 'wamid.qr']),
+        ]);
+        $this->deliverLeadgen();
+        $lead = Lead::where('provider_lead_id', 'LG-1')->sole();
+        $this->assertNotNull($lead->tenant_notified_at, $lead->tenant_notify_error ?? '');
+        $this->assertNotNull($lead->lead_welcomed_at, $lead->lead_welcome_error ?? '');
+        $this->assertSame(['919900000123', self::LEAD_PHONE], MessageDispatchLog::where('source', MetaLeadWebhookHandler::DISPATCH_SOURCE)
+            ->orderBy('id')->pluck('recipient_phone')->all());
+    }
+
     public function test_retry_only_contacts_failed_recipient_and_cannot_replay_success(): void
     {
         $account = $this->tenant(primaryPhone: '+91 98123 45678');

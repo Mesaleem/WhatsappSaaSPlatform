@@ -31,6 +31,7 @@ import aiService from '../../services/aiService';
 import AdAutofill from '../../components/social/AdAutofill';
 import CampaignAssistant, { type CampaignPlan } from '../../components/social/CampaignAssistant';
 import mediaService from '../../services/mediaService';
+import LeadFollowUp, { useCanFollowUp, type FollowUpDraft } from './LeadFollowUp';
 import { TableCard, inputClass } from '../../components/common/Card';
 import { ClearFiltersButton, Pagination, SearchInput, StatusFilterSelect } from '../../components/common/DataTableControls';
 import AdPreview from '../../components/social/AdPreview';
@@ -342,7 +343,7 @@ function LaunchWizardModal({
   onDraftSaved,
 }: {
   onClose: () => void;
-  onLaunched: () => void;
+  onLaunched: (draft?: FollowUpDraft) => void;
   canManageSocialAccounts?: boolean;
   /** Phase B "Run again": the form starts from an earlier campaign. */
   initial?: Partial<WizardState> | null;
@@ -351,6 +352,8 @@ function LaunchWizardModal({
   onDraftSaved?: () => void;
 }) {
   const [step, setStep] = useState(0);
+  const canFollowUp = useCanFollowUp();
+  const [shareOffer, setShareOffer] = useState(false);
   const [assistant, setAssistant] = useState(false);
   const [building, setBuilding] = useState(false);
   const [form, setForm] = useState<WizardState>(() => ({ ...WIZARD_DEFAULTS, ...initial }));
@@ -755,7 +758,11 @@ function LaunchWizardModal({
       .launch(payload, launchKey.current)
       .then(() => {
         launchKey.current = null;
-        onLaunched();
+        onLaunched(canFollowUp && shareOffer ? {
+          audience: { audience: 'all' },
+          text: existingPost ? '' : form.primary_text.trim(),
+          image: upload && form.media_type === 'image' ? form.media_url : null,
+        } : undefined);
       })
       .catch((err: unknown) => {
         const code = extractErrorCode(err);
@@ -1650,6 +1657,12 @@ function LaunchWizardModal({
 
         </div>
 
+        {canFollowUp && step === WIZARD_STEPS.length - 1 && (
+          <label className="mt-4 flex items-start gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">
+            <input type="checkbox" className="mt-1 accent-emerald-700" checked={shareOffer} disabled={isSubmitting} onChange={e => setShareOffer(e.target.checked)} />
+            Review a WhatsApp update for all opted-in, unconverted leads after Meta accepts this submission. Confirm recipients and message before sending.
+          </label>
+        )}
         {draftNote && (
           <p className={`mt-4 text-sm ${draftNote.ok ? 'text-emerald-700' : 'text-red-600'}`} role="status" data-testid="draft-note">
             {draftNote.text}
@@ -2338,7 +2351,10 @@ export default function MetaAdsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedOpen, noTenantSelected]);
 
-  const handleLaunched = () => {
+  const [followUp, setFollowUp] = useState<{ account: typeof selectedAccountId; draft: FollowUpDraft } | null>(null);
+  useEffect(() => setFollowUp(null), [selectedAccountId]);
+  const handleLaunched = (draft?: FollowUpDraft) => {
+    if (draft) setFollowUp({ account: selectedAccountId, draft });
     setIsWizardOpen(false);
     setWizardInitial(null);
     setWizardDraftId(null);
@@ -2464,6 +2480,7 @@ export default function MetaAdsPage() {
           </div>
         </div>
 
+        {followUp && followUp.account === selectedAccountId && <LeadFollowUp draft={followUp.draft} close={() => setFollowUp(null)} />}
         {isWizardOpen ? (
           <LaunchWizardModal
             onClose={() => {

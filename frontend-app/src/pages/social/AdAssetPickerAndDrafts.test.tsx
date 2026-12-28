@@ -7,6 +7,8 @@ import socialService from '../../services/socialService';
 import adsService from '../../services/adsService';
 import aiService from '../../services/aiService';
 import mediaService from '../../services/mediaService';
+import leadsService from '../../services/leadsService';
+vi.mock('../../services/leadsService', () => ({ default: { previewFollowUp: vi.fn(), sendFollowUp: vi.fn() } }));
 import { matchArea, matchInterest, nextStart } from '../../components/social/CampaignAssistant';
 import type { AdAccountInfo, AdAssets, AdCampaignDraft } from '../../types/ads';
 
@@ -31,7 +33,7 @@ vi.mock('../../services/mediaService', () => ({ default: { upload: vi.fn() } }))
 vi.mock('../../services/organicPostService', () => ({ default: { list: () => Promise.resolve([]), insightsSummary: () => Promise.reject(new Error('not mocked')), publish: vi.fn(), cancel: vi.fn(), retry: vi.fn() } }));
 vi.mock('../../core/context/AuthContext', () => ({
   useAuth: () => ({
-    user: { id: 1, name: 'Admin', account: { id: 7 }, platform_crm_account: null, capabilities: { ads: true, social: true } },
+    user: { id: 1, name: 'Admin', account: { id: 7, current_subscription: { engine_type: 'qr' } }, platform_crm_account: null, capabilities: { ads: true, social: true, crm: true } },
     isSuperAdmin: () => false,
     hasPermission: () => true,
     hasModule: () => true,
@@ -528,6 +530,7 @@ describe('Drafts', () => {
     } });
     ads.saveDraft.mockResolvedValue(draft);
     ads.launch.mockRejectedValueOnce({ response: { status: 422, data: { message } } });
+    vi.mocked(leadsService.previewFollowUp).mockResolvedValue({ count: 2, sender: '919999000000', token: 'preview' });
     const user = userEvent.setup();
     renderPage();
     expect(await screen.findByTestId('draft-last-error')).toHaveTextContent('Use coordinates');
@@ -537,8 +540,12 @@ describe('Drafts', () => {
     await screen.findByTestId('ad-asset-pickers');
     await next();
     await next();
+    const offer = screen.getByLabelText(/Review a WhatsApp update/i);
+    expect(offer).not.toBeChecked();
+    await user.click(offer);
     await launch();
     await user.click(await screen.findByRole('button', { name: 'Use coordinates for Kamothe' }));
+    expect(leadsService.previewFollowUp).not.toHaveBeenCalled();
     const input = screen.getByLabelText(/Paste latitude/);
     const replace = screen.getByRole('button', { name: 'Replace with 5 km pin' });
     await user.type(input, '91, 181');
@@ -553,6 +560,9 @@ describe('Drafts', () => {
       locations: cities,
       custom_locations: [{ latitude: 19.01, longitude: 73.1, radius_km: 5, name: 'Kamothe' }],
     });
+    expect(await screen.findByText(/2 eligible numbers/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Message')).toHaveValue('Book now');
+    expect(leadsService.sendFollowUp).not.toHaveBeenCalled();
   });
 
   it('saves the form as a draft, then continues it from the Drafts list', async () => {

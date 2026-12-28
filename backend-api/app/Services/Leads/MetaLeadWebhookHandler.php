@@ -5,6 +5,8 @@ namespace App\Services\Leads;
 use App\Support\MetaGraph;
 
 use App\Models\Account;
+use App\Models\CrmLeadSetting;
+use App\Services\Mail\SystemMailer;
 use App\Models\Lead;
 use App\Models\SocialAccount;
 use App\Services\Crm\CaptureLeadLinker;
@@ -35,15 +37,7 @@ use Throwable;
  * existing template for that) once lead volume matters enough for
  * webhook latency to be a real risk.
  *
- * DISCLOSED INTERPRETATION: "Tenant's configured notification number"
- * (the spec's phrase) is not a concept that exists anywhere else in this
- * codebase yet — there is no dedicated lead-notification-number field.
- * This uses Account::$primary_phone (the account's existing plain
- * contact-number column) as the closest existing fit rather than adding
- * a new schema concept for one Phase 2 feature. If that's the wrong
- * target in practice, the fix is a one-line change to
- * resolveTenantNotificationNumber() below plus a new Account column —
- * flagged in the audit report for confirmation, not guessed silently.
+ * The client's alert number is configured per account and defaults to Primary Phone.
  *
  * DISCLOSED LIMITATION: Meta Lead Ads forms can rename/relabel their
  * fields freely, so mapping Graph API `field_data` entries to
@@ -226,6 +220,24 @@ class MetaLeadWebhookHandler
             return true;
         }
 
+        // Email only on first capture. A WhatsApp retry must not resend it.
+        try {
+            $email = CrmLeadSetting::for($account->id)->metaEmail($account);
+            if ($email) {
+                $mailer = app(SystemMailer::class);
+                $mailer->sendLater('account.alert', $email, [
+                    'name' => $account->company_name,
+                    'company_name' => $account->company_name,
+                    'alert_title' => 'New Meta lead',
+                    'alert_message' => sprintf('Name: %s | Phone: %s | Email: %s',
+                        $lead->lead_name ?: 'N/A', $lead->lead_phone ?: 'N/A', $lead->lead_email ?: 'N/A'),
+                    'action_label' => 'Open Instant Lead CRM',
+                    'action_url' => $mailer->url('/social/leads'),
+                ], [], $account->id);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Meta lead email could not be queued.', ['lead_id' => $lead->id, 'exception' => $e::class]);
+        }
         $this->notifyTenant($account, $lead, $extracted);
         $this->welcomeLead($account, $lead, $normalizedPhone, $extracted);
 
@@ -364,7 +376,7 @@ class MetaLeadWebhookHandler
      */
     private function notifyTenant(Account $account, Lead $lead, array $extracted): void
     {
-        $notificationNumber = $account->primary_phone;
+        $notificationNumber = CrmLeadSetting::for($account->id)->meta_alert_phone ?: $account->primary_phone;
 
         if (! $notificationNumber) {
             $lead->forceFill(['tenant_notify_error' => 'No notification number configured for this account.'])->save();
@@ -373,6 +385,10 @@ class MetaLeadWebhookHandler
         }
 
         $normalized = PhoneNumberNormalizer::normalize($notificationNumber);
+        if ($normalized !== '' && $normalized === PhoneNumberNormalizer::normalize((string) $lead->lead_phone)) {
+            $lead->forceFill(['tenant_notify_error' => 'The alert recipient matches the customer. Choose a different client number.'])->save();
+            return;
+        }
 
         if ($normalized === '') {
             $lead->forceFill(['tenant_notify_error' => "Configured notification number '{$notificationNumber}' is not valid."])->save();

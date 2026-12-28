@@ -6,6 +6,10 @@ use App\Http\Controllers\Concerns\ResolvesTenantAccount;
 use App\Http\Controllers\Controller;
 use App\Models\AdCampaign;
 use App\Models\Lead;
+use App\Models\MessageBatch;
+use App\Services\Batches\BatchException;
+use App\Services\Batches\MessageBatchService;
+use App\Services\Leads\LeadFollowUp;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Http\JsonResponse;
@@ -128,6 +132,35 @@ class LeadController extends Controller
             })
             ->latest('leads.created_at')
             ->orderByDesc('leads.id');
+    }
+
+    public function followUp(Request $request, LeadFollowUp $followUp): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+        return $followUp->handle($request, $account, $this->filtered($account->id, $request));
+    }
+
+    public function followUps(Request $request): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+        $rows = MessageBatch::query()->where('account_id', $account->id)->where('kind', LeadFollowUp::KIND)
+            ->select(['id', 'title', 'status', 'total', 'sent_count', 'failed_count', 'stop_reason'])
+            ->withCount(['items as skipped' => fn ($q) => $q->where('status', 'cancelled')])
+            ->latest('id')->limit(20)->get();
+        return response()->json(['data' => $rows]);
+    }
+
+    public function controlFollowUp(Request $request, int $id, MessageBatchService $service): JsonResponse
+    {
+        $account = $this->requireTargetAccount($request);
+        MessageBatch::query()->where('account_id', $account->id)->where('kind', LeadFollowUp::KIND)->findOrFail($id);
+        $action = $request->validate(['action' => 'required|in:pause,resume,stop'])['action'];
+        try {
+            $batch = $service->{$action}($account, $id);
+        } catch (BatchException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->status);
+        }
+        return response()->json(['status' => $batch->status]);
     }
 
     public function retry(Request $request, int $id, \App\Services\Leads\MetaLeadWebhookHandler $handler): JsonResponse

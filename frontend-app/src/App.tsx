@@ -693,6 +693,7 @@ export default function App() {
                 ['/crm/documents/:id/edit', <CrmDocumentEditorPage />, 'manage-crm-documents'],
                 ['/crm/products', <CrmProductsPage />, 'manage-crm-documents'],
                 ['/crm/settings', <CrmSalesSettingsPage />, 'manage-crm-documents'],
+                ['/crm/lead-settings', <CrmSalesSettingsPage leadsOnly />, 'manage-crm'],
                 ['/crm/payments', <CrmPaymentsPage />, 'manage-crm-payments'],
               ] as const
             ).map(([path, page, permission]) => (

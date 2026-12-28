@@ -4,6 +4,9 @@ import axiosInstance from '../core/api/axiosInstance';
 export interface CrmLeadSettings {
   assign_mode: 'none' | 'owner' | 'round_robin';
   notify_assignee: boolean;
+  meta_alert_phone?: string | null;
+  meta_email_enabled?: boolean;
+  meta_alert_email?: string | null;
   whatsapp_inbound_leads: boolean;
   /** New-lead WhatsApp alert over the QR number (2026-12-02). */
   whatsapp_alert: boolean;

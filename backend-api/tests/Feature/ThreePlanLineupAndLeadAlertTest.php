@@ -184,6 +184,112 @@ class ThreePlanLineupAndLeadAlertTest extends TestCase
         $this->assertCount(0, $this->alertsSent());
     }
 
+    public function test_meta_contact_settings_are_optional_and_independent_of_other_lead_alerts(): void
+    {
+        $account = $this->clientOn('meta_ads_crm');
+        $admin = $this->member($account);
+        $base = ['assign_mode' => 'none', 'notify_assignee' => false, 'whatsapp_inbound_leads' => false];
+        $settings = ['meta_alert_phone' => '+91 98000 00111', 'meta_alert_email' => 'sales@example.test', 'meta_email_enabled' => true];
+        $this->actingAs($admin)->putJson('/api/crm/lead-settings', $base + $settings)->assertOk()->assertJson(['data' => $settings]);
+        $this->actingAs($admin)->putJson('/api/crm/lead-settings', $base)->assertOk()->assertJson(['data' => $settings]);
+        $this->actingAs($admin)->putJson('/api/crm/lead-settings', $base + ['meta_alert_phone' => '123', 'meta_alert_email' => 'invalid'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['meta_alert_phone', 'meta_alert_email']);
+        $this->assertSame('9800000001', $account->fresh()->primary_phone);
+    }
+
+    private function capture(Account $account, string $phone, ?bool $consent = true): CrmLead
+    {
+        $capture = \App\Models\Lead::create([
+            'account_id' => $account->id, 'provider' => 'meta', 'provider_lead_id' => uniqid('form'),
+            'lead_name' => 'Contact '.$phone, 'lead_phone' => $phone,
+        ]);
+        $lead = $this->newLead($account, CrmLead::SOURCE_META_AD, $phone, ['capture_lead_id' => $capture->id]);
+        $lead->contact->update(['marketing_opt_in' => $consent]);
+        return $lead;
+    }
+
+    public function test_ads_crm_follow_up_is_scoped_deduplicated_and_rechecks_conversions(): void
+    {
+        config(['app.url' => 'https://app.example.test/WebHubs']);
+        $account = $this->clientOn('meta_ads_crm');
+        $admin = $this->member($account);
+        $this->assertNotContains('send_alert', $account->effectiveModules());
+        \App\Models\WhatsAppNumber::updateOrCreate(['account_id' => $account->id, 'is_default' => true],
+            ['phone_number' => '919800000001', 'is_included' => true, 'status' => 'linked']);
+        $first = $this->capture($account, '919800000002');
+        $second = $this->capture($account, '919800000003');
+        $this->capture($account, '919800000004', null);
+        $this->capture($account, '919800000005')->contact->update(['opted_out_at' => now()]);
+        $won = $this->capture($account, '919800000006');
+        CrmLead::whereKey($won->id)->update(['status' => 'converted', 'converted_at' => now()]);
+        $foreign = $this->capture($this->clientOn('meta_ads_crm'), '919800000007');
+        $duplicate = $first->captureLead->replicate();
+        $duplicate->provider_lead_id = uniqid('dup');
+        $duplicate->save();
+        CrmLead::create(['account_id' => $account->id, 'contact_id' => $first->contact_id,
+            'capture_lead_id' => $duplicate->id, 'source' => CrmLead::SOURCE_META_AD]);
+
+        $url = '/api/social/leads/follow-up';
+        $this->actingAs($admin);
+        $preview = ['mode' => 'preview', 'audience' => 'all'];
+        $this->postJson($url, ['mode' => 'preview', 'audience' => 'selected'])->assertUnprocessable();
+        $this->postJson($url, ['mode' => 'preview', 'audience' => 'selected', 'ids' => [$first->capture_lead_id, $foreign->capture_lead_id, $won->capture_lead_id]])
+            ->assertOk()->assertJsonPath('count', 1);
+        $this->postJson($url, $preview + ['search' => '919800000003'])->assertOk()->assertJsonPath('count', 1);
+        $token = $this->postJson($url, $preview)->assertOk()->assertJsonPath('count', 2)->json('token');
+        $send = ['mode' => 'send', 'audience' => 'all', 'text' => 'Our new offer', 'token' => $token];
+        $this->postJson($url, $send + ['image_path' => 'social-media/999/foreign.jpg'])->assertUnprocessable();
+        \Illuminate\Support\Facades\Storage::fake(config('social.media.disk', 'public'));
+        $path = 'social-media/'.$account->id.'/'.\Illuminate\Support\Str::uuid().'.jpg';
+        \Illuminate\Support\Facades\Storage::disk(config('social.media.disk', 'public'))->put($path, 'image');
+        $this->postJson($url, $send + ['image_path' => $path])->assertCreated()->assertJsonPath('count', 2);
+        $this->postJson($url, $send)->assertConflict();
+        $batch = \App\Models\MessageBatch::sole();
+        $this->assertStringEndsWith($path, $batch->media_url);
+        $history = '/api/social/leads/follow-ups';
+        $this->getJson($history)->assertOk()->assertJsonPath('data.0.total', 2);
+        $this->postJson($history.'/'.$batch->id, ['action' => 'pause'])->assertOk()->assertJsonPath('status', 'paused');
+        $this->postJson($history.'/'.$batch->id, ['action' => 'resume'])->assertOk()->assertJsonPath('status', 'running');
+        $this->assertSame(['919800000002', '919800000003'], $batch->items()->orderBy('sequence')->pluck('phone')->all());
+        CrmLead::whereKey($first->id)->update(['status' => 'converted', 'converted_at' => now()]);
+        $second->contact->update(['opted_out_at' => now()]);
+        foreach ($batch->items as $item) {
+            $item->update(['status' => 'sending']);
+            app(\App\Services\Batches\MessageBatchService::class)->sendQueuedItem($item->id);
+            $this->assertSame('cancelled', $item->refresh()->status);
+        }
+        $this->assertSame('completed', $batch->refresh()->status);
+        $this->assertSame(0, $batch->sent_count);
+        $this->getJson($history)->assertOk()->assertJsonPath('data.0.skipped', 2);
+    }
+
+    public function test_eligible_follow_up_dispatches_one_photo_and_caption_and_never_opens_general_bulk(): void
+    {
+        config(['app.url' => 'https://app.example.test/WebHubs']);
+        $account = $this->clientOn('meta_ads_crm');
+        $admin = $this->member($account);
+        \App\Models\WhatsAppNumber::updateOrCreate(['account_id' => $account->id, 'is_default' => true],
+            ['phone_number' => '919800000001', 'is_included' => true, 'status' => 'linked']);
+        $lead = $this->capture($account, '919800000009');
+        $this->actingAs($admin);
+        $url = '/api/social/leads/follow-up';
+        $audience = ['audience' => 'selected', 'ids' => [$lead->capture_lead_id]];
+        $token = $this->postJson($url, $audience + ['mode' => 'preview'])->assertOk()->json('token');
+        \Illuminate\Support\Facades\Storage::fake(config('social.media.disk', 'public'));
+        $path = 'social-media/'.$account->id.'/'.\Illuminate\Support\Str::uuid().'.jpg';
+        \Illuminate\Support\Facades\Storage::disk(config('social.media.disk', 'public'))->put($path, 'image');
+        $this->postJson($url, $audience + ['mode' => 'send', 'token' => $token, 'image_path' => $path, 'text' => 'New collection'])->assertCreated();
+        $batch = \App\Models\MessageBatch::sole();
+        $item = $batch->items()->sole();
+        $item->update(['status' => 'sending']);
+        app(\App\Services\Batches\MessageBatchService::class)->sendQueuedItem($item->id);
+        app(\App\Services\Batches\MessageBatchService::class)->sendQueuedItem($item->id);
+        $this->assertSame('sent', $item->refresh()->status, $item->error ?? 'No dispatch');
+        $this->assertSame(1, $batch->refresh()->sent_count);
+        Http::assertSent(fn (HttpRequest $r) => str_contains($r->body(), 'New collection') && str_contains($r->body(), basename($path)));
+        $this->getJson('/api/alerts/message-batches')->assertForbidden();
+    }
+
     public function test_the_alert_settings_are_saved_and_validated(): void
     {
         $account = $this->clientOn('meta_ads_crm');

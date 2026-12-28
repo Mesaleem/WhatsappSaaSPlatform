@@ -203,6 +203,12 @@ class CrmLeadRouter
                 'user_id' => $user->id, 'title' => 'New lead assigned to you', 'body' => $body,
                 'category' => 'crm', 'link' => '/crm/leads', 'is_read' => false,
             ]);
+            // The form handler sends a more detailed alert to this mailbox.
+            if ($settings->meta_email_enabled && $lead->capture_lead_id !== null
+                && $lead->captureLead?->provider === 'meta' && $user->account
+                && strcasecmp((string) $user->email, (string) $settings->metaEmail($user->account)) === 0) {
+                return;
+            }
             $this->mailer->sendLater('account.alert', $user->email, [
                 'name' => $user->name,
                 'company_name' => (string) ($user->account?->company_name ?? ''),

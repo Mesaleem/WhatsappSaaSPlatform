@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, Loader2 } from 'lucide-react';
+import { ArrowLeft, Bell, Copy, Loader2, MessageSquare } from 'lucide-react';
 import crmDocumentsService from '../../../services/crmDocumentsService';
 import crmLeadSettingsService, { type CrmLeadSettings } from '../../../services/crmLeadSettingsService';
 import { Card } from '../../../components/common/Card';
@@ -19,33 +19,45 @@ import type { CrmBusinessProfile, CrmGatewaySettings, CrmReminderSettings } from
  * terms), the business's OWN online payment gateway, and payment-reminder rules with the
  * approval queue. Secrets are write-only: never shown again, blank keeps the saved one.
  */
-export default function CrmSalesSettingsPage() {
+export default function CrmSalesSettingsPage({ leadsOnly = false }: { leadsOnly?: boolean }) {
   const { hasPermission, user, isSuperAdmin } = useAuth();
-  const { needsClient, readOnly } = useCrmContext();
+  const { needsClient, readOnly, selectedAccountId, selectedClientName } = useCrmContext();
   const { toast, show } = useCrmToast();
   const canPay = hasPermission('manage-crm-payments');
   // Lead routing is an account-wide decision: for members who see every lead (QA fixes, 2026-10-14).
-  const canRouteLeads = hasPermission('view-all-crm');
+  const canRouteLeads = isSuperAdmin() || (hasPermission('manage-crm') && hasPermission('view-all-crm'));
+  const canViewMetaLeads = isSuperAdmin() || (hasPermission('manage-social-leads') && (!user?.capabilities || user.capabilities.social));
+  const showRouting = canRouteLeads && (!leadsOnly || canViewMetaLeads);
   // The CRM-only plan has no WhatsApp sending: reminders and documents go by email there.
   const hasWhatsApp = crmCanUseWhatsApp(user, isSuperAdmin());
   // The new-lead WhatsApp alert goes out over the QR number only (2026-12-02).
   const onQr = isSuperAdmin() || user?.account?.current_subscription?.engine_type === 'qr';
 
   return (
-    <div className="p-6">
-      <div className="w-full space-y-6">
+    <div className="p-4 sm:p-6">
+      <div className={leadsOnly ? 'mx-auto max-w-3xl space-y-5' : 'w-full space-y-6'}>
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Sales Settings</h1>
-          <p className="mt-1 text-sm text-slate-500">Your business details on documents, online payments and payment reminders.</p>
+          {leadsOnly && canViewMetaLeads && <Link to="/social/leads" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-emerald-800 hover:underline">
+            <ArrowLeft className="h-4 w-4" /> Back to Instant Lead CRM
+          </Link>}
+          <h1 className="text-xl font-semibold text-slate-900">{leadsOnly ? 'Lead assignment & alerts' : 'Sales Settings'}</h1>
+          {leadsOnly && selectedClientName && <p className="mt-1 text-sm font-semibold text-emerald-800">{selectedClientName}</p>}
+          <p className="mt-1 text-sm text-slate-600">{leadsOnly
+            ? 'Choose who follows up on each new CRM lead. Your choice applies to all lead sources for this account.'
+            : canRouteLeads ? 'For lead alerts, only complete New leads. Save quotes, invoice and payment settings separately.' : 'Manage your business details for quotes and invoices.'}</p>
         </div>
         {needsClient ? (
           <NoClientSelected what="sales settings" />
         ) : (
           <>
-            {canRouteLeads && <LeadRoutingCard readOnly={readOnly} hasWhatsApp={hasWhatsApp} onQr={onQr} onMessage={show} />}
-            <ProfileCard readOnly={readOnly} onMessage={show} />
-            {canPay && <GatewayCard readOnly={readOnly} onMessage={show} />}
-            {canPay && <RemindersCard readOnly={readOnly} hasWhatsApp={hasWhatsApp} onMessage={show} />}
+            {showRouting && <LeadRoutingCard key={selectedAccountId ?? 'own'} leadsOnly={leadsOnly} canViewMetaLeads={canViewMetaLeads} readOnly={readOnly} hasWhatsApp={hasWhatsApp} onQr={onQr} onMessage={show} />}
+            {leadsOnly && showRouting && hasWhatsApp && <MetaLeadGuide />}
+            {leadsOnly && !showRouting && <ErrorBanner message="Ask your account admin to manage lead assignment and alerts." />}
+            {!leadsOnly && <>
+              <ProfileCard readOnly={readOnly} onMessage={show} />
+              {canPay && <GatewayCard readOnly={readOnly} onMessage={show} />}
+              {canPay && <RemindersCard readOnly={readOnly} hasWhatsApp={hasWhatsApp} onMessage={show} />}
+            </>}
           </>
         )}
       </div>
@@ -54,28 +66,36 @@ export default function CrmSalesSettingsPage() {
   );
 }
 
-function SaveButton({ saving, disabled, onClick }: { saving: boolean; disabled?: boolean; onClick: () => void }) {
+function SaveButton({ saving, disabled, onClick, label }: { saving: boolean; disabled?: boolean; onClick: () => void; label: string }) {
   return (
     <button type="button" onClick={onClick} disabled={saving || disabled} className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:bg-slate-300">
-      {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save
+      {saving && <Loader2 className="h-4 w-4 animate-spin" />} {saving ? 'Saving…' : label}
     </button>
   );
 }
 
 /** QA fixes (2026-10-14) — who a new lead goes to, and who is told. */
-function LeadRoutingCard({ readOnly, hasWhatsApp, onQr, onMessage }: { readOnly: boolean; hasWhatsApp: boolean; onQr: boolean; onMessage: (m: string) => void }) {
+function LeadRoutingCard({ readOnly, hasWhatsApp, onQr, onMessage, leadsOnly, canViewMetaLeads }: {
+  readOnly: boolean; hasWhatsApp: boolean; onQr: boolean; leadsOnly: boolean; canViewMetaLeads: boolean; onMessage: (m: string) => void;
+}) {
   const [s, setS] = useState<CrmLeadSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     crmLeadSettingsService.get().then(setS).catch((e: unknown) => setError(describeApiError(e, 'Failed to load.').message));
   }, []);
-  if (!s) return error ? <ErrorBanner message={error} /> : null;
+  if (!s) return error ? <ErrorBanner message={error} /> : <p role="status">Loading lead settings…</p>;
 
   const save = () => {
+    const { meta_alert_phone, meta_email_enabled, meta_alert_email, ...other } = s;
     setSaving(true);
     crmLeadSettingsService
-      .save(s)
+      .save(leadsOnly ? {
+        ...other,
+        meta_alert_phone: meta_alert_phone?.trim() || null,
+        meta_email_enabled: !!meta_email_enabled,
+        meta_alert_email: meta_email_enabled ? meta_alert_email?.trim() || null : null,
+      } : other)
       .then((r) => {
         setS(r.data);
         onMessage(r.message);
@@ -85,59 +105,110 @@ function LeadRoutingCard({ readOnly, hasWhatsApp, onQr, onMessage }: { readOnly:
   };
 
   return (
-    <Card className="space-y-4" data-testid="crm-lead-routing">
-      <div>
-        <p className="text-base font-semibold text-slate-900">New leads</p>
-        <p className="text-sm text-slate-500">What happens when a lead arrives from an ad, WhatsApp, a journey, your website or the API.</p>
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="text-sm font-medium text-slate-700">
-          Assign new leads to <span className="text-red-500">*</span>
-          <select value={s.assign_mode} onChange={(e) => setS({ ...s, assign_mode: e.target.value as CrmLeadSettings['assign_mode'] })} disabled={readOnly} className={fieldClass} aria-label="Assign new leads to">
-            <option value="none">Nobody (assign by hand)</option>
-            <option value="owner">The account owner</option>
-            <option value="round_robin">Team members with CRM access, in turn</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-          <input type="checkbox" checked={s.notify_assignee} onChange={(e) => setS({ ...s, notify_assignee: e.target.checked })} disabled={readOnly} className="h-4 w-4 rounded border-slate-300 text-emerald-600" />
-          Notify the person a lead is assigned to (app + email)
-        </label>
-        {hasWhatsApp && (
-          <label className="flex items-center gap-2 text-sm font-medium text-slate-700 sm:col-span-2">
-            <input type="checkbox" checked={s.whatsapp_inbound_leads} onChange={(e) => setS({ ...s, whatsapp_inbound_leads: e.target.checked })} disabled={readOnly} className="h-4 w-4 rounded border-slate-300 text-emerald-600" />
-            Create a lead when a new number messages us on WhatsApp
-          </label>
-        )}
-        {onQr && (
-          <>
-            <label className="flex items-center gap-2 text-sm font-medium text-slate-700 sm:col-span-2">
-              <input type="checkbox" checked={s.whatsapp_alert} onChange={(e) => setS({ ...s, whatsapp_alert: e.target.checked })} disabled={readOnly} className="h-4 w-4 rounded border-slate-300 text-emerald-600" />
-              Send a WhatsApp alert with the lead's details (from your QR number)
-            </label>
-            {s.whatsapp_alert && (
-              <label className="text-sm font-medium text-slate-700 sm:col-span-2">
-                Alert number
-                <input
-                  type="tel"
-                  value={s.whatsapp_alert_number ?? ''}
-                  onChange={(e) => setS({ ...s, whatsapp_alert_number: e.target.value })}
-                  disabled={readOnly}
-                  placeholder="Blank = your account's main phone"
-                  className={fieldClass}
-                  aria-label="Alert number"
-                />
-                <span className="mt-1 block text-xs font-normal text-slate-500">
-                  The alert goes to the person the lead is assigned to (the phone on their profile). With nobody assigned, it goes to this number.
-                </span>
+    <Card>
+      <section aria-labelledby="lead-routing-title" className="space-y-4 text-sm text-slate-700">
+        <h2 id="lead-routing-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
+          <Bell className="h-5 w-5 text-emerald-700" aria-hidden="true" />
+          {leadsOnly ? 'New lead notifications' : 'New leads'}
+        </h2>
+        <fieldset disabled={readOnly || saving} className="min-w-0 space-y-3">
+          {leadsOnly && (
+            <div className="space-y-4 border-b border-slate-200 pb-5">
+              <div>
+                <h3 className="font-semibold text-slate-900">Client alerts for Facebook and Instagram forms</h3>
+                <p className="mt-1 text-slate-600">Your connected business WhatsApp sends a welcome to the customer and a separate lead alert to the client.</p>
+              </div>
+              <label className="block font-medium">
+                Client’s personal WhatsApp number (optional)
+                <input type="tel" aria-label="Client’s personal WhatsApp number" className={fieldClass}
+                  value={s.meta_alert_phone ?? ''} placeholder="e.g. +91 98765 43210" maxLength={32}
+                  onChange={e => setS({ ...s, meta_alert_phone: e.target.value })} />
+                <span className="mt-1 block text-xs font-normal text-slate-600">Leave blank to use the account’s Primary Phone. Enter the recipient’s number here, never the customer’s.</span>
               </label>
-            )}
-          </>
-        )}
+              <label className="flex items-center gap-2 font-medium">
+                <input type="checkbox" checked={!!s.meta_email_enabled} onChange={e => setS({ ...s, meta_email_enabled: e.target.checked })} className="h-4 w-4 accent-emerald-700" />
+                Email the client a copy of each new form lead
+              </label>
+              {s.meta_email_enabled && (
+                <label className="block font-medium">
+                  Client email (optional)
+                  <input type="email" aria-label="Client email" className={fieldClass} value={s.meta_alert_email ?? ''} maxLength={254}
+                    placeholder="Use account owner’s email" onChange={e => setS({ ...s, meta_alert_email: e.target.value })} />
+                  <span className="mt-1 block text-xs font-normal text-slate-600">Blank uses the account owner’s email. Enter another address to send the client alert there instead.</span>
+                </label>
+              )}
+            </div>
+          )}
+          <label className="block font-medium">
+            Assign new leads to {leadsOnly && <span className="text-xs text-slate-500">(all CRM sources)</span>}
+            <select value={s.assign_mode} onChange={(e) => setS({ ...s, assign_mode: e.target.value as CrmLeadSettings['assign_mode'] })} className={fieldClass} aria-label="Assign new leads to">
+              <option value="none">Assign manually</option>
+              <option value="owner">The account owner</option>
+              <option value="round_robin">Rotate among team members with CRM access</option>
+            </select>
+          </label>
+          {s.assign_mode === 'none' ? (
+            <p className="text-slate-600">Admins see unassigned leads in WapHub notifications. To get an email too, select “The account owner” and tick the notification box that appears.</p>
+          ) : (
+            <label className="flex items-start gap-2 font-medium">
+              <input type="checkbox" checked={s.notify_assignee} onChange={(e) => setS({ ...s, notify_assignee: e.target.checked })} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-700" />
+              Notify {s.assign_mode === 'owner' ? 'the account owner' : 'the assigned team member'} in WapHub and by email
+            </label>
+          )}
+          {!leadsOnly && hasWhatsApp && (
+            <div className="space-y-3 border-t border-slate-200 pt-4">
+              <h3 className="font-semibold">WhatsApp enquiries</h3>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" checked={s.whatsapp_inbound_leads} onChange={(e) => setS({ ...s, whatsapp_inbound_leads: e.target.checked })} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-700" />
+                Create a CRM lead when a new number messages us on WhatsApp
+              </label>
+              {onQr && <>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" checked={s.whatsapp_alert} onChange={(e) => setS({ ...s, whatsapp_alert: e.target.checked })} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-700" />
+                  Send a WhatsApp alert from the QR number for automatically captured leads, excluding Meta forms
+                </label>
+                {s.whatsapp_alert && (
+                  <label className="block font-medium">
+                    Backup WhatsApp number (optional)
+                    <input type="tel" value={s.whatsapp_alert_number ?? ''} onChange={(e) => setS({ ...s, whatsapp_alert_number: e.target.value })}
+                      placeholder="Include country code, e.g. +91 98765 43210" className={fieldClass} aria-label="Backup WhatsApp number (optional)" />
+                    <span className="mt-1 block text-xs font-normal text-slate-600">
+                      We use the assigned person’s phone first. If unavailable, we use this number or the account’s Primary Phone if left blank.
+                    </span>
+                  </label>
+                )}
+              </>}
+              {canViewMetaLeads && <Link to="/crm/lead-settings" className="inline-flex font-semibold text-emerald-800 underline">Set up Facebook and Instagram client alerts</Link>}
+            </div>
+          )}
+        </fieldset>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+          <span className="text-xs text-slate-600">Applies to future leads. Saving won’t resend failed messages.</span>
+          <SaveButton label="Save lead settings" saving={saving} disabled={readOnly} onClick={save} />
+        </div>
+      </section>
+    </Card>
+  );
+}
+
+function MetaLeadGuide() {
+  const { isSuperAdmin, hasPermission } = useAuth();
+  return (
+    <Card className="space-y-4 text-sm leading-relaxed text-slate-700">
+      <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+        <MessageSquare className="h-5 w-5 text-emerald-700" aria-hidden="true" /> Facebook &amp; Instagram form leads
+      </h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-lg bg-emerald-50 p-4">
+          <h3 className="mb-1 font-semibold text-emerald-900">One WhatsApp number</h3>
+          <p>Leave the personal number blank. Tick “Email the client” and save. Check your inbox for new leads even when WhatsApp is disconnected.</p>
+        </div>
+        <div className="rounded-lg bg-slate-50 p-4">
+          <h3 className="mb-1 font-semibold text-slate-900">Two WhatsApp numbers</h3>
+          <p>Connect the business number as default in {isSuperAdmin() || hasPermission('manage-whatsapp-setup') ? <Link className="font-medium text-emerald-800 underline" to="/settings/whatsapp">WhatsApp Setup</Link> : 'WhatsApp Setup'}. Enter the client’s second number above with country code and save.</p>
+        </div>
       </div>
-      <div className="flex justify-end">
-        <SaveButton saving={saving} disabled={readOnly} onClick={save} />
-      </div>
+      <p className="text-xs text-slate-600">These messages use fixed text. Open a lead in Instant Lead CRM to check each message and retry eligible failures.</p>
     </Card>
   );
 }
@@ -175,7 +246,7 @@ function ProfileCard({ readOnly, onMessage }: { readOnly: boolean; onMessage: (m
   return (
     <Card className="space-y-4">
       <div>
-        <p className="text-base font-semibold text-slate-900">Business details on documents</p>
+        <p className="text-base font-semibold text-slate-900">Business details for quotes and invoices</p>
         <p className="text-sm text-slate-500">With a GSTIN, invoices charge CGST + SGST inside your state and IGST outside it. Without one, no GST is charged.</p>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -195,11 +266,11 @@ function ProfileCard({ readOnly, onMessage }: { readOnly: boolean; onMessage: (m
         {text('address_line1', 'Address', 191, true)}
         {text('city', 'City', 100)}
         {text('pincode', 'PIN code', 12)}
-        {text('phone', 'Phone', 32)}
+        {text('phone', 'Phone printed on documents', 32)}
         {text('email', 'Email (customers reply here)')}
-        {text('upi_id', 'UPI ID', 100)}
+        {text('upi_id', 'UPI ID for customer payments', 100)}
         <label className="text-sm font-medium text-slate-700">
-          Default payment days
+          Days until an invoice is due
           <input type="number" min={0} max={365} value={p.default_due_days} onChange={(e) => setP({ ...p, default_due_days: Number(e.target.value) })} disabled={readOnly} className={fieldClass} />
         </label>
         <label className="text-sm font-medium text-slate-700 sm:col-span-2">
@@ -216,7 +287,7 @@ function ProfileCard({ readOnly, onMessage }: { readOnly: boolean; onMessage: (m
         </label>
       </div>
       <div className="flex justify-end">
-        <SaveButton saving={saving} disabled={readOnly || !gstinOk} onClick={save} />
+        <SaveButton label="Save business details" saving={saving} disabled={readOnly || !gstinOk} onClick={save} />
       </div>
     </Card>
   );
@@ -250,7 +321,7 @@ function GatewayCard({ readOnly, onMessage }: { readOnly: boolean; onMessage: (m
     <Card className="space-y-4">
       <div>
         <p className="text-base font-semibold text-slate-900">Online payments (your own gateway)</p>
-        <p className="text-sm text-slate-500">Customers pay invoices from the link you send, straight into YOUR Razorpay account. Payments are recorded only after the gateway confirms them.</p>
+        <p className="text-sm text-slate-500">Complete this only to accept invoice payments through your own Razorpay account. Use the keys for the selected mode. Leave saved secrets blank to keep them.</p>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-sm font-medium text-slate-700">
@@ -297,7 +368,7 @@ function GatewayCard({ readOnly, onMessage }: { readOnly: boolean; onMessage: (m
       )}
       {g.gateway === 'stripe' && <p className="text-xs text-amber-700">The customer payment page supports Razorpay checkout today. With Stripe, payments arrive through the webhook only.</p>}
       <div className="flex justify-end">
-        <SaveButton saving={saving} disabled={readOnly} onClick={save} />
+        <SaveButton label="Save payment settings" saving={saving} disabled={readOnly} onClick={save} />
       </div>
     </Card>
   );
@@ -335,7 +406,7 @@ function RemindersCard({ readOnly, hasWhatsApp, onMessage }: { readOnly: boolean
     <Card className="space-y-4">
       <div>
         <p className="text-base font-semibold text-slate-900">Payment reminders</p>
-        <p className="text-sm text-slate-500">Checked every hour. A reminder is never sent twice, always shows the current balance, and stops once the invoice is paid.</p>
+        <p className="text-sm text-slate-500">Choose when to remind customers about unpaid invoices. Enter 3, 7 in “Days after” to remind them three and seven days after payment is due.</p>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="flex items-center gap-2 text-sm font-medium text-slate-700 sm:col-span-2">
@@ -384,7 +455,7 @@ function RemindersCard({ readOnly, hasWhatsApp, onMessage }: { readOnly: boolean
         </label>
       </div>
       <div className="flex justify-end">
-        <SaveButton saving={saving} disabled={readOnly} onClick={save} />
+        <SaveButton label="Save reminder settings" saving={saving} disabled={readOnly} onClick={save} />
       </div>
 
       <div>

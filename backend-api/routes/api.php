@@ -1064,6 +1064,12 @@ Route::middleware('auth:sanctum')->group(function () {
         // data.
         Route::middleware(['permission:manage-social-leads', 'module.guard:lead_crm', 'target.account:lead_crm'])->prefix('social/leads')->group(function () {
             Route::get('/', [LeadController::class, 'index']);
+            Route::middleware(['permission:send-messages', 'permission:manage-crm', 'permission:view-all-crm',
+                'capability.guard:crm', 'throttle:30,1'])->group(function () {
+                Route::post('/follow-up', [LeadController::class, 'followUp']);
+                Route::get('/follow-ups', [LeadController::class, 'followUps']);
+                Route::post('/follow-ups/{id}', [LeadController::class, 'controlFollowUp'])->whereNumber('id');
+            });
             // 2026-12-02 (owner request): CSV / Excel of the list. Before /{id}, which has no whereNumber.
             Route::get('/export', [LeadController::class, 'export']);
             Route::get('/{id}', [LeadController::class, 'show'])->whereNumber('id');

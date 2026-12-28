@@ -9,6 +9,7 @@ use App\Models\MessageBatchItem;
 use App\Models\ScheduledMessage;
 use App\Models\User;
 use App\Services\Templates\BulkMessageCooldown;
+use App\Services\Leads\LeadFollowUp;
 use App\Services\Templates\TemplateMessageDispatcher;
 use App\Services\WhatsApp\DirectMessageDispatcher;
 use App\Support\QueueDelay;
@@ -75,7 +76,10 @@ class MessageBatchService
 
         return DB::transaction(function () use ($account, $user, $phones, $filename, $data, $scheduledAt, $senders) {
             // Plan restructure (2026-10-15): one broadcast of the plan's monthly allowance (rolled back with the batch).
-            app(\App\Services\Billing\PlanLimits::class)->consumeBroadcast($account, 'message_batch:'.($data['kind'] ?? 'file'), $user);
+            // Ads + CRM includes only the dedicated, consent-checked Meta follow-up audience.
+            if (($data['kind'] ?? null) !== LeadFollowUp::KIND || !app(LeadFollowUp::class)->included($account)) {
+                app(\App\Services\Billing\PlanLimits::class)->consumeBroadcast($account, 'message_batch:'.($data['kind'] ?? 'file'), $user);
+            }
 
             $batchSize = (int) $data['batch_size'];
             $interval = (int) $data['interval_minutes'];
@@ -300,6 +304,13 @@ class MessageBatchService
     /** Sends one claimed number from its own sending number; a quota or connection problem pauses the batch instead. */
     private function sendItem(MessageBatch $batch, MessageBatchItem $item): void
     {
+        if ($batch->kind === LeadFollowUp::KIND && !app(LeadFollowUp::class)->stillEligible($batch, $item->phone)) {
+            // Recheck after queue delays, pauses and retries, before any quota or gateway call.
+            $item->forceFill(['status' => MessageBatchItem::CANCELLED, 'error' => 'No longer eligible for lead follow-up.'])->save();
+            $this->completeIfFinished($batch);
+            return;
+        }
+
         if ($batch->template_id !== null) {
             $result = TemplateMessageDispatcher::dispatch(
                 $batch->account_id,
@@ -350,6 +361,11 @@ class MessageBatchService
             $batch->increment('failed_count');
         }
 
+        $this->completeIfFinished($batch);
+    }
+
+    private function completeIfFinished(MessageBatch $batch): void
+    {
         $open = $batch->items()->whereIn('status', [MessageBatchItem::PENDING, MessageBatchItem::SENDING])->exists();
         if (! $open) {
             $batch->forceFill(['status' => MessageBatch::COMPLETED, 'completed_at' => now()->utc()])->save();

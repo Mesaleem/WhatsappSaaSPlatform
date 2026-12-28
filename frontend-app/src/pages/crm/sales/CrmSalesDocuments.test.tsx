@@ -90,7 +90,7 @@ beforeEach(() => {
   svc.listReminders.mockResolvedValue(paginated([]));
   svc.publicPdfUrl.mockReturnValue('http://api/pdf');
   svc.documentReminders.mockResolvedValue([]);
-  // Lead routing card: not loaded unless a test says so (keeps the other cards' Save buttons in place).
+  // Load lead routing only in tests that exercise it.
   leadSvc.get.mockRejectedValue(new Error('not loaded'));
 });
 
@@ -175,13 +175,45 @@ describe('sales settings', () => {
 
     await screen.findByText(/webhook url/i);
     expect(screen.getByText('http://api/webhooks/crm-payments/tok')).toBeInTheDocument();
-    const saves = screen.getAllByRole('button', { name: 'Save' });
-    await user.click(saves[1]);
+    expect(screen.getByRole('button', { name: 'Save business details' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save reminder settings' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save payment settings' }));
     await waitFor(() => expect(svc.saveGateway).toHaveBeenCalledWith({ gateway: 'razorpay', mode: 'test', key_id: 'rzp_test_1', key_secret: null, webhook_secret: null, is_enabled: true }));
   });
 });
 
 describe('new-lead WhatsApp alert', () => {
+  it('opens lead setup without billing and saves owner notifications without changing other WhatsApp settings', async () => {
+    const settings = { assign_mode: 'none', notify_assignee: false, whatsapp_inbound_leads: true, whatsapp_alert: true, whatsapp_alert_number: '+91 98765 43210' };
+    leadSvc.get.mockResolvedValue(settings);
+    leadSvc.save.mockImplementation((data: unknown) => Promise.resolve({ message: 'Lead settings saved.', data }));
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/crm/lead-settings']}><CrmSalesSettingsPage leadsOnly /></MemoryRouter>);
+    const assignment = await screen.findByLabelText('Assign new leads to');
+    expect(screen.getByRole('link', { name: /back to instant lead crm/i })).toHaveAttribute('href', '/social/leads');
+    expect(screen.getByText('One WhatsApp number')).toBeInTheDocument();
+    expect(screen.getByText('Two WhatsApp numbers')).toBeInTheDocument();
+    expect(screen.getByText(/Primary Phone/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /Notify the account owner/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Client email')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/backup whatsapp number/i)).not.toBeInTheDocument();
+    expect(svc.getProfile).not.toHaveBeenCalled();
+    expect(svc.getGateway).not.toHaveBeenCalled();
+    expect(svc.getReminderSettings).not.toHaveBeenCalled();
+    expect(svc.listReminders).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText(/Email the client a copy/));
+    await user.click(screen.getByRole('button', { name: 'Save lead settings' }));
+    expect(leadSvc.save).toHaveBeenCalledWith({ ...settings, meta_alert_phone: null, meta_email_enabled: true, meta_alert_email: null });
+    await user.type(screen.getByLabelText('Client email'), 'sales@example.test');
+    await user.type(screen.getByLabelText('Client’s personal WhatsApp number'), '+91 98000 00000');
+    await user.selectOptions(assignment, 'owner');
+    await user.click(screen.getByRole('checkbox', { name: /notify the account owner/i }));
+    await user.click(screen.getByRole('button', { name: 'Save lead settings' }));
+    expect(leadSvc.save).toHaveBeenLastCalledWith({ ...settings, assign_mode: 'owner', notify_assignee: true,
+      meta_alert_phone: '+91 98000 00000', meta_email_enabled: true, meta_alert_email: 'sales@example.test' });
+    expect(await screen.findByText('Lead settings saved.')).toBeInTheDocument();
+  });
+
   it('saves the alert switch and the alert number', async () => {
     svc.getProfile.mockRejectedValue(new Error('x'));
     svc.getGateway.mockRejectedValue(new Error('x'));
@@ -197,14 +229,14 @@ describe('new-lead WhatsApp alert', () => {
       </MemoryRouter>,
     );
 
-    const card = (await screen.findByText('New leads')).closest('div')!.parentElement as HTMLElement;
+    const card = await screen.findByRole('region', { name: 'New leads' });
     expect(within(card).getByLabelText(/send a whatsapp alert/i)).toBeChecked();
-    await user.type(within(card).getByLabelText('Alert number'), '+91 98333 44444');
-    await user.click(within(card).getByRole('button', { name: 'Save' }));
+    await user.type(within(card).getByLabelText(/backup whatsapp number/i), '+91 98333 44444');
+    await user.click(within(card).getByRole('button', { name: 'Save lead settings' }));
     await waitFor(() => expect(leadSvc.save).toHaveBeenCalledWith({ ...settings, whatsapp_alert_number: '+91 98333 44444' }));
 
     await user.click(within(card).getByLabelText(/send a whatsapp alert/i));
-    expect(within(card).queryByLabelText('Alert number')).not.toBeInTheDocument();
+    expect(within(card).queryByLabelText(/backup whatsapp number/i)).not.toBeInTheDocument();
   });
 });
 

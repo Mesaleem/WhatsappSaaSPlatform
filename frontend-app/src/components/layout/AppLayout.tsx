@@ -562,7 +562,7 @@ function AppShell() {
       && isNavItemVisible(item, { isSuperAdmin: false, isAgent, hasAccount, hasPermission: () => true, hasModule: () => true, hasRole, hasCapability: () => true, hasIndustryModule: () => true, metaEngine }));
   }, [onTrial, visibleItems, isAgent, hasAccount, hasRole, metaEngine]);
 
-  const pageTitle = resolvePageTitle(location.pathname, visibleItems);
+  const pageTitle = location.pathname === '/crm/lead-settings' ? 'Lead assignment & alerts' : resolvePageTitle(location.pathname, visibleItems);
   usePageTitle(pageTitle);
 
   // Below the lg breakpoint the sidebar is a slide-in drawer, opened from the

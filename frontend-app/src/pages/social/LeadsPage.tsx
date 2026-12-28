@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Camera, CheckCircle2, Loader2, MessageSquare, X, XCircle } from 'lucide-react';
+import { AlertCircle, Camera, CheckCircle2, Loader2, MessageSquare, Settings2, X, XCircle } from 'lucide-react';
 import { useAuth } from '../../core/context/AuthContext';
 import { useTenant } from '../../core/context/TenantContext';
 import { SelectClientNotice } from '../../components/common/ActionGate';
 import { useClientGate } from '../../components/common/actionGateHooks';
 import leadsService from '../../services/leadsService';
+import LeadFollowUp, { FollowUpHistory, useCanFollowUp, type FollowUpDraft } from './LeadFollowUp';
 import { Link } from 'react-router-dom';
 import { TableCard } from '../../components/common/Card';
 import { ClearFiltersButton, Pagination, SearchInput } from '../../components/common/DataTableControls';
@@ -50,7 +51,7 @@ function LeadDetailModal({ leadId, onClose, changed }: { leadId: number; onClose
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const retry = async (target: 'owner' | 'welcome') => {
-    if (busy || !window.confirm(target === 'owner' ? 'Retry the alert to your account’s current primary phone? Check WhatsApp first to avoid duplicate messages.' :
+    if (busy || !window.confirm(target === 'owner' ? 'Retry the alert to the current client WhatsApp number? Check WhatsApp first to avoid duplicate messages.' :
       'Retry the welcome message to this customer? Confirm they agreed to WhatsApp contact and did not already receive it.')) return;
     setBusy(true); setNotice('');
     try {
@@ -174,6 +175,8 @@ function TenantLeads() {
   const superAdmin = isSuperAdmin();
   // Owner request (2026-09-30): with its own Platform account a Super Admin needs no client here.
   const noTenantSelected = superAdmin && selectedAccountId === null && !user?.platform_crm_account;
+  const canManageLeads = superAdmin || (hasPermission?.('manage-crm') && hasPermission('view-all-crm')
+    && (!user?.capabilities || user.capabilities.crm));
   const { openPicker, picker } = useClientGate({ platformFallback: true });
 
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -185,6 +188,12 @@ function TenantLeads() {
   const [total, setTotal] = useState(0);
   const [perPage, setPerPage] = useState(15);
   const [detailId, setDetailId] = useState<number | null>(null);
+  const canFollowUp = useCanFollowUp();
+  const [selection, setSelection] = useState<number[]>([]);
+  const [allMatching, setAllMatching] = useState(false);
+  const [followUp, setFollowUp] = useState<FollowUpDraft | null>(null);
+  const clearSelection = () => { setSelection([]); setAllMatching(false); };
+  useEffect(clearSelection, [search, campaign]);
 
   const loadLeads = useCallback(() => {
     const current = ++requestNumber.current;
@@ -222,13 +231,18 @@ function TenantLeads() {
   return (
     <div className="p-6">
       <div className="w-full">
-        <div className="mb-6">
-          <h1 className="font-display text-lg font-bold" style={{ color: indigo.ink }}>
-            Instant Lead CRM
-          </h1>
-          <p className="mt-1 text-sm" style={{ color: indigo.muted }}>
-            Every Meta Lead Ads submission received by the Instant Lead Bridge, and its WhatsApp delivery status.
-          </p>
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="font-display text-lg font-bold" style={{ color: indigo.ink }}>Instant Lead CRM</h1>
+            <p className="mt-1 text-sm" style={{ color: indigo.muted }}>
+              Facebook and Instagram form leads. Open a lead to check WhatsApp delivery and see why a message failed.
+            </p>
+          </div>
+          {!noTenantSelected && canManageLeads && (
+            <Link to="/crm/lead-settings" className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2">
+              <Settings2 className="h-4 w-4" aria-hidden="true" /> Lead assignment &amp; alerts
+            </Link>
+          )}
         </div>
 
         {picker}
@@ -244,13 +258,29 @@ function TenantLeads() {
                 {choices.map(c => <option key={c.id} value={c.id}>{c.name} · {c.meta_ad_id}</option>)}
               </select>
               <ClearFiltersButton active={!!search || !!campaign} onClear={() => { setSearch(''); setCampaign(''); setPage(1); }} />
-              {(superAdmin || hasPermission?.('manage-crm-documents')) && <Link className="text-xs font-medium text-emerald-800 underline" to="/crm/settings">Set up sales team assignment</Link>}
               {/* 2026-12-02 (owner request) — every lead matching the search, as CSV / Excel. */}
               <div className="ml-auto">
                 <ExportMenu path="/social/leads/export" params={{ search: search.trim(), campaign_id: campaign || undefined }} />
               </div>
             </div>
 
+            {canFollowUp && <FollowUpHistory />}
+            {canFollowUp && total > 0 && (
+              <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-sm">
+                <label className="flex items-center gap-2 font-medium">
+                  <input type="checkbox" checked={allMatching} onChange={e => { setAllMatching(e.target.checked); setSelection([]); }}
+                    className="h-4 w-4 accent-emerald-700" />
+                  Select all {total} matching leads
+                </label>
+                <span className="text-xs text-slate-600">Across all pages. Only opted-in, unconverted contacts will receive a message.</span>
+                <button type="button" disabled={isLoading || !!pageError || (!allMatching && !selection.length)}
+                  className="ml-auto inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white disabled:bg-slate-300"
+                  onClick={() => setFollowUp({ audience: { ...(allMatching ? { audience: 'all' as const } : { audience: 'selected' as const, ids: selection }),
+                    search: search.trim() || undefined, campaign_id: campaign ? Number(campaign) : undefined } })}>
+                  <MessageSquare className="h-4 w-4" /> Review WhatsApp follow-up ({allMatching ? total : selection.length})
+                </button>
+              </div>
+            )}
             {pageError && (
               <DismissibleAlert className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                 <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
@@ -266,8 +296,8 @@ function TenantLeads() {
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Phone</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Source</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600" title="Original ad name in WapHub">Ad name</th>
-                    <th className="px-4 py-3 text-left font-medium text-slate-600">Tenant Notified</th>
-                    <th className="px-4 py-3 text-left font-medium text-slate-600">Lead Welcomed</th>
+                    <th className="px-4 py-3 text-left font-medium text-slate-600">Owner WhatsApp alert</th>
+                    <th className="px-4 py-3 text-left font-medium text-slate-600">Customer WhatsApp welcome</th>
                     <th className="px-4 py-3 text-left font-medium text-slate-600">Received</th>
                   </tr>
                 </thead>
@@ -295,6 +325,10 @@ function TenantLeads() {
                         >
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
+                              {canFollowUp && <input type="checkbox" className="h-4 w-4 shrink-0 accent-emerald-700"
+                                aria-label={'Select ' + (lead.lead_name || lead.id)} onClick={e => e.stopPropagation()}
+                                checked={allMatching || selection.includes(lead.id)} disabled={allMatching || !lead.lead_phone}
+                                onChange={() => setSelection(ids => ids.includes(lead.id) ? ids.filter(id => id !== lead.id) : [...ids, lead.id])} />}
                               <Icon className="h-3.5 w-3.5 flex-shrink-0" style={{ color: indigo.muted }} />
                               <div>
                                 <p className="font-medium text-slate-900">{lead.lead_name ?? 'Unknown'}</p>
@@ -343,6 +377,7 @@ function TenantLeads() {
       </div>
 
       {detailId !== null && <LeadDetailModal leadId={detailId} onClose={() => setDetailId(null)} changed={loadLeads} />}
+      {canFollowUp && followUp && <LeadFollowUp draft={followUp} close={() => { setFollowUp(null); clearSelection(); }} />}
     </div>
   );
 }
